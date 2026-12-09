@@ -5,7 +5,7 @@
 //! coinbase rules, and transaction-ID hashing remain separate work.
 
 /// A reference to one previously created transaction output.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OutPoint {
     /// Transaction identifier bytes (hash algorithm is not yet finalized).
     pub transaction_id: [u8; 32],
