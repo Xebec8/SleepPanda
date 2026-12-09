@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::transaction::{OutPoint, TxOutput};
-use crate::utxo::UtxoSet;
+use crate::utxo::{BlockUndo, UndoCodecError, UtxoSet};
 
 const MAGIC: &[u8; 8] = b"SPNDUTXO";
 const FORMAT_VERSION: u32 = 1;
@@ -40,6 +40,7 @@ pub enum UtxoStoreError {
     Io(io::Error),
     Snapshot(SnapshotError),
     Journal(JournalError),
+    Undo(UndoCodecError),
 }
 
 impl From<io::Error> for UtxoStoreError {
@@ -51,6 +52,12 @@ impl From<io::Error> for UtxoStoreError {
 impl From<JournalError> for UtxoStoreError {
     fn from(error: JournalError) -> Self {
         Self::Journal(error)
+    }
+}
+
+impl From<UndoCodecError> for UtxoStoreError {
+    fn from(error: UndoCodecError) -> Self {
+        Self::Undo(error)
     }
 }
 
@@ -425,8 +432,15 @@ pub struct RecoveredChainstate {
     pub block_hash: [u8; 32],
     pub cumulative_subsidy_issued: u128,
     pub utxos: UtxoSet,
-    /// Opaque serialized undo data supplied by the block layer.
+    /// Versioned serialized `BlockUndo` data for the previous block.
     pub undo_payload: Vec<u8>,
+}
+
+impl RecoveredChainstate {
+    /// Decode the previous block's reversible UTXO changes.
+    pub fn decode_undo(&self) -> Result<BlockUndo, UndoCodecError> {
+        BlockUndo::deserialize(&self.undo_payload)
+    }
 }
 
 /// Errors from the append-only chainstate journal.
@@ -446,15 +460,37 @@ pub enum JournalError {
 /// Append-only, single-writer journal of committed full chainstate after-images.
 ///
 /// Each durable record contains chain-tip metadata, a complete UTXO snapshot,
-/// and an opaque caller-serialized undo payload. A record is acknowledged only
+/// and a versioned serialized `BlockUndo` payload. A record is acknowledged only
 /// after sync_data succeeds. Recovery accepts an incomplete final frame as a
 /// torn tail, but rejects a complete frame with a bad checksum or broken chain.
 /// This is a compact prototype, not an ARIES page-level WAL: it writes full
-/// snapshots, does not replay individual UTXO deltas, and does not itself
-/// serialize or validate BlockUndo.
+/// snapshots rather than replaying individual UTXO deltas. Block undo is
+/// encoded and decoded by the UTXO module, but still requires caller validation.
 pub struct ChainstateJournal;
 
 impl ChainstateJournal {
+    /// Append a block commit with its typed, versioned UTXO undo record.
+    pub fn append_block_commit(
+        path: impl AsRef<Path>,
+        height: u64,
+        parent_block_hash: [u8; 32],
+        block_hash: [u8; 32],
+        cumulative_subsidy_issued: u128,
+        utxos: &UtxoSet,
+        undo: &BlockUndo,
+    ) -> Result<u64, UtxoStoreError> {
+        let undo_payload = undo.serialize()?;
+        Self::append_commit(
+            path,
+            height,
+            parent_block_hash,
+            block_hash,
+            cumulative_subsidy_issued,
+            utxos,
+            &undo_payload,
+        )
+    }
+
     /// Append and durably flush one committed chainstate record.
     ///
     /// For the first record, height and parent hash define the chosen starting
