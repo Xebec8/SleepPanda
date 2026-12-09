@@ -100,3 +100,17 @@ The node should support light-mode verification. Mining software can use fast mo
 ## Decision gate
 
 RandomX is recommended for the next prototype, not yet approved for mainnet. Before activation, pin an immutable upstream revision, freeze the exact configuration and key schedule, implement the Rust boundary, run cross-platform vectors, and obtain independent consensus/security review.
+
+
+## Rust binding dependency review
+
+The `tari-project/randomx-rs` project is a possible Rust integration route, but it should not be added blindly:
+
+- The published `randomx-rs` crate has a CMake build dependency and uses a Git submodule for the underlying C++ implementation.
+- The repository's current RandomX submodule points to commit `12f2c2f`, which the upstream RandomX release page identifies as v1.2.3.
+- The upstream release page also lists RandomX v2.0.1 and documents an architecture-specific correctness fix for ARM/RISC-V in that release line.
+- A Rust crate version does not by itself identify the exact RandomX algorithm revision. The crate version, submodule commit, build flags, and supported CPU targets must all be recorded.
+
+This does not establish that the v1.2.3 submodule is incorrect; it establishes that SleepPanda must explicitly choose and test one upstream algorithm line. Do not silently substitute v2 for v1 or vice versa: an algorithm-version change would be a consensus change.
+
+Before adding the wrapper to Cargo.toml, build it in CI with its submodule initialized, inspect its API and safety boundary, run upstream known-answer tests, and confirm identical results on x86-64 and ARM64. If the wrapper cannot support the selected upstream revision cleanly, prefer a small audited C ABI boundary around the official implementation rather than carrying an unreviewed fork.
