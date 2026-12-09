@@ -1,0 +1,11 @@
+[package]
+name = "sleeppanda-consensus"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Consensus primitives for the experimental SleepPanda cryptocurrency"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
