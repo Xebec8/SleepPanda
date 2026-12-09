@@ -6,28 +6,26 @@
 
 struct SleepPandaRandomXContext {
     randomx_cache* cache;
+    randomx_dataset* dataset;
     randomx_vm* vm;
+    bool fast_mode;
 };
 
 extern "C" {
 
-void* sleeppanda_randomx_create(const void* key, std::size_t key_size) {
+static void* sleeppanda_randomx_create_mode(const void* key, std::size_t key_size, bool fast_mode) {
     if (key == nullptr || key_size == 0 || key_size > 60) {
         return nullptr;
     }
 
-    SleepPandaRandomXContext* context = new (std::nothrow) SleepPandaRandomXContext{nullptr, nullptr};
+    SleepPandaRandomXContext* context =
+        new (std::nothrow) SleepPandaRandomXContext{nullptr, nullptr, nullptr, fast_mode};
     if (context == nullptr) {
         return nullptr;
     }
 
-    // Use the machine's recommended CPU flags, explicitly selecting RandomX v2.
-    // Full-memory mode is intentionally not enabled: consensus nodes validate
-    // with the light cache; miner-side fast mode can be added separately.
     int flags = static_cast<int>(randomx_get_flags());
-    flags &= ~static_cast<int>(RANDOMX_FLAG_FULL_MEM);
     flags |= static_cast<int>(RANDOMX_FLAG_V2);
-
     context->cache = randomx_alloc_cache(static_cast<randomx_flags>(flags & (
         static_cast<int>(RANDOMX_FLAG_LARGE_PAGES) |
         static_cast<int>(RANDOMX_FLAG_JIT) |
@@ -39,21 +37,52 @@ void* sleeppanda_randomx_create(const void* key, std::size_t key_size) {
     }
 
     randomx_init_cache(context->cache, key, key_size);
-    const int vm_flags = flags & (
+    if (fast_mode) {
+        // Full RandomX dataset allocation is approximately 2.1 GiB.
+        // Do not silently fall back to light mode if allocation fails.
+        context->dataset = randomx_alloc_dataset(RANDOMX_FLAG_DEFAULT);
+        if (context->dataset == nullptr) {
+            randomx_release_cache(context->cache);
+            delete context;
+            return nullptr;
+        }
+        randomx_init_dataset(
+            context->dataset, context->cache, 0, randomx_dataset_item_count()
+        );
+    }
+
+    int vm_flags = flags & (
         static_cast<int>(RANDOMX_FLAG_LARGE_PAGES) |
         static_cast<int>(RANDOMX_FLAG_HARD_AES) |
         static_cast<int>(RANDOMX_FLAG_JIT) |
         static_cast<int>(RANDOMX_FLAG_SECURE) |
         static_cast<int>(RANDOMX_FLAG_V2)
     );
-    context->vm = randomx_create_vm(static_cast<randomx_flags>(vm_flags), context->cache, nullptr);
+    if (fast_mode) {
+        vm_flags |= static_cast<int>(RANDOMX_FLAG_FULL_MEM);
+    }
+    context->vm = randomx_create_vm(
+        static_cast<randomx_flags>(vm_flags),
+        fast_mode ? nullptr : context->cache,
+        fast_mode ? context->dataset : nullptr
+    );
     if (context->vm == nullptr) {
+        if (context->dataset != nullptr) {
+            randomx_release_dataset(context->dataset);
+        }
         randomx_release_cache(context->cache);
         delete context;
         return nullptr;
     }
-
     return context;
+}
+
+void* sleeppanda_randomx_create(const void* key, std::size_t key_size) {
+    return sleeppanda_randomx_create_mode(key, key_size, false);
+}
+
+void* sleeppanda_randomx_create_fast(const void* key, std::size_t key_size) {
+    return sleeppanda_randomx_create_mode(key, key_size, true);
 }
 
 bool sleeppanda_randomx_rekey(void* opaque, const void* key, std::size_t key_size) {
@@ -62,7 +91,14 @@ bool sleeppanda_randomx_rekey(void* opaque, const void* key, std::size_t key_siz
     }
     SleepPandaRandomXContext* context = static_cast<SleepPandaRandomXContext*>(opaque);
     randomx_init_cache(context->cache, key, key_size);
-    randomx_vm_set_cache(context->vm, context->cache);
+    if (context->fast_mode) {
+        randomx_init_dataset(
+            context->dataset, context->cache, 0, randomx_dataset_item_count()
+        );
+        randomx_vm_set_dataset(context->vm, context->dataset);
+    } else {
+        randomx_vm_set_cache(context->vm, context->cache);
+    }
     return true;
 }
 
@@ -81,6 +117,9 @@ void sleeppanda_randomx_destroy(void* opaque) {
     }
     SleepPandaRandomXContext* context = static_cast<SleepPandaRandomXContext*>(opaque);
     randomx_destroy_vm(context->vm);
+    if (context->dataset != nullptr) {
+        randomx_release_dataset(context->dataset);
+    }
     randomx_release_cache(context->cache);
     delete context;
 }
