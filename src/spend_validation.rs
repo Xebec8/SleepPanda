@@ -167,11 +167,7 @@ mod tests {
         (transaction, utxos, signing_key)
     }
 
-    fn sign_transaction(
-        transaction: &mut Transaction,
-        utxos: &UtxoSet,
-        signing_key: &SigningKey,
-    ) {
+    fn sign_transaction(transaction: &mut Transaction, utxos: &UtxoSet, signing_key: &SigningKey) {
         let previous = &utxos
             .get(&transaction.inputs[0].previous_output)
             .unwrap()
@@ -179,7 +175,6 @@ mod tests {
         let preimage = build_signing_preimage(transaction, 0, previous, &NETWORK_ID).unwrap();
         transaction.inputs[0].unlocking_data = signing_key.sign(&preimage).to_bytes().to_vec();
     }
-
 
     #[test]
     fn authorized_application_spends_input_and_creates_output() {
@@ -189,8 +184,7 @@ mod tests {
         let txid = [0x77; 32];
 
         let fee =
-            apply_authorized_transaction(&mut utxos, &transaction, txid, &NETWORK_ID)
-        .unwrap();
+            apply_authorized_transaction(&mut utxos, &transaction, txid, &NETWORK_ID).unwrap();
 
         assert_eq!(fee, 1_000);
         assert!(utxos.get(&previous).is_none());
@@ -244,6 +238,78 @@ mod tests {
         assert_eq!(utxos, before);
     }
 
+
+    #[test]
+    fn validates_every_input_in_a_multi_input_spend() {
+        let first_key = SigningKey::from_bytes(&[0x21; 32]);
+        let second_key = SigningKey::from_bytes(&[0x22; 32]);
+        let first_point = outpoint(0x31);
+        let second_point = outpoint(0x32);
+        let mut utxos = UtxoSet::new();
+        utxos
+            .insert_trusted(
+                first_point,
+                TxOutput {
+                    value: 7_000,
+                    locking_script: locking_script(&first_key.verifying_key().to_bytes()),
+                },
+            )
+            .unwrap();
+        utxos
+            .insert_trusted(
+                second_point,
+                TxOutput {
+                    value: 5_000,
+                    locking_script: locking_script(&second_key.verifying_key().to_bytes()),
+                },
+            )
+            .unwrap();
+
+        let mut transaction = Transaction {
+            version: 1,
+            inputs: vec![
+                TxInput {
+                    previous_output: first_point,
+                    unlocking_data: vec![0; ED25519_SIGNATURE_LENGTH],
+                    sequence: u32::MAX,
+                },
+                TxInput {
+                    previous_output: second_point,
+                    unlocking_data: vec![0; ED25519_SIGNATURE_LENGTH],
+                    sequence: u32::MAX,
+                },
+            ],
+            outputs: vec![TxOutput {
+                value: 11_000,
+                locking_script: vec![0x51],
+            }],
+            lock_time: 0,
+        };
+
+        for (index, key) in [&first_key, &second_key].into_iter().enumerate() {
+            let previous = &utxos
+                .get(&transaction.inputs[index].previous_output)
+                .unwrap()
+                .output;
+            let preimage =
+                build_signing_preimage(&transaction, index, previous, &NETWORK_ID).unwrap();
+            transaction.inputs[index].unlocking_data = key.sign(&preimage).to_bytes().to_vec();
+        }
+
+        assert_eq!(
+            validate_input_authorizations(&transaction, &utxos, &NETWORK_ID),
+            Ok(())
+        );
+
+        transaction.inputs[1].unlocking_data[0] ^= 1;
+        assert_eq!(
+            validate_input_authorizations(&transaction, &utxos, &NETWORK_ID),
+            Err(SpendAuthorizationError::Signature(
+                SignatureError::InvalidSignature
+            ))
+        );
+    }
+
     #[test]
     fn accepts_valid_single_key_spend() {
         let (mut transaction, utxos, signing_key) = setup_transaction();
@@ -273,7 +339,9 @@ mod tests {
         transaction.outputs[0].value -= 1;
         assert_eq!(
             validate_input_authorizations(&transaction, &utxos, &NETWORK_ID),
-            Err(SpendAuthorizationError::Signature(SignatureError::InvalidSignature))
+            Err(SpendAuthorizationError::Signature(
+                SignatureError::InvalidSignature
+            ))
         );
     }
 
