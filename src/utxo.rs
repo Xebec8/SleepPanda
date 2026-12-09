@@ -17,6 +17,19 @@ pub struct Utxo {
     pub output: TxOutput,
 }
 
+/// Undo data for one successfully applied transaction.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TransactionUndo {
+    spent: Vec<(OutPoint, Utxo)>,
+    created: Vec<OutPoint>,
+}
+
+/// Undo data for an ordered batch of non-coinbase transactions.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BlockUndo {
+    transactions: Vec<TransactionUndo>,
+}
+
 /// Deterministic set of unspent transaction outputs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UtxoSet {
@@ -34,6 +47,7 @@ pub enum UtxoError {
     OutputAlreadyExists(OutPoint),
     Value(TransactionError),
     TotalValueOverflow,
+    UndoMismatch(OutPoint),
 }
 
 impl From<TransactionError> for UtxoError {
@@ -89,17 +103,27 @@ impl UtxoSet {
 
     /// Atomically consume inputs and create outputs for a non-coinbase tx.
     ///
-    /// The supplied transaction_id must be the canonical identifier computed
-    /// by the caller. All inputs must already exist in this set. This method
-    /// checks duplicate/missing inputs, output collisions, and value
-    /// conservation, but does NOT validate signatures, scripts, coinbase
-    /// maturity, or transaction IDs. The caller must perform those consensus
-    /// checks first.
+    /// Returns the fee. Use `apply_transaction_with_undo` when a caller needs
+    /// to support disconnecting this transaction later.
     pub fn apply_transaction(
         &mut self,
         transaction: &Transaction,
         transaction_id: [u8; 32],
     ) -> Result<u64, UtxoError> {
+        self.apply_transaction_with_undo(transaction, transaction_id)
+            .map(|(fee, _undo)| fee)
+    }
+
+    /// Apply one non-coinbase transaction and return the exact undo record.
+    ///
+    /// The supplied transaction_id must be the canonical identifier computed
+    /// by the caller. Script/signature, maturity, lock-time, transaction-ID,
+    /// and chain-context validation remain the caller's responsibility.
+    pub fn apply_transaction_with_undo(
+        &mut self,
+        transaction: &Transaction,
+        transaction_id: [u8; 32],
+    ) -> Result<(u64, TransactionUndo), UtxoError> {
         if transaction.inputs.is_empty() {
             return Err(UtxoError::EmptyInputs);
         }
@@ -110,6 +134,7 @@ impl UtxoSet {
 
         let mut seen = BTreeSet::new();
         let mut input_values = Vec::with_capacity(transaction.inputs.len());
+        let mut spent = Vec::with_capacity(transaction.inputs.len());
         for input in &transaction.inputs {
             let outpoint = input.previous_output;
             if !seen.insert(outpoint) {
@@ -118,16 +143,16 @@ impl UtxoSet {
             let utxo = self
                 .entries
                 .get(&outpoint)
+                .cloned()
                 .ok_or(UtxoError::MissingInput(outpoint))?;
             input_values.push(utxo.output.value);
+            spent.push((outpoint, utxo));
         }
 
-        // Compute the fee before mutating any state.
         let fee = transaction.fee_from_input_values(&input_values)?;
 
-        // Preflight every new outpoint against the original state, including
-        // inputs that this transaction is about to consume.
-        for (index, _) in transaction.outputs.iter().enumerate() {
+        let mut created = Vec::with_capacity(transaction.outputs.len());
+        for index in 0..transaction.outputs.len() {
             let outpoint = OutPoint {
                 transaction_id,
                 output_index: index as u32,
@@ -135,24 +160,79 @@ impl UtxoSet {
             if self.entries.contains_key(&outpoint) {
                 return Err(UtxoError::OutputAlreadyExists(outpoint));
             }
+            created.push(outpoint);
         }
 
-        // Stage the transition on a clone so failures cannot leave the live
-        // state half-updated.
+        // Stage all changes before replacing the live state.
         let mut staged = self.entries.clone();
-        for input in &transaction.inputs {
-            staged.remove(&input.previous_output);
+        for (outpoint, _) in &spent {
+            staged.remove(outpoint);
         }
-        for (index, output) in transaction.outputs.iter().enumerate() {
-            let outpoint = OutPoint {
-                transaction_id,
-                output_index: index as u32,
-            };
+        for (outpoint, output) in created.iter().copied().zip(&transaction.outputs) {
             staged.insert(outpoint, Utxo { output: output.clone() });
         }
         self.entries = staged;
 
-        Ok(fee)
+        Ok((fee, TransactionUndo { spent, created }))
+    }
+
+    /// Apply an ordered sequence of non-coinbase transactions atomically.
+    ///
+    /// Transactions later in the slice may spend outputs created by earlier
+    /// transactions in the same batch. On any failure, the original UTXO set
+    /// remains unchanged. Coinbase outputs are intentionally not included;
+    /// block reward validation/creation must be handled by the block layer.
+    pub fn apply_transactions(
+        &mut self,
+        transactions: &[(&Transaction, [u8; 32])],
+    ) -> Result<(u64, BlockUndo), UtxoError> {
+        let mut staged = self.clone();
+        let mut total_fees = 0u64;
+        let mut undo = BlockUndo::default();
+
+        for (transaction, transaction_id) in transactions {
+            let (fee, transaction_undo) =
+                staged.apply_transaction_with_undo(transaction, *transaction_id)?;
+            total_fees = total_fees
+                .checked_add(fee)
+                .ok_or(UtxoError::TotalValueOverflow)?;
+            undo.transactions.push(transaction_undo);
+        }
+
+        *self = staged;
+        Ok((total_fees, undo))
+    }
+
+    /// Disconnect a batch in reverse transaction order using its undo data.
+    ///
+    /// The operation is atomic: inconsistent undo data leaves the live set
+    /// unchanged. The caller must ensure this undo record belongs to the
+    /// current active tip and is applied exactly once.
+    pub fn disconnect_transactions(&mut self, undo: &BlockUndo) -> Result<(), UtxoError> {
+        let mut staged = self.clone();
+
+        for transaction_undo in undo.transactions.iter().rev() {
+            for outpoint in &transaction_undo.created {
+                if !staged.entries.contains_key(outpoint) {
+                    return Err(UtxoError::UndoMismatch(*outpoint));
+                }
+            }
+            for (outpoint, _) in &transaction_undo.spent {
+                if staged.entries.contains_key(outpoint) {
+                    return Err(UtxoError::UndoMismatch(*outpoint));
+                }
+            }
+
+            for outpoint in &transaction_undo.created {
+                staged.entries.remove(outpoint);
+            }
+            for (outpoint, utxo) in &transaction_undo.spent {
+                staged.entries.insert(*outpoint, utxo.clone());
+            }
+        }
+
+        *self = staged;
+        Ok(())
     }
 }
 
@@ -270,4 +350,57 @@ mod tests {
         let (mut set, input) = funded_set();
         assert_eq!(set.insert_trusted(input, output(1)), Err(UtxoError::OutputAlreadyExists(input)));
     }
+    #[test]
+    fn transaction_undo_restores_exact_previous_state() {
+        let (mut set, input) = funded_set();
+        let before = set.clone();
+        let tx = spend(vec![input], vec![output(75)]);
+        let (fee, undo) = set.apply_transaction_with_undo(&tx, [2; 32]).unwrap();
+        assert_eq!(fee, 25);
+        assert_ne!(set, before);
+        set.disconnect_transactions(&BlockUndo { transactions: vec![undo] }).unwrap();
+        assert_eq!(set, before);
+    }
+
+    #[test]
+    fn batch_can_spend_output_created_earlier_in_same_batch() {
+        let (mut set, input) = funded_set();
+        let before = set.clone();
+        let first = spend(vec![input], vec![output(90)]);
+        let second = spend(vec![outpoint(2, 0)], vec![output(80)]);
+        let (fees, undo) = set.apply_transactions(&[(&first, [2; 32]), (&second, [3; 32])]).unwrap();
+        assert_eq!(fees, 20);
+        assert_eq!(set.get(&outpoint(3, 0)).unwrap().output.value, 80);
+        set.disconnect_transactions(&undo).unwrap();
+        assert_eq!(set, before);
+    }
+
+    #[test]
+    fn failed_batch_does_not_mutate_state() {
+        let (mut set, input) = funded_set();
+        let before = set.clone();
+        let valid = spend(vec![input], vec![output(90)]);
+        let invalid = spend(vec![outpoint(99, 0)], vec![output(1)]);
+        assert_eq!(
+            set.apply_transactions(&[(&valid, [2; 32]), (&invalid, [3; 32])]),
+            Err(UtxoError::MissingInput(outpoint(99, 0)))
+        );
+        assert_eq!(set, before);
+    }
+
+    #[test]
+    fn invalid_undo_does_not_mutate_state() {
+        let (mut set, input) = funded_set();
+        let tx = spend(vec![input], vec![output(90)]);
+        let (_, undo) = set.apply_transaction_with_undo(&tx, [2; 32]).unwrap();
+        let before = set.clone();
+        let mut invalid = undo;
+        invalid.created[0] = outpoint(88, 0);
+        assert_eq!(
+            set.disconnect_transactions(&BlockUndo { transactions: vec![invalid] }),
+            Err(UtxoError::UndoMismatch(outpoint(88, 0)))
+        );
+        assert_eq!(set, before);
+    }
+
 }
