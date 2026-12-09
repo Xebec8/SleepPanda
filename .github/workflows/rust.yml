@@ -2,8 +2,9 @@ name: Rust checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, randomx-native-integration]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
