@@ -21,7 +21,13 @@ pub type U256 = [u64; 4];
 pub const fn clamp_timespan(actual_seconds: u64) -> u64 {
     let min = TARGET_TIMESPAN_SECONDS / MAX_TIMESPAN_FACTOR;
     let max = TARGET_TIMESPAN_SECONDS * MAX_TIMESPAN_FACTOR;
-    if actual_seconds < min { min } else if actual_seconds > max { max } else { actual_seconds }
+    if actual_seconds < min {
+        min
+    } else if actual_seconds > max {
+        max
+    } else {
+        actual_seconds
+    }
 }
 
 /// Compute old_target * clamped_elapsed / target_timespan, capped at pow_limit.
@@ -57,13 +63,21 @@ pub fn retarget(old_target: U256, actual_seconds: u64, pow_limit: U256) -> U256 
     }
 
     let candidate = [quotient[0], quotient[1], quotient[2], quotient[3]];
-    if greater_than(candidate, pow_limit) { pow_limit } else { candidate }
+    if greater_than(candidate, pow_limit) {
+        pow_limit
+    } else {
+        candidate
+    }
 }
 
 fn greater_than(a: U256, b: U256) -> bool {
     for i in (0..4).rev() {
-        if a[i] > b[i] { return true; }
-        if a[i] < b[i] { return false; }
+        if a[i] > b[i] {
+            return true;
+        }
+        if a[i] < b[i] {
+            return false;
+        }
     }
     false
 }
@@ -99,7 +113,10 @@ mod tests {
     #[test]
     fn adjustment_is_clamped_to_quarter_and_four_times() {
         assert_eq!(retarget([1_000, 0, 0, 0], 0, LIMIT), [250, 0, 0, 0]);
-        assert_eq!(retarget([1_000, 0, 0, 0], u64::MAX, LIMIT), [4_000, 0, 0, 0]);
+        assert_eq!(
+            retarget([1_000, 0, 0, 0], u64::MAX, LIMIT),
+            [4_000, 0, 0, 0]
+        );
     }
 
     #[test]
