@@ -1,10 +1,10 @@
-pub mod difficulty;
-
 //! Deterministic monetary-policy primitive for SleepPanda.
 //!
 //! This is an early development component, not a complete node or
 //! cryptocurrency. Amounts are integer atomic units; floating-point amounts
 //! must never be used in consensus calculations.
+
+pub mod difficulty;
 
 /// Number of atomic units in one SPND.
 pub const ATOMIC_UNITS_PER_SPND: u128 = 100_000_000;
