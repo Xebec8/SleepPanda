@@ -56,7 +56,9 @@ mod tests {
 
     #[test]
     fn key_block_is_always_an_earlier_or_equal_height() {
-        for height in [0, 1, 63, 64, 2_047, 2_048, 2_111, 2_112, 4_159, 4_160, u64::MAX] {
+        for height in [
+            0, 1, 63, 64, 2_047, 2_048, 2_111, 2_112, 4_159, 4_160, u64::MAX,
+        ] {
             assert!(key_block_height(height) <= height);
         }
     }
