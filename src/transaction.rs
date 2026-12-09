@@ -46,6 +46,7 @@ pub enum TransactionError {
     TooManyInputs,
     TooManyOutputs,
     ScriptTooLarge,
+    InputCountMismatch,
     InputValueOverflow,
     OutputValueOverflow,
     OutputsExceedInputs { inputs: u64, outputs: u64 },
@@ -97,7 +98,7 @@ impl Transaction {
     /// spendable. This method does not validate signatures or scripts.
     pub fn fee_from_input_values(&self, input_values: &[u64]) -> Result<u64, TransactionError> {
         if input_values.len() != self.inputs.len() {
-            return Err(TransactionError::InputValueOverflow);
+            return Err(TransactionError::InputCountMismatch);
         }
         let inputs = input_values.iter().try_fold(0u64, |sum, value| {
             sum.checked_add(*value).ok_or(TransactionError::InputValueOverflow)
@@ -199,7 +200,7 @@ mod tests {
     fn rejects_mismatched_resolved_input_count() {
         assert_eq!(
             sample().fee_from_input_values(&[]),
-            Err(TransactionError::InputValueOverflow)
+            Err(TransactionError::InputCountMismatch)
         );
     }
 }
