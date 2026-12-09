@@ -88,11 +88,11 @@ impl From<SnapshotError> for UtxoStoreError {
 /// The separate lock file is stable across journal truncation/replacement.
 /// File-like sink whose successful sync marks the appended frame durable.
 trait JournalSync: Write {
-    fn sync_data(&self) -> io::Result<()>;
+    fn sync_data(&mut self) -> io::Result<()>;
 }
 
 impl JournalSync for File {
-    fn sync_data(&self) -> io::Result<()> {
+    fn sync_data(&mut self) -> io::Result<()> {
         File::sync_data(self)
     }
 }
@@ -1035,6 +1035,7 @@ mod journal_tests {
         durable: Vec<u8>,
         pending: Vec<u8>,
         fail_after: Option<usize>,
+        fail_sync: bool,
     }
 
     impl Write for CrashModelSink {
@@ -1068,12 +1069,6 @@ mod journal_tests {
     }
 
     impl CrashModelSink {
-        fn power_loss(self, persisted_pending_bytes: usize) -> Vec<u8> {
-            let kept = persisted_pending_bytes.min(self.pending.len());
-            let mut disk = self.durable;
-            disk.extend_from_slice(&self.pending[..kept]);
-            disk
-        }
     }
 
     struct FaultingJournalSink {
@@ -1168,17 +1163,16 @@ mod journal_tests {
 
         // Enumerate every write boundary, then every allowed amount of that
         // un-synced suffix that reaches durable storage before power loss.
-        for write_boundary in 0..=frame.len() {
+        for write_boundary in 0..frame.len() {
             let mut sink = CrashModelSink {
                 durable: durable_prefix.clone(),
                 pending: Vec::new(),
                 fail_after: Some(write_boundary),
+                fail_sync: false,
             };
             let result = append_synced_frame(&mut sink, &frame);
             if write_boundary < frame.len() {
                 assert!(result.is_err(), "expected interruption at {write_boundary}");
-            } else {
-                assert!(result.is_ok());
             }
 
             for durable_suffix in 0..=sink.pending.len() {
@@ -1203,6 +1197,40 @@ mod journal_tests {
                 );
             }
         }
+
+        // A full frame whose sync fails is still volatile. Enumerate all
+        // prefixes that might reach disk before power is lost.
+        let mut sync_failed = CrashModelSink {
+            durable: durable_prefix.clone(),
+            pending: Vec::new(),
+            fail_after: None,
+            fail_sync: true,
+        };
+        assert!(append_synced_frame(&mut sync_failed, &frame).is_err());
+        for durable_suffix in 0..=sync_failed.pending.len() {
+            let disk_image = sink_power_loss_image(&sync_failed, durable_suffix);
+            fs::write(&path, &disk_image).unwrap();
+            let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+            if durable_suffix == frame.len() {
+                assert_eq!(recovered.height, 1);
+            } else {
+                assert_eq!(recovered.height, 0);
+            }
+        }
+
+        // A successful sync moves the complete frame to durable storage.
+        let mut synced = CrashModelSink {
+            durable: durable_prefix.clone(),
+            pending: Vec::new(),
+            fail_after: None,
+            fail_sync: false,
+        };
+        append_synced_frame(&mut synced, &frame).unwrap();
+        let durable_image = sink_power_loss_image(&synced, 0);
+        fs::write(&path, durable_image).unwrap();
+        let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+        assert_eq!(recovered.height, 1);
+        assert_eq!(recovered.block_hash, [2; 32]);
 
         fs::remove_file(&path).unwrap();
         let mut lock_path = path.as_os_str().to_os_string();
