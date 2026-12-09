@@ -43,15 +43,21 @@ pub enum UtxoStoreError {
 }
 
 impl From<io::Error> for UtxoStoreError {
-    fn from(error: io::Error) -> Self { Self::Io(error) }
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
 }
 
 impl From<JournalError> for UtxoStoreError {
-    fn from(error: JournalError) -> Self { Self::Journal(error) }
+    fn from(error: JournalError) -> Self {
+        Self::Journal(error)
+    }
 }
 
 impl From<SnapshotError> for UtxoStoreError {
-    fn from(error: SnapshotError) -> Self { Self::Snapshot(error) }
+    fn from(error: SnapshotError) -> Self {
+        Self::Snapshot(error)
+    }
 }
 
 /// Load and atomically replace a single UTXO snapshot file.
@@ -77,28 +83,47 @@ impl UtxoStore {
     /// directory must already exist. The rename is performed on the same
     /// filesystem so readers see the old or new complete snapshot on platforms
     /// that provide atomic replacement rename semantics.
-    pub fn save_atomic(
-        path: impl AsRef<Path>,
-        set: &UtxoSet,
-    ) -> Result<(), UtxoStoreError> {
+    pub fn save_atomic(path: impl AsRef<Path>, set: &UtxoSet) -> Result<(), UtxoStoreError> {
         let path = path.as_ref();
-        let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
         if !parent.is_dir() {
-            return Err(io::Error::new(io::ErrorKind::NotFound, "snapshot parent directory does not exist").into());
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "snapshot parent directory does not exist",
+            )
+            .into());
         }
         let bytes = encode_snapshot(set)?;
         let file_name = path.file_name().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidInput, "snapshot path must name a file")
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "snapshot path must name a file",
+            )
         })?;
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH)
-            .unwrap_or_default().as_nanos();
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
 
         let mut temporary: Option<PathBuf> = None;
         let mut file: Option<File> = None;
         for attempt in 0..32u32 {
-            let name = format!(".{}.{}.{}.{}.tmp", file_name.to_string_lossy(), std::process::id(), stamp, attempt);
+            let name = format!(
+                ".{}.{}.{}.{}.tmp",
+                file_name.to_string_lossy(),
+                std::process::id(),
+                stamp,
+                attempt
+            );
             let candidate = parent.join(name);
-            match OpenOptions::new().write(true).create_new(true).open(&candidate) {
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&candidate)
+            {
                 Ok(created) => {
                     temporary = Some(candidate);
                     file = Some(created);
@@ -108,7 +133,12 @@ impl UtxoStore {
                 Err(error) => return Err(error.into()),
             }
         }
-        let temporary = temporary.ok_or_else(|| io::Error::new(io::ErrorKind::AlreadyExists, "could not allocate unique snapshot temporary file"))?;
+        let temporary = temporary.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "could not allocate unique snapshot temporary file",
+            )
+        })?;
         let write_result = (|| -> io::Result<()> {
             let mut created = file.expect("temporary file is set with its path");
             created.write_all(&bytes)?;
@@ -128,14 +158,18 @@ impl UtxoStore {
 
 fn encode_snapshot(set: &UtxoSet) -> Result<Vec<u8>, SnapshotError> {
     let count = u64::try_from(set.len()).map_err(|_| SnapshotError::LengthOverflow)?;
-    if count > MAX_RECORDS { return Err(SnapshotError::TooManyRecords); }
+    if count > MAX_RECORDS {
+        return Err(SnapshotError::TooManyRecords);
+    }
     let mut bytes = Vec::new();
     bytes.extend_from_slice(MAGIC);
     bytes.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
     bytes.extend_from_slice(&count.to_le_bytes());
     for (outpoint, utxo) in set.snapshot_entries() {
         let script = &utxo.output.locking_script;
-        if script.len() > MAX_SCRIPT_BYTES { return Err(SnapshotError::ScriptTooLarge); }
+        if script.len() > MAX_SCRIPT_BYTES {
+            return Err(SnapshotError::ScriptTooLarge);
+        }
         let script_len = u32::try_from(script.len()).map_err(|_| SnapshotError::LengthOverflow)?;
         bytes.extend_from_slice(&outpoint.transaction_id);
         bytes.extend_from_slice(&outpoint.output_index.to_le_bytes());
@@ -145,7 +179,9 @@ fn encode_snapshot(set: &UtxoSet) -> Result<Vec<u8>, SnapshotError> {
     }
     let checksum = checksum64(&bytes);
     bytes.extend_from_slice(&checksum.to_le_bytes());
-    if bytes.len() as u64 > MAX_SNAPSHOT_BYTES { return Err(SnapshotError::TooManyRecords); }
+    if bytes.len() as u64 > MAX_SNAPSHOT_BYTES {
+        return Err(SnapshotError::TooManyRecords);
+    }
     Ok(bytes)
 }
 
@@ -155,46 +191,82 @@ fn decode_snapshot(bytes: &[u8]) -> Result<UtxoSet, SnapshotError> {
     }
     let payload_len = bytes.len() - CHECKSUM_BYTES;
     let (payload, checksum_bytes) = bytes.split_at(payload_len);
-    let expected = u64::from_le_bytes(checksum_bytes.try_into().map_err(|_| SnapshotError::Truncated)?);
-    if checksum64(payload) != expected { return Err(SnapshotError::ChecksumMismatch); }
+    let expected = u64::from_le_bytes(
+        checksum_bytes
+            .try_into()
+            .map_err(|_| SnapshotError::Truncated)?,
+    );
+    if checksum64(payload) != expected {
+        return Err(SnapshotError::ChecksumMismatch);
+    }
 
     let mut cursor = 0usize;
-    if take(payload, &mut cursor, 8)? != MAGIC { return Err(SnapshotError::InvalidMagic); }
+    if take(payload, &mut cursor, 8)? != MAGIC {
+        return Err(SnapshotError::InvalidMagic);
+    }
     let version = read_u32(payload, &mut cursor)?;
-    if version != FORMAT_VERSION { return Err(SnapshotError::UnsupportedVersion(version)); }
+    if version != FORMAT_VERSION {
+        return Err(SnapshotError::UnsupportedVersion(version));
+    }
     let count = read_u64(payload, &mut cursor)?;
-    if count > MAX_RECORDS { return Err(SnapshotError::TooManyRecords); }
+    if count > MAX_RECORDS {
+        return Err(SnapshotError::TooManyRecords);
+    }
 
     let mut set = UtxoSet::new();
     for _ in 0..count {
         let transaction_id: [u8; 32] = take(payload, &mut cursor, 32)?
-            .try_into().map_err(|_| SnapshotError::Truncated)?;
+            .try_into()
+            .map_err(|_| SnapshotError::Truncated)?;
         let output_index = read_u32(payload, &mut cursor)?;
         let value = read_u64(payload, &mut cursor)?;
         let script_len = read_u32(payload, &mut cursor)? as usize;
-        if script_len > MAX_SCRIPT_BYTES { return Err(SnapshotError::ScriptTooLarge); }
+        if script_len > MAX_SCRIPT_BYTES {
+            return Err(SnapshotError::ScriptTooLarge);
+        }
         let locking_script = take(payload, &mut cursor, script_len)?.to_vec();
-        let outpoint = OutPoint { transaction_id, output_index };
-        set.insert_trusted(outpoint, TxOutput { value, locking_script })
-            .map_err(|_| SnapshotError::DuplicateOutPoint)?;
+        let outpoint = OutPoint {
+            transaction_id,
+            output_index,
+        };
+        set.insert_trusted(
+            outpoint,
+            TxOutput {
+                value,
+                locking_script,
+            },
+        )
+        .map_err(|_| SnapshotError::DuplicateOutPoint)?;
     }
-    if cursor != payload.len() { return Err(SnapshotError::TrailingBytes); }
+    if cursor != payload.len() {
+        return Err(SnapshotError::TrailingBytes);
+    }
     Ok(set)
 }
 
 fn take<'a>(bytes: &'a [u8], cursor: &mut usize, length: usize) -> Result<&'a [u8], SnapshotError> {
-    let end = cursor.checked_add(length).ok_or(SnapshotError::LengthOverflow)?;
+    let end = cursor
+        .checked_add(length)
+        .ok_or(SnapshotError::LengthOverflow)?;
     let value = bytes.get(*cursor..end).ok_or(SnapshotError::Truncated)?;
     *cursor = end;
     Ok(value)
 }
 
 fn read_u32(bytes: &[u8], cursor: &mut usize) -> Result<u32, SnapshotError> {
-    Ok(u32::from_le_bytes(take(bytes, cursor, 4)?.try_into().map_err(|_| SnapshotError::Truncated)?))
+    Ok(u32::from_le_bytes(
+        take(bytes, cursor, 4)?
+            .try_into()
+            .map_err(|_| SnapshotError::Truncated)?,
+    ))
 }
 
 fn read_u64(bytes: &[u8], cursor: &mut usize) -> Result<u64, SnapshotError> {
-    Ok(u64::from_le_bytes(take(bytes, cursor, 8)?.try_into().map_err(|_| SnapshotError::Truncated)?))
+    Ok(u64::from_le_bytes(
+        take(bytes, cursor, 8)?
+            .try_into()
+            .map_err(|_| SnapshotError::Truncated)?,
+    ))
 }
 
 // FNV-1a is used only for accidental-corruption detection, never consensus or security.
@@ -210,8 +282,14 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn test_path() -> PathBuf {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        std::env::temp_dir().join(format!("sleeppanda-utxo-{}-{nonce}.dat", std::process::id()))
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "sleeppanda-utxo-{}-{nonce}.dat",
+            std::process::id()
+        ))
     }
 
     #[test]
@@ -219,13 +297,27 @@ mod tests {
         let path = test_path();
         let mut set = UtxoSet::new();
         set.insert_trusted(
-            OutPoint { transaction_id: [7; 32], output_index: 3 },
-            TxOutput { value: 42_000, locking_script: vec![0x51, 0x21, 0xac] },
-        ).unwrap();
+            OutPoint {
+                transaction_id: [7; 32],
+                output_index: 3,
+            },
+            TxOutput {
+                value: 42_000,
+                locking_script: vec![0x51, 0x21, 0xac],
+            },
+        )
+        .unwrap();
         set.insert_trusted(
-            OutPoint { transaction_id: [2; 32], output_index: 0 },
-            TxOutput { value: 9, locking_script: vec![] },
-        ).unwrap();
+            OutPoint {
+                transaction_id: [2; 32],
+                output_index: 0,
+            },
+            TxOutput {
+                value: 9,
+                locking_script: vec![],
+            },
+        )
+        .unwrap();
 
         UtxoStore::save_atomic(&path, &set).unwrap();
         let loaded = UtxoStore::load(&path).unwrap();
@@ -237,12 +329,22 @@ mod tests {
     fn rejects_corrupted_snapshot_checksum() {
         let mut set = UtxoSet::new();
         set.insert_trusted(
-            OutPoint { transaction_id: [1; 32], output_index: 0 },
-            TxOutput { value: 1, locking_script: vec![1] },
-        ).unwrap();
+            OutPoint {
+                transaction_id: [1; 32],
+                output_index: 0,
+            },
+            TxOutput {
+                value: 1,
+                locking_script: vec![1],
+            },
+        )
+        .unwrap();
         let mut bytes = encode_snapshot(&set).unwrap();
         bytes[20] ^= 1;
-        assert_eq!(decode_snapshot(&bytes), Err(SnapshotError::ChecksumMismatch));
+        assert_eq!(
+            decode_snapshot(&bytes),
+            Err(SnapshotError::ChecksumMismatch)
+        );
     }
 
     #[test]
@@ -254,9 +356,16 @@ mod tests {
     fn rejects_trailing_bytes_even_with_valid_checksum() {
         let mut set = UtxoSet::new();
         set.insert_trusted(
-            OutPoint { transaction_id: [3; 32], output_index: 0 },
-            TxOutput { value: 10, locking_script: vec![] },
-        ).unwrap();
+            OutPoint {
+                transaction_id: [3; 32],
+                output_index: 0,
+            },
+            TxOutput {
+                value: 10,
+                locking_script: vec![],
+            },
+        )
+        .unwrap();
         let mut bytes = encode_snapshot(&set).unwrap();
         let checksum_at = bytes.len() - CHECKSUM_BYTES;
         bytes.insert(checksum_at, 0xaa);
@@ -270,19 +379,38 @@ mod tests {
     fn atomic_save_replaces_existing_snapshot() {
         let path = test_path();
         let mut first = UtxoSet::new();
-        first.insert_trusted(OutPoint { transaction_id: [1; 32], output_index: 0 },
-            TxOutput { value: 1, locking_script: vec![] }).unwrap();
+        first
+            .insert_trusted(
+                OutPoint {
+                    transaction_id: [1; 32],
+                    output_index: 0,
+                },
+                TxOutput {
+                    value: 1,
+                    locking_script: vec![],
+                },
+            )
+            .unwrap();
         UtxoStore::save_atomic(&path, &first).unwrap();
 
         let mut second = UtxoSet::new();
-        second.insert_trusted(OutPoint { transaction_id: [2; 32], output_index: 0 },
-            TxOutput { value: 2, locking_script: vec![] }).unwrap();
+        second
+            .insert_trusted(
+                OutPoint {
+                    transaction_id: [2; 32],
+                    output_index: 0,
+                },
+                TxOutput {
+                    value: 2,
+                    locking_script: vec![],
+                },
+            )
+            .unwrap();
         UtxoStore::save_atomic(&path, &second).unwrap();
         assert_eq!(UtxoStore::load(&path).unwrap(), second);
         fs::remove_file(path).unwrap();
     }
 }
-
 
 const JOURNAL_MAGIC: &[u8; 8] = b"SPNDWAL1";
 const JOURNAL_VERSION: u32 = 1;
@@ -355,13 +483,20 @@ impl ChainstateJournal {
             None
         };
         let sequence = if let Some(last) = previous.as_ref() {
-            if height != last.height.checked_add(1).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "height overflow"))? {
+            if height
+                != last
+                    .height
+                    .checked_add(1)
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "height overflow"))?
+            {
                 return Err(UtxoStoreError::Journal(JournalError::HeightDiscontinuity));
             }
             if parent_block_hash != last.block_hash {
                 return Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch));
             }
-            last.sequence.checked_add(1).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "journal sequence overflow"))?
+            last.sequence.checked_add(1).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "journal sequence overflow")
+            })?
         } else {
             0
         };
@@ -392,7 +527,9 @@ impl ChainstateJournal {
     /// a complete but corrupted frame is a hard error.
     pub fn recover(path: impl AsRef<Path>) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
         let path = path.as_ref();
-        if !path.exists() { return Ok(None); }
+        if !path.exists() {
+            return Ok(None);
+        }
         let metadata = fs::metadata(path)?;
         if metadata.len() > MAX_SNAPSHOT_BYTES.saturating_mul(10) {
             return Err(UtxoStoreError::Journal(JournalError::InvalidLength));
@@ -402,39 +539,63 @@ impl ChainstateJournal {
         let mut latest: Option<RecoveredChainstate> = None;
         while cursor < bytes.len() {
             let remaining = bytes.len() - cursor;
-            if remaining < 16 { break; } // torn final frame prefix
+            if remaining < 16 {
+                break;
+            } // torn final frame prefix
             if take(&bytes, &mut cursor, 8)? != JOURNAL_MAGIC {
                 return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
             }
             let frame_len = read_u64(&bytes, &mut cursor)?;
-            if frame_len < JOURNAL_FIXED_BODY_BYTES || frame_len > MAX_SNAPSHOT_BYTES + MAX_UNDO_BYTES + JOURNAL_FIXED_BODY_BYTES {
+            if frame_len < JOURNAL_FIXED_BODY_BYTES
+                || frame_len > MAX_SNAPSHOT_BYTES + MAX_UNDO_BYTES + JOURNAL_FIXED_BODY_BYTES
+            {
                 return Err(UtxoStoreError::Journal(JournalError::InvalidLength));
             }
             let frame_len = usize::try_from(frame_len).map_err(|_| JournalError::InvalidLength)?;
-            if bytes.len() - cursor < frame_len { break; } // incomplete final frame
+            if bytes.len() - cursor < frame_len {
+                break;
+            } // incomplete final frame
             let body = take(&bytes, &mut cursor, frame_len)?;
-            let payload_len = body.len().checked_sub(8).ok_or(JournalError::InvalidLength)?;
+            let payload_len = body
+                .len()
+                .checked_sub(8)
+                .ok_or(JournalError::InvalidLength)?;
             let (payload, checksum_bytes) = body.split_at(payload_len);
-            let stored_checksum = u64::from_le_bytes(checksum_bytes.try_into().map_err(|_| JournalError::InvalidLength)?);
+            let stored_checksum = u64::from_le_bytes(
+                checksum_bytes
+                    .try_into()
+                    .map_err(|_| JournalError::InvalidLength)?,
+            );
             if checksum64(payload) != stored_checksum {
                 return Err(UtxoStoreError::Journal(JournalError::ChecksumMismatch));
             }
             let mut at = 0usize;
             let version = read_u32(payload, &mut at)?;
             if version != JOURNAL_VERSION {
-                return Err(UtxoStoreError::Journal(JournalError::UnsupportedVersion(version)));
+                return Err(UtxoStoreError::Journal(JournalError::UnsupportedVersion(
+                    version,
+                )));
             }
             let sequence = read_u64(payload, &mut at)?;
             let height = read_u64(payload, &mut at)?;
-            let parent_hash: [u8; 32] = take(payload, &mut at, 32)?.try_into().map_err(|_| JournalError::InvalidLength)?;
-            let block_hash: [u8; 32] = take(payload, &mut at, 32)?.try_into().map_err(|_| JournalError::InvalidLength)?;
-            let cumulative_subsidy_issued = u128::from_le_bytes(take(payload, &mut at, 16)?.try_into().map_err(|_| JournalError::InvalidLength)?);
+            let parent_hash: [u8; 32] = take(payload, &mut at, 32)?
+                .try_into()
+                .map_err(|_| JournalError::InvalidLength)?;
+            let block_hash: [u8; 32] = take(payload, &mut at, 32)?
+                .try_into()
+                .map_err(|_| JournalError::InvalidLength)?;
+            let cumulative_subsidy_issued = u128::from_le_bytes(
+                take(payload, &mut at, 16)?
+                    .try_into()
+                    .map_err(|_| JournalError::InvalidLength)?,
+            );
             let snapshot_len = read_u64(payload, &mut at)?;
             let undo_len = read_u64(payload, &mut at)?;
             if snapshot_len > MAX_SNAPSHOT_BYTES || undo_len > MAX_UNDO_BYTES {
                 return Err(UtxoStoreError::Journal(JournalError::InvalidLength));
             }
-            let snapshot_len = usize::try_from(snapshot_len).map_err(|_| JournalError::InvalidLength)?;
+            let snapshot_len =
+                usize::try_from(snapshot_len).map_err(|_| JournalError::InvalidLength)?;
             let undo_len = usize::try_from(undo_len).map_err(|_| JournalError::InvalidLength)?;
             let snapshot_bytes = take(payload, &mut at, snapshot_len)?;
             let undo_payload = take(payload, &mut at, undo_len)?.to_vec();
@@ -444,10 +605,20 @@ impl ChainstateJournal {
             let utxos = decode_snapshot(snapshot_bytes)?;
             if let Some(previous) = latest.as_ref() {
                 let previous: &RecoveredChainstate = previous;
-                if sequence != previous.sequence.checked_add(1).ok_or(JournalError::SequenceDiscontinuity)? {
+                if sequence
+                    != previous
+                        .sequence
+                        .checked_add(1)
+                        .ok_or(JournalError::SequenceDiscontinuity)?
+                {
                     return Err(UtxoStoreError::Journal(JournalError::SequenceDiscontinuity));
                 }
-                if height != previous.height.checked_add(1).ok_or(JournalError::HeightDiscontinuity)? {
+                if height
+                    != previous
+                        .height
+                        .checked_add(1)
+                        .ok_or(JournalError::HeightDiscontinuity)?
+                {
                     return Err(UtxoStoreError::Journal(JournalError::HeightDiscontinuity));
                 }
                 if parent_hash != previous.block_hash {
@@ -457,7 +628,12 @@ impl ChainstateJournal {
                 return Err(UtxoStoreError::Journal(JournalError::SequenceDiscontinuity));
             }
             latest = Some(RecoveredChainstate {
-                sequence, height, block_hash, cumulative_subsidy_issued, utxos, undo_payload,
+                sequence,
+                height,
+                block_hash,
+                cumulative_subsidy_issued,
+                utxos,
+                undo_payload,
             });
         }
         if cursor < bytes.len() {
@@ -477,16 +653,29 @@ mod journal_tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn journal_path() -> PathBuf {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        std::env::temp_dir().join(format!("sleeppanda-chainstate-{}-{nonce}.wal", std::process::id()))
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "sleeppanda-chainstate-{}-{nonce}.wal",
+            std::process::id()
+        ))
     }
 
     fn state(value: u64) -> UtxoSet {
         let mut set = UtxoSet::new();
         set.insert_trusted(
-            OutPoint { transaction_id: [value as u8; 32], output_index: 0 },
-            TxOutput { value, locking_script: vec![0x51] },
-        ).unwrap();
+            OutPoint {
+                transaction_id: [value as u8; 32],
+                output_index: 0,
+            },
+            TxOutput {
+                value,
+                locking_script: vec![0x51],
+            },
+        )
+        .unwrap();
         set
     }
 
@@ -495,12 +684,30 @@ mod journal_tests {
         let path = journal_path();
         let first = state(50);
         assert_eq!(
-            ChainstateJournal::append_commit(&path, 100, [0; 32], [1; 32], 500, &first, b"undo-100").unwrap(),
+            ChainstateJournal::append_commit(
+                &path,
+                100,
+                [0; 32],
+                [1; 32],
+                500,
+                &first,
+                b"undo-100"
+            )
+            .unwrap(),
             0
         );
         let second = state(75);
         assert_eq!(
-            ChainstateJournal::append_commit(&path, 101, [1; 32], [2; 32], 600, &second, b"undo-101").unwrap(),
+            ChainstateJournal::append_commit(
+                &path,
+                101,
+                [1; 32],
+                [2; 32],
+                600,
+                &second,
+                b"undo-101"
+            )
+            .unwrap(),
             1
         );
         let recovered = ChainstateJournal::recover(&path).unwrap().unwrap();
@@ -517,20 +724,34 @@ mod journal_tests {
     fn journal_truncates_incomplete_tail_and_can_append_after_recovery() {
         let path = journal_path();
         let first = state(50);
-        ChainstateJournal::append_commit(&path, 100, [0; 32], [1; 32], 500, &first, b"undo").unwrap();
+        ChainstateJournal::append_commit(&path, 100, [0; 32], [1; 32], 500, &first, b"undo")
+            .unwrap();
         let valid_len = fs::metadata(&path).unwrap().len();
-        OpenOptions::new().append(true).open(&path).unwrap().write_all(b"SPNDWAL1\\x20").unwrap();
-        assert_eq!(ChainstateJournal::recover(&path).unwrap().unwrap().height, 100);
+        OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(b"SPNDWAL1\\x20")
+            .unwrap();
+        assert_eq!(
+            ChainstateJournal::recover(&path).unwrap().unwrap().height,
+            100
+        );
         assert_eq!(fs::metadata(&path).unwrap().len(), valid_len);
-        ChainstateJournal::append_commit(&path, 101, [1; 32], [2; 32], 600, &state(75), b"next").unwrap();
-        assert_eq!(ChainstateJournal::recover(&path).unwrap().unwrap().height, 101);
+        ChainstateJournal::append_commit(&path, 101, [1; 32], [2; 32], 600, &state(75), b"next")
+            .unwrap();
+        assert_eq!(
+            ChainstateJournal::recover(&path).unwrap().unwrap().height,
+            101
+        );
         fs::remove_file(path).unwrap();
     }
 
     #[test]
     fn journal_rejects_complete_checksum_corruption() {
         let path = journal_path();
-        ChainstateJournal::append_commit(&path, 1, [0; 32], [1; 32], 5, &state(5), b"undo").unwrap();
+        ChainstateJournal::append_commit(&path, 1, [0; 32], [1; 32], 5, &state(5), b"undo")
+            .unwrap();
         let mut bytes = fs::read(&path).unwrap();
         let last = bytes.len() - 9;
         bytes[last] ^= 0x40;
@@ -545,7 +766,8 @@ mod journal_tests {
     #[test]
     fn journal_rejects_non_extending_block_tip() {
         let path = journal_path();
-        ChainstateJournal::append_commit(&path, 10, [0; 32], [1; 32], 5, &state(5), b"undo").unwrap();
+        ChainstateJournal::append_commit(&path, 10, [0; 32], [1; 32], 5, &state(5), b"undo")
+            .unwrap();
         assert!(matches!(
             ChainstateJournal::append_commit(&path, 12, [1; 32], [2; 32], 6, &state(6), b"undo"),
             Err(UtxoStoreError::Journal(JournalError::HeightDiscontinuity))
