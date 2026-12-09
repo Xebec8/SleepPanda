@@ -148,3 +148,10 @@ These tests inject deterministic I/O failures. They do not emulate loss of volat
 A test-only in-memory disk now separates durable journal bytes from a volatile append buffer. The test interrupts writes at every byte boundary and enumerates every prefix of the pending suffix that might reach storage before power loss. It also covers a full frame with a failed sync (where either the old or new complete tip may survive) and a successful sync (where the new complete frame must survive the model's crash).
 
 The model is intentionally narrow: it represents append-only journal contents and prefix/torn-tail persistence. It does not model directory entries, lock-file durability, arbitrary sector reordering, device firmware caches, or platform-specific filesystem guarantees. It is a stronger regression test than injected I/O errors, but not a proof of real-world power-loss safety.
+
+
+## Forced process-termination recovery test
+
+A subprocess integration-style unit test now exercises the real journal file and recovery path across an OS process boundary. The child appends a checkpoint through the production v2 append API (including its sync), then emits a readiness marker and parks. The parent waits for that marker with a bounded timeout, forcibly terminates and reaps the child, and recovers the same journal in a fresh process context. The acknowledged checkpoint must still be present.
+
+This validates process-kill/restart behavior for a successfully synced record. It does not simulate kernel failure or power loss: the operating system page cache remains alive when only the child process is killed. The deterministic volatile/durable model remains the separate test for modeled power-loss outcomes.
