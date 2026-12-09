@@ -1039,6 +1039,70 @@ mod journal_tests {
     }
 
     #[test]
+    fn mixed_recovery_loads_v2_state_after_legacy_v1_history() {
+        use crate::chainstate_transition::{ChainTip, ChainstateTransition, TransitionKind};
+        use crate::chainstate_v2_record::ChainstateV2Record;
+
+        let path = journal_path();
+        let first_state = state(50);
+        ChainstateJournal::append_commit(&path, 10, [0; 32], [1; 32], 500, &first_state, b"undo-v1").unwrap();
+
+        let second_state = state(75);
+        let transition = ChainstateTransition {
+            sequence: 1,
+            kind: TransitionKind::Connect,
+            previous_tip: Some(ChainTip { height: 10, hash: [1; 32], cumulative_subsidy_issued: 500 }),
+            transition_parent_hash: [1; 32],
+            resulting_tip: ChainTip { height: 11, hash: [2; 32], cumulative_subsidy_issued: 600 },
+        };
+        let record = ChainstateV2Record {
+            transition,
+            snapshot: encode_snapshot(&second_state).unwrap(),
+            undo_payload: b"undo-v2".to_vec(),
+        };
+        OpenOptions::new().append(true).open(&path).unwrap()
+            .write_all(&record.serialize().unwrap()).unwrap();
+
+        let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+        assert_eq!(recovered.sequence, 1);
+        assert_eq!(recovered.height, 11);
+        assert_eq!(recovered.block_hash, [2; 32]);
+        assert_eq!(recovered.cumulative_subsidy_issued, 600);
+        assert_eq!(recovered.utxos, second_state);
+        assert_eq!(recovered.undo_payload, b"undo-v2");
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn mixed_recovery_truncates_only_incomplete_final_v2_record() {
+        use crate::chainstate_transition::{ChainTip, ChainstateTransition, TransitionKind};
+        use crate::chainstate_v2_record::ChainstateV2Record;
+
+        let path = journal_path();
+        ChainstateJournal::append_commit(&path, 0, [0; 32], [1; 32], 0, &state(1), b"").unwrap();
+        let valid_len = fs::metadata(&path).unwrap().len();
+        let transition = ChainstateTransition {
+            sequence: 1,
+            kind: TransitionKind::Connect,
+            previous_tip: Some(ChainTip { height: 0, hash: [1; 32], cumulative_subsidy_issued: 0 }),
+            transition_parent_hash: [1; 32],
+            resulting_tip: ChainTip { height: 1, hash: [2; 32], cumulative_subsidy_issued: 5 },
+        };
+        let record = ChainstateV2Record {
+            transition,
+            snapshot: encode_snapshot(&state(2)).unwrap(),
+            undo_payload: vec![1, 2, 3],
+        }.serialize().unwrap();
+        OpenOptions::new().append(true).open(&path).unwrap()
+            .write_all(&record[..record.len() - 3]).unwrap();
+
+        let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+        assert_eq!(recovered.height, 0);
+        assert_eq!(fs::metadata(&path).unwrap().len(), valid_len);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn journal_rejects_non_extending_block_tip() {
         let path = journal_path();
         ChainstateJournal::append_commit(&path, 10, [0; 32], [1; 32], 5, &state(5), b"undo")
