@@ -1531,7 +1531,7 @@ mod journal_tests {
         .unwrap();
         let connect = ChainstateV2Record {
             transition: ChainstateTransition {
-                sequence: 1,
+                sequence: 2,
                 kind: TransitionKind::Connect,
                 previous_tip: Some(ChainTip {
                     height: 10,
