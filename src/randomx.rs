@@ -15,11 +15,7 @@ const RANDOMX_MAX_KEY_BYTES: usize = 60;
 
 unsafe extern "C" {
     fn sleeppanda_randomx_create(key: *const c_void, key_size: usize) -> *mut c_void;
-    fn sleeppanda_randomx_rekey(
-        context: *mut c_void,
-        key: *const c_void,
-        key_size: usize,
-    ) -> bool;
+    fn sleeppanda_randomx_rekey(context: *mut c_void, key: *const c_void, key_size: usize) -> bool;
     fn sleeppanda_randomx_hash(
         context: *mut c_void,
         input: *const c_void,
@@ -56,9 +52,8 @@ impl NativeContext {
     }
 
     fn rekey(&mut self, key: &[u8]) -> Result<(), RandomXError> {
-        let ok = unsafe {
-            sleeppanda_randomx_rekey(self.raw.as_ptr(), key.as_ptr().cast(), key.len())
-        };
+        let ok =
+            unsafe { sleeppanda_randomx_rekey(self.raw.as_ptr(), key.as_ptr().cast(), key.len()) };
         if ok {
             Ok(())
         } else {
@@ -158,9 +153,7 @@ mod tests {
     fn matches_upstream_randomx_v2_known_answers_and_rekeys() {
         let engine = RandomXEngine::new(b"test key 000").unwrap();
 
-        let first = engine
-            .try_hash(b"test key 000", b"This is a test")
-            .unwrap();
+        let first = engine.try_hash(b"test key 000", b"This is a test").unwrap();
         assert_eq!(
             first.as_slice(),
             decode_hex("22ec6b861b3eb23686b2efbad69513c967ecfce80983df66c9c5b4fbfb4cdb6f")
