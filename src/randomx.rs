@@ -187,13 +187,9 @@ mod tests {
             target: [0xff; 32],
             nonce: 42,
         };
-        let check = crate::pow_engine::check_header_pow(
-            &engine,
-            b"test key 001",
-            &header,
-            &[0xff; 32],
-        )
-        .unwrap();
+        let check =
+            crate::pow_engine::check_header_pow(&engine, b"test key 001", &header, &[0xff; 32])
+                .unwrap();
         assert!(check.meets_target);
         assert_ne!(check.digest, [0; 32]);
     }
