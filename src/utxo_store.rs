@@ -1614,10 +1614,7 @@ mod journal_tests {
         let record = ChainstateV2Record {
             transition,
             snapshot: encode_snapshot(&second_state).unwrap(),
-            undo_payload: BlockUndo {
-                transactions: vec![],
-                coinbase_created: vec![],
-            }
+            undo_payload: BlockUndo::default()
             .serialize()
             .unwrap(),
         };
@@ -1632,10 +1629,7 @@ mod journal_tests {
         assert_eq!(recovered.utxos, second_state);
         assert_eq!(
             recovered.decode_undo().unwrap(),
-            BlockUndo {
-                transactions: vec![],
-                coinbase_created: vec![],
-            }
+            BlockUndo::default()
         );
         fs::remove_file(path).unwrap();
     }
@@ -1802,10 +1796,7 @@ mod journal_tests {
     fn v2_disconnect_is_durable_before_memory_state_changes() {
         let path = journal_path();
         let mut active = state(42);
-        let undo = BlockUndo {
-            transactions: vec![],
-            coinbase_created: vec![],
-        };
+        let undo = BlockUndo::default();
         ChainstateJournal::append_block_commit(
             &path,
             9,
@@ -1848,10 +1839,7 @@ mod journal_tests {
 
         let path = journal_path();
         let mut active = state(42);
-        let undo = BlockUndo {
-            transactions: vec![],
-            coinbase_created: vec![],
-        };
+        let undo = BlockUndo::default();
         ChainstateJournal::append_block_commit(
             &path,
             9,
@@ -1919,10 +1907,7 @@ mod journal_tests {
         let path = journal_path();
         let mut active = state(42);
         let before = active.clone();
-        let undo = BlockUndo {
-            transactions: vec![],
-            coinbase_created: vec![],
-        };
+        let undo = BlockUndo::default();
         ChainstateJournal::append_block_commit(
             &path,
             9,
