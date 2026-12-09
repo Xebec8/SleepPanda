@@ -64,6 +64,9 @@ mod tests {
 
     #[test]
     fn header_input_size_matches_canonical_header() {
-        assert_eq!(SLEEPPANDA_RANDOMX_INPUT_BYTES, crate::header::BLOCK_HEADER_SIZE);
+        assert_eq!(
+            SLEEPPANDA_RANDOMX_INPUT_BYTES,
+            crate::header::BLOCK_HEADER_SIZE
+        );
     }
 }
