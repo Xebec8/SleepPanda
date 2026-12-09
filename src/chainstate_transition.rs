@@ -65,7 +65,11 @@ pub enum TransitionCodecError {
 impl ChainstateTransition {
     /// Serialize this transition using the version-2 canonical encoding.
     pub fn serialize(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(if self.previous_tip.is_some() { 158 } else { 102 });
+        let mut bytes = Vec::with_capacity(if self.previous_tip.is_some() {
+            158
+        } else {
+            102
+        });
         bytes.extend_from_slice(&CHAINSTATE_TRANSITION_VERSION.to_le_bytes());
         bytes.extend_from_slice(&self.sequence.to_le_bytes());
         bytes.push(self.kind as u8);
@@ -105,7 +109,13 @@ impl ChainstateTransition {
         if cursor != bytes.len() {
             return Err(TransitionCodecError::TrailingBytes);
         }
-        Ok(Self { sequence, kind, previous_tip, transition_parent_hash, resulting_tip })
+        Ok(Self {
+            sequence,
+            kind,
+            previous_tip,
+            transition_parent_hash,
+            resulting_tip,
+        })
     }
 
     /// Validate this transition against the preceding durable tip.
@@ -118,7 +128,12 @@ impl ChainstateTransition {
         previous_sequence: Option<u64>,
         previous_tip: Option<ChainTip>,
     ) -> Result<(), TransitionError> {
-        match (previous_sequence, previous_tip, self.kind, self.previous_tip) {
+        match (
+            previous_sequence,
+            previous_tip,
+            self.kind,
+            self.previous_tip,
+        ) {
             (None, None, TransitionKind::Checkpoint, None) => {
                 if self.sequence != 0 {
                     return Err(TransitionError::SequenceDiscontinuity);
@@ -129,13 +144,13 @@ impl ChainstateTransition {
                 Ok(())
             }
             (None, None, _, _) => Err(TransitionError::InvalidInitialKind),
-            (Some(_), _, TransitionKind::Checkpoint, _) => {
-                Err(TransitionError::InvalidInitialKind)
-            }
+            (Some(_), _, TransitionKind::Checkpoint, _) => Err(TransitionError::InvalidInitialKind),
             (Some(sequence), Some(tip), kind, Some(declared_previous)) => {
-                if self.sequence != sequence.checked_add(1).ok_or(
-                    TransitionError::SequenceDiscontinuity,
-                )? {
+                if self.sequence
+                    != sequence
+                        .checked_add(1)
+                        .ok_or(TransitionError::SequenceDiscontinuity)?
+                {
                     return Err(TransitionError::SequenceDiscontinuity);
                 }
                 if declared_previous != tip {
@@ -148,9 +163,10 @@ impl ChainstateTransition {
                             return Err(TransitionError::HashDiscontinuity);
                         }
                         if self.resulting_tip.height
-                            != tip.height.checked_add(1).ok_or(
-                                TransitionError::HeightDiscontinuity,
-                            )?
+                            != tip
+                                .height
+                                .checked_add(1)
+                                .ok_or(TransitionError::HeightDiscontinuity)?
                         {
                             return Err(TransitionError::HeightDiscontinuity);
                         }
@@ -171,8 +187,7 @@ impl ChainstateTransition {
                         if self.resulting_tip.height.checked_add(1) != Some(tip.height) {
                             return Err(TransitionError::HeightDiscontinuity);
                         }
-                        if self.resulting_tip.hash == tip.hash
-                            || self.resulting_tip.hash == [0; 32]
+                        if self.resulting_tip.hash == tip.hash || self.resulting_tip.hash == [0; 32]
                         {
                             return Err(TransitionError::HashDiscontinuity);
                         }
@@ -192,7 +207,6 @@ impl ChainstateTransition {
     }
 }
 
-
 fn encode_tip(bytes: &mut Vec<u8>, tip: ChainTip) {
     bytes.extend_from_slice(&tip.height.to_le_bytes());
     bytes.extend_from_slice(&tip.hash);
@@ -203,7 +217,11 @@ fn decode_tip(bytes: &[u8], cursor: &mut usize) -> Result<ChainTip, TransitionCo
     let height = read_u64(bytes, cursor)?;
     let hash = take_array_32(bytes, cursor)?;
     let cumulative_subsidy_issued = u128::from_le_bytes(take_array_16(bytes, cursor)?);
-    Ok(ChainTip { height, hash, cumulative_subsidy_issued })
+    Ok(ChainTip {
+        height,
+        hash,
+        cumulative_subsidy_issued,
+    })
 }
 
 fn read_byte(bytes: &[u8], cursor: &mut usize) -> Result<u8, TransitionCodecError> {
@@ -221,31 +239,55 @@ fn read_u64(bytes: &[u8], cursor: &mut usize) -> Result<u64, TransitionCodecErro
 }
 
 fn take_array_4(bytes: &[u8], cursor: &mut usize) -> Result<[u8; 4], TransitionCodecError> {
-    let end = cursor.checked_add(4).ok_or(TransitionCodecError::Truncated)?;
-    let value = bytes.get(*cursor..end).ok_or(TransitionCodecError::Truncated)?;
+    let end = cursor
+        .checked_add(4)
+        .ok_or(TransitionCodecError::Truncated)?;
+    let value = bytes
+        .get(*cursor..end)
+        .ok_or(TransitionCodecError::Truncated)?;
     *cursor = end;
-    value.try_into().map_err(|_| TransitionCodecError::Truncated)
+    value
+        .try_into()
+        .map_err(|_| TransitionCodecError::Truncated)
 }
 
 fn take_array_8(bytes: &[u8], cursor: &mut usize) -> Result<[u8; 8], TransitionCodecError> {
-    let end = cursor.checked_add(8).ok_or(TransitionCodecError::Truncated)?;
-    let value = bytes.get(*cursor..end).ok_or(TransitionCodecError::Truncated)?;
+    let end = cursor
+        .checked_add(8)
+        .ok_or(TransitionCodecError::Truncated)?;
+    let value = bytes
+        .get(*cursor..end)
+        .ok_or(TransitionCodecError::Truncated)?;
     *cursor = end;
-    value.try_into().map_err(|_| TransitionCodecError::Truncated)
+    value
+        .try_into()
+        .map_err(|_| TransitionCodecError::Truncated)
 }
 
 fn take_array_16(bytes: &[u8], cursor: &mut usize) -> Result<[u8; 16], TransitionCodecError> {
-    let end = cursor.checked_add(16).ok_or(TransitionCodecError::Truncated)?;
-    let value = bytes.get(*cursor..end).ok_or(TransitionCodecError::Truncated)?;
+    let end = cursor
+        .checked_add(16)
+        .ok_or(TransitionCodecError::Truncated)?;
+    let value = bytes
+        .get(*cursor..end)
+        .ok_or(TransitionCodecError::Truncated)?;
     *cursor = end;
-    value.try_into().map_err(|_| TransitionCodecError::Truncated)
+    value
+        .try_into()
+        .map_err(|_| TransitionCodecError::Truncated)
 }
 
 fn take_array_32(bytes: &[u8], cursor: &mut usize) -> Result<[u8; 32], TransitionCodecError> {
-    let end = cursor.checked_add(32).ok_or(TransitionCodecError::Truncated)?;
-    let value = bytes.get(*cursor..end).ok_or(TransitionCodecError::Truncated)?;
+    let end = cursor
+        .checked_add(32)
+        .ok_or(TransitionCodecError::Truncated)?;
+    let value = bytes
+        .get(*cursor..end)
+        .ok_or(TransitionCodecError::Truncated)?;
     *cursor = end;
-    value.try_into().map_err(|_| TransitionCodecError::Truncated)
+    value
+        .try_into()
+        .map_err(|_| TransitionCodecError::Truncated)
 }
 
 #[cfg(test)]
@@ -260,57 +302,89 @@ mod tests {
         }
     }
 
-
     #[test]
     fn transition_codec_roundtrips_checkpoint_connect_and_disconnect() {
         let checkpoint = ChainstateTransition {
-            sequence: 0, kind: TransitionKind::Checkpoint, previous_tip: None,
-            transition_parent_hash: [0; 32], resulting_tip: tip(0, 1, 0),
+            sequence: 0,
+            kind: TransitionKind::Checkpoint,
+            previous_tip: None,
+            transition_parent_hash: [0; 32],
+            resulting_tip: tip(0, 1, 0),
         };
         let previous = tip(10, 2, 50);
         let connect = ChainstateTransition {
-            sequence: 11, kind: TransitionKind::Connect, previous_tip: Some(previous),
-            transition_parent_hash: previous.hash, resulting_tip: tip(11, 3, 55),
+            sequence: 11,
+            kind: TransitionKind::Connect,
+            previous_tip: Some(previous),
+            transition_parent_hash: previous.hash,
+            resulting_tip: tip(11, 3, 55),
         };
         let disconnect = ChainstateTransition {
-            sequence: 12, kind: TransitionKind::Disconnect, previous_tip: Some(tip(11, 3, 55)),
-            transition_parent_hash: previous.hash, resulting_tip: previous,
+            sequence: 12,
+            kind: TransitionKind::Disconnect,
+            previous_tip: Some(tip(11, 3, 55)),
+            transition_parent_hash: previous.hash,
+            resulting_tip: previous,
         };
         for transition in [checkpoint, connect, disconnect] {
-            assert_eq!(ChainstateTransition::deserialize(&transition.serialize()), Ok(transition));
+            assert_eq!(
+                ChainstateTransition::deserialize(&transition.serialize()),
+                Ok(transition)
+            );
         }
     }
 
     #[test]
     fn transition_codec_rejects_truncated_and_trailing_data() {
         let transition = ChainstateTransition {
-            sequence: 0, kind: TransitionKind::Checkpoint, previous_tip: None,
-            transition_parent_hash: [0; 32], resulting_tip: tip(0, 1, 0),
+            sequence: 0,
+            kind: TransitionKind::Checkpoint,
+            previous_tip: None,
+            transition_parent_hash: [0; 32],
+            resulting_tip: tip(0, 1, 0),
         };
         let mut encoded = transition.serialize();
         encoded.pop();
-        assert_eq!(ChainstateTransition::deserialize(&encoded), Err(TransitionCodecError::Truncated));
+        assert_eq!(
+            ChainstateTransition::deserialize(&encoded),
+            Err(TransitionCodecError::Truncated)
+        );
         let mut encoded = transition.serialize();
         encoded.push(0);
-        assert_eq!(ChainstateTransition::deserialize(&encoded), Err(TransitionCodecError::TrailingBytes));
+        assert_eq!(
+            ChainstateTransition::deserialize(&encoded),
+            Err(TransitionCodecError::TrailingBytes)
+        );
     }
 
     #[test]
     fn transition_codec_rejects_unknown_version_kind_and_option_tag() {
         let transition = ChainstateTransition {
-            sequence: 0, kind: TransitionKind::Checkpoint, previous_tip: None,
-            transition_parent_hash: [0; 32], resulting_tip: tip(0, 1, 0),
+            sequence: 0,
+            kind: TransitionKind::Checkpoint,
+            previous_tip: None,
+            transition_parent_hash: [0; 32],
+            resulting_tip: tip(0, 1, 0),
         };
         let encoded = transition.serialize();
         let mut bad_version = encoded.clone();
         bad_version[0] = 99;
-        assert_eq!(ChainstateTransition::deserialize(&bad_version), Err(TransitionCodecError::UnsupportedVersion(99)));
+        assert_eq!(
+            ChainstateTransition::deserialize(&bad_version),
+            Err(TransitionCodecError::UnsupportedVersion(99))
+        );
         let mut bad_kind = encoded.clone();
         bad_kind[12] = 99;
-        assert_eq!(ChainstateTransition::deserialize(&bad_kind), Err(TransitionCodecError::UnknownKind(99)));
+        assert_eq!(
+            ChainstateTransition::deserialize(&bad_kind),
+            Err(TransitionCodecError::UnknownKind(99))
+        );
         let mut bad_option = encoded;
         bad_option[13] = 2;
-        assert_eq!(ChainstateTransition::deserialize(&bad_option), Err(TransitionCodecError::InvalidOptionTag(2)));
+        assert_eq!(
+            ChainstateTransition::deserialize(&bad_option),
+            Err(TransitionCodecError::InvalidOptionTag(2))
+        );
     }
 
     #[test]
@@ -341,10 +415,16 @@ mod tests {
             resulting_tip: tip(0, 1, 0),
         };
         checkpoint.resulting_tip.hash = [0; 32];
-        assert_eq!(checkpoint.validate_after(None, None), Err(TransitionError::HashDiscontinuity));
+        assert_eq!(
+            checkpoint.validate_after(None, None),
+            Err(TransitionError::HashDiscontinuity)
+        );
         checkpoint.resulting_tip.hash = [1; 32];
         checkpoint.transition_parent_hash = [2; 32];
-        assert_eq!(checkpoint.validate_after(None, None), Err(TransitionError::HashDiscontinuity));
+        assert_eq!(
+            checkpoint.validate_after(None, None),
+            Err(TransitionError::HashDiscontinuity)
+        );
     }
 
     #[test]
@@ -426,7 +506,6 @@ mod tests {
             Err(TransitionError::SubsidyDecreasedOnConnect)
         );
     }
-
 
     #[test]
     fn rejects_connect_with_wrong_parent_hash() {
