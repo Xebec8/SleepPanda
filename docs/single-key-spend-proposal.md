@@ -64,8 +64,11 @@ hashes, or address encoding are defined by this v1 template.
 
 ## Test coverage
 
-The implementation tests a valid spend and rejection of a different network,
+The implementation tests valid single-input and multi-input spends, rejects
+an invalid signature on a later input, and covers a different network,
 modified transaction effects, wrong unlocking length, non-canonical locking
-condition, missing UTXO, and duplicate inputs. Multi-input coverage, consensus-selected network constants, transaction-ID
+condition, missing UTXO, and duplicate inputs. It also tests successful guarded
+UTXO application and confirms failed authorization/state transitions leave
+the UTXO set unchanged. Consensus-selected network constants, transaction-ID
 hashing, and integration into block/mempool consensus entry points are still
 required before activation.
