@@ -3,7 +3,7 @@
 SleepPanda has a deterministic, in-memory unspent transaction output (UTXO)
 set in `src/utxo.rs`. It uses an ordered map keyed by `OutPoint`, making
 state iteration deterministic. It also records reversible state changes for
-non-coinbase transactions and ordered transaction batches.
+non-coinbase transactions, ordered batches, and a block's coinbase outputs.
 
 ## Implemented
 
@@ -19,6 +19,10 @@ non-coinbase transactions and ordered transaction batches.
 - Return per-transaction undo records containing the spent outputs and created outpoints.
 - Apply ordered non-coinbase transaction batches atomically; later transactions may spend earlier outputs in the same batch.
 - Disconnect a batch in reverse order and restore its prior UTXO state atomically, rejecting inconsistent undo records.
+- Connect ordinary transactions and coinbase outputs as one atomic block transition.
+- Enforce that total coinbase output value does not exceed the next scheduled subsidy plus fees computed from the validated ordinary transactions.
+- Insert coinbase outputs after ordinary transactions, preventing same-block spends under this prototype's rules.
+- Disconnect the block by reversing ordinary transactions and removing its coinbase outputs.
 
 ## Deliberate boundaries
 
@@ -31,10 +35,11 @@ still unselected, so the caller supplies the identifier.
 
 `insert_trusted` is intentionally low-level: it does not prove that a block
 reward or transaction output was valid. It must only be used after the relevant
-consensus checks. The module is in-memory only and does not yet provide durable
-database storage, block disconnect/rollback, reorganization handling, or
-mempool conflict tracking. Coinbase creation and reward accounting remain
-separate.
+consensus checks. The module is in-memory only and does not yet provide durable database
+storage, chain-tip/work selection, reorganization orchestration, coinbase
+maturity, or mempool conflict tracking. The block API receives the coinbase
+outputs and canonical transaction identifier from its caller; it does not
+construct or structurally validate a coinbase transaction.
 
 ## Tests
 
@@ -57,8 +62,19 @@ so any invalid transaction leaves the original set untouched. The returned
 `BlockUndo` can later be passed to `disconnect_transactions`; disconnection
 runs in reverse order so same-batch dependencies are restored correctly.
 
-This is not yet a complete block processor. Coinbase/reward outputs, header and
-chain-work selection, persistent undo files, durable atomic commits, and
+The `apply_block` prototype accepts coinbase outputs, an already-derived
+coinbase transaction ID, an ordered list of ordinary transactions, and the
+cumulative subsidy issued before the block. It computes ordinary transaction
+fees from UTXO inputs and validates the coinbase output total against the
+scheduled subsidy plus those fees. It stages all changes and returns a
+`BlockUndo`; `disconnect_transactions` reverses ordinary transactions and
+removes coinbase outputs atomically. Ordinary transactions are applied before
+coinbase outputs are inserted, so this prototype disallows same-block spends
+of coinbase outputs. Coinbase maturity policy is not yet implemented.
+
+This is still not a complete block processor. Header and chain-work selection,
+canonical transaction-ID derivation, coinbase transaction structure, script
+validation, persistent undo files, durable database commits, and
 reorganization orchestration still need dedicated implementation. Undo data
 must be associated with the exact active block and applied once; the current
 in-memory type does not authenticate its origin.
