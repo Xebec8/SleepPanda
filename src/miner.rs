@@ -92,7 +92,6 @@ pub fn mine_nonce_range_cancellable<E: PowEngine>(
     Ok(MiningBatchOutcome::Exhausted { hashes_attempted })
 }
 
-
 /// Immutable mining work snapshot issued by a coordinator.
 #[derive(Clone)]
 pub struct MiningJob {
@@ -105,10 +104,14 @@ pub struct MiningJob {
 
 impl MiningJob {
     /// Coordinator-local generation number.
-    pub fn generation(&self) -> u64 { self.generation }
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
 
     /// Parent block hash committed by this job's header template.
-    pub fn parent_hash(&self) -> Hash256 { self.template.previous_block_hash }
+    pub fn parent_hash(&self) -> Hash256 {
+        self.template.previous_block_hash
+    }
 
     /// Scan one bounded batch for this job.
     pub fn scan_batch<E: PowEngine>(
@@ -117,7 +120,12 @@ impl MiningJob {
         max_attempts: u64,
     ) -> Result<MiningBatchOutcome, E::Error> {
         mine_nonce_range_cancellable(
-            engine, &self.key, &self.template, &self.pow_limit, max_attempts, &self.cancel,
+            engine,
+            &self.key,
+            &self.template,
+            &self.pow_limit,
+            max_attempts,
+            &self.cancel,
         )
     }
 
@@ -143,13 +151,11 @@ pub struct MiningJobCoordinator {
 
 impl MiningJobCoordinator {
     /// Publish new work and cancel any previously issued job.
-    pub fn start_job(
-        &self,
-        key: Vec<u8>,
-        template: BlockHeader,
-        pow_limit: Hash256,
-    ) -> MiningJob {
-        let mut state = self.state.lock().expect("mining coordinator mutex poisoned");
+    pub fn start_job(&self, key: Vec<u8>, template: BlockHeader, pow_limit: Hash256) -> MiningJob {
+        let mut state = self
+            .state
+            .lock()
+            .expect("mining coordinator mutex poisoned");
         if let Some(previous) = state.active_cancel.take() {
             previous.store(true, Ordering::Release);
         }
@@ -169,7 +175,10 @@ impl MiningJobCoordinator {
 
     /// Cancel active work, for example during miner shutdown.
     pub fn cancel_active(&self) {
-        let mut state = self.state.lock().expect("mining coordinator mutex poisoned");
+        let mut state = self
+            .state
+            .lock()
+            .expect("mining coordinator mutex poisoned");
         if let Some(active) = state.active_cancel.take() {
             active.store(true, Ordering::Release);
         }
@@ -191,7 +200,6 @@ mod tests {
             Ok(self.0)
         }
     }
-
 
     struct SucceedsAtNonce(u64);
 
@@ -231,7 +239,6 @@ mod tests {
         assert_eq!(mined.hashes_attempted, 1);
         assert_eq!(mined.digest, [0x10; 32]);
     }
-
 
     #[test]
     fn scans_forward_until_a_nonce_meets_target() {
@@ -291,7 +298,12 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(outcome, MiningBatchOutcome::Cancelled { hashes_attempted: 0 });
+        assert_eq!(
+            outcome,
+            MiningBatchOutcome::Cancelled {
+                hashes_attempted: 0
+            }
+        );
     }
 
     struct CancelsAfterHash(std::sync::Arc<std::sync::atomic::AtomicBool>);
@@ -319,9 +331,13 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(outcome, MiningBatchOutcome::Cancelled { hashes_attempted: 1 });
+        assert_eq!(
+            outcome,
+            MiningBatchOutcome::Cancelled {
+                hashes_attempted: 1
+            }
+        );
     }
-
 
     #[test]
     fn replacing_job_cancels_previous_snapshot() {
@@ -341,7 +357,12 @@ mod tests {
         let _second = coordinator.start_job(b"key-b".to_vec(), template(0, [0xff; 32]), [0xff; 32]);
 
         let outcome = first.scan_batch(&ConstantDigest([0; 32]), 100).unwrap();
-        assert_eq!(outcome, MiningBatchOutcome::Cancelled { hashes_attempted: 0 });
+        assert_eq!(
+            outcome,
+            MiningBatchOutcome::Cancelled {
+                hashes_attempted: 0
+            }
+        );
     }
 
     #[test]
