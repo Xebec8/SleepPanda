@@ -1000,6 +1000,8 @@ impl ChainstateJournal {
 #[cfg(test)]
 mod journal_tests {
     use super::*;
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn journal_path() -> PathBuf {
@@ -1157,6 +1159,67 @@ mod journal_tests {
         let mut disk = sink.durable.clone();
         disk.extend_from_slice(&sink.pending[..kept]);
         disk
+    }
+
+    #[test]
+    fn journal_crash_child() {
+        let Ok(path) = std::env::var("SPND_CRASH_CHILD_PATH") else {
+            return;
+        };
+        ChainstateJournal::append_v2_record(path, &checkpoint_record()).unwrap();
+        println!("SPND_DURABLE_CHECKPOINT_READY");
+        std::io::stdout().flush().unwrap();
+        loop {
+            std::thread::park();
+        }
+    }
+
+    #[test]
+    fn synced_checkpoint_survives_forced_process_termination_and_restart() {
+        let path = journal_path();
+        let executable = std::env::current_exe().unwrap();
+        let mut child = Command::new(executable)
+            .args([
+                "--exact",
+                "utxo_store::journal_tests::journal_crash_child",
+                "--nocapture",
+            ])
+            .env("SPND_CRASH_CHILD_PATH", &path)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+
+        let stdout = child.stdout.take().unwrap();
+        let mut reader = BufReader::new(stdout);
+        let mut ready = false;
+        let mut line = String::new();
+        while reader.read_line(&mut line).unwrap() != 0 {
+            if line.contains("SPND_DURABLE_CHECKPOINT_READY") {
+                ready = true;
+                break;
+            }
+            line.clear();
+        }
+
+        if !ready {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("child exited without confirming its synced checkpoint");
+        }
+
+        child.kill().unwrap();
+        let status = child.wait().unwrap();
+        assert!(!status.success(), "child should have been forcibly terminated");
+
+        let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+        assert_eq!(recovered.height, 0);
+        assert_eq!(recovered.block_hash, [1; 32]);
+
+        fs::remove_file(&path).unwrap();
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        fs::remove_file(PathBuf::from(lock_path)).unwrap();
     }
 
     #[test]
