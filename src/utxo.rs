@@ -480,20 +480,35 @@ fn write_undo_outpoints_and_spent(
             .to_le_bytes(),
     );
     for (outpoint, utxo) in spent {
-        write_undo_outpoint(bytes, *outpoint);
-        bytes.extend_from_slice(&utxo.output.value.to_le_bytes());
-        let script_len = u32::try_from(utxo.output.locking_script.len())
-            .map_err(|_| UndoCodecError::ScriptTooLarge)?;
-        if utxo.output.locking_script.len() > MAX_UNDO_SCRIPT_BYTES {
+        let script = &utxo.output.locking_script;
+        if script.len() > MAX_UNDO_SCRIPT_BYTES {
             return Err(UndoCodecError::ScriptTooLarge);
         }
+        let additional = 48usize
+            .checked_add(script.len())
+            .ok_or(UndoCodecError::LengthOverflow)?;
+        if bytes.len().saturating_add(additional) > MAX_UNDO_SERIALIZED_BYTES {
+            return Err(UndoCodecError::LengthOverflow);
+        }
+        let script_len =
+            u32::try_from(script.len()).map_err(|_| UndoCodecError::ScriptTooLarge)?;
+        write_undo_outpoint(bytes, *outpoint);
+        bytes.extend_from_slice(&utxo.output.value.to_le_bytes());
         bytes.extend_from_slice(&script_len.to_le_bytes());
-        bytes.extend_from_slice(&utxo.output.locking_script);
+        bytes.extend_from_slice(script);
     }
     write_undo_outpoints(bytes, created)
 }
 
 fn write_undo_outpoints(bytes: &mut Vec<u8>, outpoints: &[OutPoint]) -> Result<(), UndoCodecError> {
+    let additional = outpoints
+        .len()
+        .checked_mul(36)
+        .and_then(|length| length.checked_add(4))
+        .ok_or(UndoCodecError::LengthOverflow)?;
+    if bytes.len().saturating_add(additional) > MAX_UNDO_SERIALIZED_BYTES {
+        return Err(UndoCodecError::LengthOverflow);
+    }
     bytes.extend_from_slice(
         &u32::try_from(outpoints.len())
             .map_err(|_| UndoCodecError::TooManyRecords)?
