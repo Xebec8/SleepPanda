@@ -1,6 +1,6 @@
 //! Native RandomX v2 hashing through the pinned upstream C API.
 //!
-//! The engine uses RandomX's light-memory VM for validation. It is a prototype
+//! The engine uses RandomX's light-mode VM for validation. It is a prototype
 //! integration: consensus parameters and cross-platform results still require
 //! independent review before any network launch.
 
@@ -49,6 +49,7 @@ impl NativeContext {
         if key.is_empty() || key.len() > RANDOMX_MAX_KEY_BYTES {
             return Err(RandomXError::InvalidKeyLength);
         }
+
         let raw = unsafe { sleeppanda_randomx_create(key.as_ptr().cast(), key.len()) };
         let raw = NonNull::new(raw).ok_or(RandomXError::InitializationFailed)?;
         Ok(Self { raw })
@@ -58,13 +59,18 @@ impl NativeContext {
         let ok = unsafe {
             sleeppanda_randomx_rekey(self.raw.as_ptr(), key.as_ptr().cast(), key.len())
         };
-        if ok { Ok(()) } else { Err(RandomXError::RekeyFailed) }
+        if ok {
+            Ok(())
+        } else {
+            Err(RandomXError::RekeyFailed)
+        }
     }
 
     fn hash(&mut self, input: &[u8]) -> Result<Hash256, RandomXError> {
         if input.is_empty() {
             return Err(RandomXError::HashFailed);
         }
+
         let mut output = [0u8; 32];
         let ok = unsafe {
             sleeppanda_randomx_hash(
@@ -74,7 +80,11 @@ impl NativeContext {
                 output.as_mut_ptr().cast(),
             )
         };
-        if ok { Ok(output) } else { Err(RandomXError::HashFailed) }
+        if ok {
+            Ok(output)
+        } else {
+            Err(RandomXError::HashFailed)
+        }
     }
 }
 
@@ -100,11 +110,12 @@ impl RandomXEngine {
         })
     }
 
-    /// Hash an arbitrary non-empty input, updating the VM key when necessary.
+    /// Hash a non-empty input, updating the VM key when necessary.
     pub fn try_hash(&self, key: &[u8], input: &[u8]) -> Result<Hash256, RandomXError> {
         if key.is_empty() || key.len() > RANDOMX_MAX_KEY_BYTES {
             return Err(RandomXError::InvalidKeyLength);
         }
+
         let mut active_key = self.key.lock().expect("RandomX key mutex poisoned");
         let mut context = self.context.lock().expect("RandomX VM mutex poisoned");
         if active_key.as_slice() != key {
@@ -128,34 +139,58 @@ mod tests {
     use super::*;
 
     fn decode_hex(input: &str) -> Vec<u8> {
-        input.as_bytes().chunks_exact(2).map(|pair| {
-            let digit = |b: u8| match b {
-                b'0'..=b'9' => b - b'0',
-                b'a'..=b'f' => b - b'a' + 10,
-                _ => panic!("invalid hex test vector"),
-            };
-            digit(pair[0]) * 16 + digit(pair[1])
-        }).collect()
+        input
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|pair| {
+                let digit = |b: u8| match b {
+                    b'0'..=b'9' => b - b'0',
+                    b'a'..=b'f' => b - b'a' + 10,
+                    _ => panic!("invalid hex test vector"),
+                };
+                digit(pair[0]) * 16 + digit(pair[1])
+            })
+            .collect()
     }
 
     #[test]
-    fn matches_upstream_randomx_v2_known_answer() {
+    fn matches_upstream_randomx_v2_known_answers_and_rekeys() {
         let engine = RandomXEngine::new(b"test key 000").unwrap();
-        let digest = engine.try_hash(b"test key 000", b"This is a test").unwrap();
+
+        let first = engine
+            .try_hash(b"test key 000", b"This is a test")
+            .unwrap();
         assert_eq!(
-            digest.as_slice(),
+            first.as_slice(),
             decode_hex("22ec6b861b3eb23686b2efbad69513c967ecfce80983df66c9c5b4fbfb4cdb6f")
+        );
+
+        let second = engine
+            .try_hash(
+                b"test key 001",
+                b"sed do eiusmod tempor incididunt ut labore et dolore magna aliqua",
+            )
+            .unwrap();
+        assert_eq!(
+            second.as_slice(),
+            decode_hex("97024134686ce27d362ea8d86d8ef16483ac272abdabd46ef13359400777fe5e")
         );
     }
 
     #[test]
     fn rejects_empty_key() {
-        assert_eq!(RandomXEngine::new(b"" ).err(), Some(RandomXError::InvalidKeyLength));
+        assert_eq!(
+            RandomXEngine::new(b"").err(),
+            Some(RandomXError::InvalidKeyLength)
+        );
     }
 
     #[test]
     fn rejects_empty_input() {
         let engine = RandomXEngine::new(b"test key 000").unwrap();
-        assert_eq!(engine.try_hash(b"test key 000", b"").err(), Some(RandomXError::HashFailed));
+        assert_eq!(
+            engine.try_hash(b"test key 000", b"").err(),
+            Some(RandomXError::HashFailed)
+        );
     }
 }
