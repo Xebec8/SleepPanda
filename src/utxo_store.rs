@@ -12,8 +12,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::transaction::{OutPoint, Transaction, TxOutput};
 use crate::chainstate_journal_reader::{scan_mixed_journal, MixedJournalError};
-use crate::chainstate_transition::{ChainTip, ChainstateTransition, TransitionError, TransitionKind};
-use crate::chainstate_v2_record::{ChainstateV2Record, V2RecordError};
+use crate::chainstate_transition::{ChainTip, ChainstateTransition, TransitionKind};
+use crate::chainstate_v2_record::ChainstateV2Record;
 use crate::utxo::{BlockUndo, UndoCodecError, UtxoError, UtxoSet};
 
 const MAGIC: &[u8; 8] = b"SPNDUTXO";
@@ -575,6 +575,7 @@ impl ChainstateJournal {
         }
         let encoded = record.serialize()
             .map_err(|error| UtxoStoreError::MixedJournal(MixedJournalError::InvalidV2(error)))?;
+        #[cfg(unix)]
         let existed = path.exists();
         let mut file = OpenOptions::new().create(true).append(true).open(path)?;
         file.write_all(&encoded)?;
