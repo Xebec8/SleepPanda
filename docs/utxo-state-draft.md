@@ -1,8 +1,9 @@
 # UTXO state transition prototype
 
-SleepPanda now has a deterministic, in-memory unspent transaction output (UTXO)
+SleepPanda has a deterministic, in-memory unspent transaction output (UTXO)
 set in `src/utxo.rs`. It uses an ordered map keyed by `OutPoint`, making
-state iteration deterministic.
+state iteration deterministic. It also records reversible state changes for
+non-coinbase transactions and ordered transaction batches.
 
 ## Implemented
 
@@ -15,6 +16,9 @@ state iteration deterministic.
 - Apply spends and output creation atomically: validation is completed first and
   the transition is staged before replacing the live set.
 - Sum the current UTXO value with overflow detection.
+- Return per-transaction undo records containing the spent outputs and created outpoints.
+- Apply ordered non-coinbase transaction batches atomically; later transactions may spend earlier outputs in the same batch.
+- Disconnect a batch in reverse order and restore its prior UTXO state atomically, rejecting inconsistent undo records.
 
 ## Deliberate boundaries
 
@@ -44,3 +48,17 @@ must be run by CI before the code is considered validated.
 The UTXO model consumes previous outputs and creates new outputs; each output
 can be spent only once, and input value minus output value is the transaction
 fee. See the [Bitcoin Developer Guide: Transactions and UTXOs](https://developer.bitcoin.org/devguide/block_chain.html).
+
+## Reversible transaction batches
+
+`apply_transactions` accepts an ordered slice of non-coinbase transactions
+and their caller-computed identifiers. It stages the entire batch on a copy,
+so any invalid transaction leaves the original set untouched. The returned
+`BlockUndo` can later be passed to `disconnect_transactions`; disconnection
+runs in reverse order so same-batch dependencies are restored correctly.
+
+This is not yet a complete block processor. Coinbase/reward outputs, header and
+chain-work selection, persistent undo files, durable atomic commits, and
+reorganization orchestration still need dedicated implementation. Undo data
+must be associated with the exact active block and applied once; the current
+in-memory type does not authenticate its origin.
