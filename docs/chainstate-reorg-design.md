@@ -112,3 +112,10 @@ This is still a single-writer prototype. It has no cross-process journal lock, n
 
 
 A follow-up correctness fix preserves the undo payload for the *resulting parent tip* in each v2 Disconnect record. This is necessary for multi-block reorganizations: after disconnecting B to A, the new durable record must retain A's undo so A can subsequently be disconnected. Recovery and append validate any non-empty v2 undo payload as a typed `BlockUndo`; checkpoint/disconnect records may have an empty undo only when no prior undo is available (for example, at the retained history boundary). A regression test performs two successive v2 disconnects across a v1/v2 history.
+
+
+## Journal process lock
+
+All v1/v2 append operations and recovery paths now acquire an exclusive OS file lock on a stable sibling `.lock` file before reading, truncating, or appending the journal. The lock file is deliberately separate from the journal: truncating a torn journal tail does not replace the locked inode/file identity. The lock is held through the journal sync and is released automatically when the handle is dropped. A test checks that a second independently opened handle cannot acquire the lock until the first releases it.
+
+This is an advisory OS lock, not a defense against software that deliberately ignores the lock protocol. It also does not provide multi-host coordination on arbitrary network filesystems. The journal directory and lock file must be on a filesystem whose locking and sync semantics meet the node's durability requirements. File locking relies on Rust's standard-library `File::lock` API (Rust 1.89 or newer). Crash-fault injection and end-to-end multi-process contention tests remain outstanding.
