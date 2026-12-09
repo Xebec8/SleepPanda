@@ -10,8 +10,8 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::transaction::{OutPoint, TxOutput};
-use crate::utxo::{BlockUndo, UndoCodecError, UtxoSet};
+use crate::transaction::{OutPoint, Transaction, TxOutput};
+use crate::utxo::{BlockUndo, UndoCodecError, UtxoError, UtxoSet};
 
 const MAGIC: &[u8; 8] = b"SPNDUTXO";
 const FORMAT_VERSION: u32 = 1;
@@ -41,6 +41,7 @@ pub enum UtxoStoreError {
     Snapshot(SnapshotError),
     Journal(JournalError),
     Undo(UndoCodecError),
+    Utxo(UtxoError),
 }
 
 impl From<io::Error> for UtxoStoreError {
@@ -52,6 +53,12 @@ impl From<io::Error> for UtxoStoreError {
 impl From<JournalError> for UtxoStoreError {
     fn from(error: JournalError) -> Self {
         Self::Journal(error)
+    }
+}
+
+impl From<UtxoError> for UtxoStoreError {
+    fn from(error: UtxoError) -> Self {
+        Self::Utxo(error)
     }
 }
 
@@ -469,6 +476,45 @@ pub enum JournalError {
 pub struct ChainstateJournal;
 
 impl ChainstateJournal {
+    /// Apply a block to a staged UTXO copy, durably journal it, then publish it
+    /// to the caller's in-memory set. If validation or journaling fails, the
+    /// caller's set is left unchanged.
+    ///
+    /// An I/O error during sync can leave commit status uncertain: after a
+    /// restart, recovery may find a complete valid record even if this method
+    /// returned an error. Callers must treat restart recovery as authoritative.
+    pub fn connect_block_and_commit(
+        path: impl AsRef<Path>,
+        active_utxos: &mut UtxoSet,
+        height: u64,
+        parent_block_hash: [u8; 32],
+        block_hash: [u8; 32],
+        cumulative_subsidy_issued_after_block: u128,
+        coinbase_transaction_id: [u8; 32],
+        coinbase_outputs: &[TxOutput],
+        transactions: &[(&Transaction, [u8; 32])],
+        subsidy_issued_before_block: u128,
+    ) -> Result<u64, UtxoStoreError> {
+        let mut staged = active_utxos.clone();
+        let (total_fees, undo) = staged.apply_block(
+            coinbase_transaction_id,
+            coinbase_outputs,
+            transactions,
+            subsidy_issued_before_block,
+        )?;
+        Self::append_block_commit(
+            path,
+            height,
+            parent_block_hash,
+            block_hash,
+            cumulative_subsidy_issued_after_block,
+            &staged,
+            &undo,
+        )?;
+        *active_utxos = staged;
+        Ok(total_fees)
+    }
+
     /// Append a block commit with its typed, versioned UTXO undo record.
     pub fn append_block_commit(
         path: impl AsRef<Path>,
