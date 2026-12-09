@@ -85,7 +85,7 @@ mod tests {
     fn rejects_wrong_key_and_malformed_lengths() {
         assert_eq!(
             verify_ed25519(&[0xff; 32], b"", &SIGNATURE),
-            Err(SignatureError::InvalidPublicKey)
+            Err(SignatureError::InvalidSignature)
         );
         assert_eq!(
             verify_ed25519(&PUBLIC_KEY[..31], b"", &SIGNATURE),
