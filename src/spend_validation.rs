@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use crate::signature::{verify_ed25519, SignatureError, ED25519_PUBLIC_KEY_LENGTH, ED25519_SIGNATURE_LENGTH};
 use crate::signing::{build_signing_preimage, SigningMessageError, NETWORK_ID_LENGTH};
 use crate::transaction::{OutPoint, Transaction};
-use crate::utxo::UtxoSet;
+use crate::utxo::{UtxoError, UtxoSet};
 
 /// Exact 16-byte prefix for the v1 single-key locking condition.
 pub const SINGLE_KEY_LOCK_TAG: &[u8; 16] = b"SPND/Ed25519/v1\0";
@@ -87,6 +87,35 @@ pub fn validate_input_authorizations(
     Ok(())
 }
 
+
+/// Errors returned by the guarded authorization-plus-UTXO application path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AuthorizedTransactionError {
+    Authorization(SpendAuthorizationError),
+    StateTransition(UtxoError),
+}
+
+/// Validate all input signatures, then atomically apply the transaction.
+///
+/// This is the safe composition point for callers using this v1 template:
+/// authorization is checked against the pre-transition UTXO set first. The
+/// UTXO set is not changed if authorization or the underlying value/state
+/// transition fails. `transaction_id` remains caller-supplied until the
+/// protocol finalizes canonical transaction-ID hashing. The network ID must
+/// come from trusted local consensus configuration, never from a peer.
+pub fn apply_authorized_transaction(
+    utxos: &mut UtxoSet,
+    transaction: &Transaction,
+    transaction_id: [u8; 32],
+    network_id: &[u8; NETWORK_ID_LENGTH],
+) -> Result<u64, AuthorizedTransactionError> {
+    validate_input_authorizations(transaction, utxos, network_id)
+        .map_err(AuthorizedTransactionError::Authorization)?;
+    utxos
+        .apply_transaction(transaction, transaction_id)
+        .map_err(AuthorizedTransactionError::StateTransition)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,6 +173,73 @@ mod tests {
         let preimage =
             build_signing_preimage(transaction, 0, previous, &NETWORK_ID).unwrap();
         transaction.inputs[0].unlocking_data = signing_key.sign(&preimage).to_bytes().to_vec();
+    }
+
+
+    #[test]
+    fn authorized_application_spends_input_and_creates_output() {
+        let (mut transaction, mut utxos, signing_key) = setup_transaction();
+        sign_transaction(&mut transaction, &utxos, &signing_key);
+        let previous = transaction.inputs[0].previous_output;
+        let txid = [0x77; 32];
+
+        let fee = apply_authorized_transaction(
+            &mut utxos,
+            &transaction,
+            txid,
+            &NETWORK_ID,
+        )
+        .unwrap();
+
+        assert_eq!(fee, 1_000);
+        assert!(utxos.get(&previous).is_none());
+        assert_eq!(utxos.get(&OutPoint { transaction_id: txid, output_index: 0 }).unwrap().output, transaction.outputs[0]);
+    }
+
+    #[test]
+    fn failed_authorization_does_not_mutate_utxo_state() {
+        let (mut transaction, mut utxos, signing_key) = setup_transaction();
+        sign_transaction(&mut transaction, &utxos, &signing_key);
+        transaction.outputs[0].value -= 1;
+        let before = utxos.clone();
+
+        let result = apply_authorized_transaction(
+            &mut utxos,
+            &transaction,
+            [0x88; 32],
+            &NETWORK_ID,
+        );
+
+        assert!(matches!(
+            result,
+            Err(AuthorizedTransactionError::Authorization(
+                SpendAuthorizationError::Signature(SignatureError::InvalidSignature)
+            ))
+        ));
+        assert_eq!(utxos, before);
+    }
+
+    #[test]
+    fn failed_state_transition_does_not_mutate_utxo_state() {
+        let (mut transaction, mut utxos, signing_key) = setup_transaction();
+        transaction.outputs[0].value = 10_001;
+        sign_transaction(&mut transaction, &utxos, &signing_key);
+        let before = utxos.clone();
+
+        let result = apply_authorized_transaction(
+            &mut utxos,
+            &transaction,
+            [0x89; 32],
+            &NETWORK_ID,
+        );
+
+        assert!(matches!(
+            result,
+            Err(AuthorizedTransactionError::StateTransition(
+                UtxoError::Value(_)
+            ))
+        ));
+        assert_eq!(utxos, before);
     }
 
     #[test]
