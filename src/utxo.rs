@@ -393,7 +393,7 @@ impl BlockUndo {
             return Err(UndoCodecError::UnsupportedVersion(version));
         }
         let tx_count = undo_read_u32(bytes, &mut cursor)? as usize;
-        if tx_count > MAX_UNDO_RECORDS {
+        if tx_count > MAX_UNDO_RECORDS || tx_count > bytes.len().saturating_sub(cursor) / 8 {
             return Err(UndoCodecError::TooManyRecords);
         }
         let mut transactions = Vec::with_capacity(tx_count);
@@ -402,7 +402,9 @@ impl BlockUndo {
             let spent_count = undo_read_u32(bytes, &mut cursor)? as usize;
             record_count = record_count.checked_add(spent_count)
                 .ok_or(UndoCodecError::LengthOverflow)?;
-            if record_count > MAX_UNDO_RECORDS {
+            if record_count > MAX_UNDO_RECORDS
+                || spent_count > bytes.len().saturating_sub(cursor) / 48
+            {
                 return Err(UndoCodecError::TooManyRecords);
             }
             let mut spent = Vec::with_capacity(spent_count);
@@ -421,7 +423,9 @@ impl BlockUndo {
             let created_count = undo_read_u32(bytes, &mut cursor)? as usize;
             record_count = record_count.checked_add(created_count)
                 .ok_or(UndoCodecError::LengthOverflow)?;
-            if record_count > MAX_UNDO_RECORDS {
+            if record_count > MAX_UNDO_RECORDS
+                || created_count > bytes.len().saturating_sub(cursor) / 36
+            {
                 return Err(UndoCodecError::TooManyRecords);
             }
             let mut created = Vec::with_capacity(created_count);
@@ -433,7 +437,9 @@ impl BlockUndo {
         let coinbase_count = undo_read_u32(bytes, &mut cursor)? as usize;
         record_count = record_count.checked_add(coinbase_count)
             .ok_or(UndoCodecError::LengthOverflow)?;
-        if record_count > MAX_UNDO_RECORDS {
+        if record_count > MAX_UNDO_RECORDS
+            || coinbase_count > bytes.len().saturating_sub(cursor) / 36
+        {
             return Err(UndoCodecError::TooManyRecords);
         }
         let mut coinbase_created = Vec::with_capacity(coinbase_count);
