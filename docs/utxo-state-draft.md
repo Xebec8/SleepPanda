@@ -78,3 +78,27 @@ validation, persistent undo files, durable database commits, and
 reorganization orchestration still need dedicated implementation. Undo data
 must be associated with the exact active block and applied once; the current
 in-memory type does not authenticate its origin.
+
+
+## Snapshot persistence prototype
+
+The `utxo_store` module adds a versioned binary snapshot format and
+`UtxoStore::save_atomic` / `UtxoStore::load` APIs. Records are serialized in
+the UTXO map's deterministic outpoint order. The format includes a magic
+prefix, format version, record count, bounded script lengths, and an FNV-1a
+64-bit checksum for accidental-corruption detection. The checksum is not
+cryptographic and does not authenticate state.
+
+Saving writes a uniquely named sibling temporary file, calls `sync_all`,
+renames it over the destination, and syncs the parent directory on Unix.
+The parent directory must already exist and only one writer may publish to a
+given path at a time. Atomic replacement and durability depend on the
+underlying filesystem and platform. This is a single-file snapshot prototype,
+not a multi-file database transaction.
+
+The snapshot does not yet persist the active block hash/height, cumulative
+subsidy, chain-work state, block undo records, or a write-ahead log. It does
+not make block application and disk publication one atomic operation. A node
+must not treat this as crash-safe chainstate until those pieces and recovery
+protocols are implemented and tested. The checksum is not suitable for
+consensus, adversarial tamper detection, or proof of state validity.
