@@ -42,7 +42,11 @@ pub const fn subsidy_for_next_block(issued: u128) -> u128 {
     };
 
     let remaining = MAX_SUPPLY - issued;
-    if scheduled < remaining { scheduled } else { remaining }
+    if scheduled < remaining {
+        scheduled
+    } else {
+        remaining
+    }
 }
 
 #[cfg(test)]
@@ -56,7 +60,10 @@ mod tests {
 
     #[test]
     fn initial_phase_boundary_is_exact() {
-        assert_eq!(subsidy_for_next_block(INITIAL_TRANCHE - INITIAL_SUBSIDY), INITIAL_SUBSIDY);
+        assert_eq!(
+            subsidy_for_next_block(INITIAL_TRANCHE - INITIAL_SUBSIDY),
+            INITIAL_SUBSIDY
+        );
         assert_eq!(subsidy_for_next_block(INITIAL_TRANCHE), LATER_SUBSIDY);
     }
 
@@ -74,7 +81,15 @@ mod tests {
 
     #[test]
     fn schedule_never_exceeds_remaining_supply() {
-        let samples = [0, 1, INITIAL_TRANCHE - 1, INITIAL_TRANCHE, MAX_SUPPLY - 1, MAX_SUPPLY, u128::MAX];
+        let samples = [
+            0,
+            1,
+            INITIAL_TRANCHE - 1,
+            INITIAL_TRANCHE,
+            MAX_SUPPLY - 1,
+            MAX_SUPPLY,
+            u128::MAX,
+        ];
         for issued in samples {
             let reward = subsidy_for_next_block(issued);
             assert!(reward <= MAX_SUPPLY.saturating_sub(issued));
