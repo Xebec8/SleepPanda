@@ -1617,6 +1617,84 @@ mod journal_tests {
     }
 
     #[test]
+    fn checkpoint_cannot_be_disconnected() {
+        let path = journal_path();
+        let mut active = state(42);
+        ChainstateJournal::append_block_commit(
+            &path,
+            10,
+            [0; 32],
+            [10; 32],
+            500,
+            &active,
+            &BlockUndo::default(),
+        )
+        .unwrap();
+        let before_len = fs::metadata(&path).unwrap().len();
+        let before = active.clone();
+
+        assert!(ChainstateJournal::disconnect_tip_and_commit_v2(
+            &path,
+            &mut active,
+            [10; 32],
+            9,
+            [9; 32],
+            400,
+        )
+        .is_err());
+        assert_eq!(active, before);
+        assert_eq!(fs::metadata(&path).unwrap().len(), before_len);
+        fs::remove_file(&path).unwrap();
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        fs::remove_file(PathBuf::from(lock_path)).unwrap();
+    }
+
+    #[test]
+    fn disconnect_rejects_parent_metadata_not_in_the_connect_record() {
+        let path = journal_path();
+        let mut active = state(42);
+        ChainstateJournal::append_block_commit(
+            &path,
+            9,
+            [0; 32],
+            [9; 32],
+            400,
+            &active,
+            &BlockUndo::default(),
+        )
+        .unwrap();
+        ChainstateJournal::append_block_commit(
+            &path,
+            10,
+            [9; 32],
+            [10; 32],
+            500,
+            &active,
+            &BlockUndo::default(),
+        )
+        .unwrap();
+        let before_len = fs::metadata(&path).unwrap().len();
+        let before = active.clone();
+
+        assert!(ChainstateJournal::disconnect_tip_and_commit_v2(
+            &path,
+            &mut active,
+            [10; 32],
+            9,
+            [9; 32],
+            399,
+        )
+        .is_err());
+        assert_eq!(active, before);
+        assert_eq!(fs::metadata(&path).unwrap().len(), before_len);
+        fs::remove_file(&path).unwrap();
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        fs::remove_file(PathBuf::from(lock_path)).unwrap();
+    }
+
+    #[test]
     fn journal_rejects_non_extending_block_tip() {
         let path = journal_path();
         ChainstateJournal::append_commit(&path, 10, [0; 32], [1; 32], 5, &state(5), b"undo")
