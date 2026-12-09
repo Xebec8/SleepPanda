@@ -1029,6 +1029,53 @@ mod journal_tests {
         set
     }
 
+    /// Minimal append-only disk model: writes are volatile until sync_data.
+    /// A simulated power loss keeps only the selected prefix of pending bytes.
+    struct CrashModelSink {
+        durable: Vec<u8>,
+        pending: Vec<u8>,
+        fail_after: Option<usize>,
+    }
+
+    impl Write for CrashModelSink {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if let Some(limit) = self.fail_after {
+                let remaining = limit.saturating_sub(self.pending.len());
+                if remaining == 0 {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Other,
+                        "simulated process interruption",
+                    ));
+                }
+                let count = remaining.min(bytes.len());
+                self.pending.extend_from_slice(&bytes[..count]);
+                Ok(count)
+            } else {
+                self.pending.extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl JournalSync for CrashModelSink {
+        fn sync_data(&self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl CrashModelSink {
+        fn power_loss(self, persisted_pending_bytes: usize) -> Vec<u8> {
+            let kept = persisted_pending_bytes.min(self.pending.len());
+            let mut disk = self.durable;
+            disk.extend_from_slice(&self.pending[..kept]);
+            disk
+        }
+    }
+
     struct FaultingJournalSink {
         file: File,
         bytes_before_error: Option<usize>,
@@ -1103,6 +1150,64 @@ mod journal_tests {
             snapshot: encode_snapshot(&state(2)).unwrap(),
             undo_payload: BlockUndo::default().serialize().unwrap(),
         }
+    }
+
+    fn sink_power_loss_image(sink: &CrashModelSink, persisted_pending_bytes: usize) -> Vec<u8> {
+        let kept = persisted_pending_bytes.min(sink.pending.len());
+        let mut disk = sink.durable.clone();
+        disk.extend_from_slice(&sink.pending[..kept]);
+        disk
+    }
+
+    #[test]
+    fn power_loss_at_each_append_boundary_recovers_a_valid_prefix() {
+        let path = journal_path();
+        ChainstateJournal::append_v2_record(&path, &checkpoint_record()).unwrap();
+        let durable_prefix = fs::read(&path).unwrap();
+        let frame = next_connect_record().serialize().unwrap();
+
+        // Enumerate every write boundary, then every allowed amount of that
+        // un-synced suffix that reaches durable storage before power loss.
+        for write_boundary in 0..=frame.len() {
+            let mut sink = CrashModelSink {
+                durable: durable_prefix.clone(),
+                pending: Vec::new(),
+                fail_after: Some(write_boundary),
+            };
+            let result = append_synced_frame(&mut sink, &frame);
+            if write_boundary < frame.len() {
+                assert!(result.is_err(), "expected interruption at {write_boundary}");
+            } else {
+                assert!(result.is_ok());
+            }
+
+            for durable_suffix in 0..=sink.pending.len() {
+                let disk_image = sink_power_loss_image(&sink, durable_suffix);
+                fs::write(&path, &disk_image).unwrap();
+
+                let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+                if durable_suffix == frame.len() {
+                    assert_eq!(recovered.height, 1);
+                    assert_eq!(recovered.block_hash, [2; 32]);
+                } else {
+                    assert_eq!(recovered.height, 0);
+                    assert_eq!(recovered.block_hash, [1; 32]);
+                }
+                assert_eq!(
+                    fs::read(&path).unwrap().len(),
+                    if durable_suffix == frame.len() {
+                        durable_prefix.len() + frame.len()
+                    } else {
+                        durable_prefix.len()
+                    }
+                );
+            }
+        }
+
+        fs::remove_file(&path).unwrap();
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        fs::remove_file(PathBuf::from(lock_path)).unwrap();
     }
 
     #[test]
