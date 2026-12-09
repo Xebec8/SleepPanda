@@ -1382,8 +1382,15 @@ mod journal_tests {
 
         let path = journal_path();
         ChainstateJournal::append_block_commit(
-            &path, 0, [0; 32], [1; 32], 0, &state(1), &BlockUndo::default(),
-        ).unwrap();
+            &path,
+            0,
+            [0; 32],
+            [1; 32],
+            0,
+            &state(1),
+            &BlockUndo::default(),
+        )
+        .unwrap();
         let base_len = fs::metadata(&path).unwrap().len() as usize;
         let record = ChainstateV2Record {
             transition: ChainstateTransition {
@@ -1430,17 +1437,34 @@ mod journal_tests {
     fn v2_disconnect_is_durable_before_memory_state_changes() {
         let path = journal_path();
         let mut active = state(42);
-        let undo = BlockUndo { transactions: vec![], coinbase_created: vec![] };
+        let undo = BlockUndo {
+            transactions: vec![],
+            coinbase_created: vec![],
+        };
         ChainstateJournal::append_block_commit(
-            &path, 9, [0; 32], [9; 32], 400, &active, &BlockUndo::default(),
-        ).unwrap();
+            &path,
+            9,
+            [0; 32],
+            [9; 32],
+            400,
+            &active,
+            &BlockUndo::default(),
+        )
+        .unwrap();
         ChainstateJournal::append_block_commit(
             &path, 10, [9; 32], [10; 32], 500, &active, &undo,
-        ).unwrap();
+        )
+        .unwrap();
 
         ChainstateJournal::disconnect_tip_and_commit_v2(
-            &path, &mut active, [10; 32], 9, [9; 32], 400,
-        ).unwrap();
+            &path,
+            &mut active,
+            [10; 32],
+            9,
+            [9; 32],
+            400,
+        )
+        .unwrap();
 
         let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
         assert_eq!(recovered.sequence, 2);
@@ -1459,20 +1483,39 @@ mod journal_tests {
 
         let path = journal_path();
         let mut active = state(42);
-        let undo = BlockUndo { transactions: vec![], coinbase_created: vec![] };
+        let undo = BlockUndo {
+            transactions: vec![],
+            coinbase_created: vec![],
+        };
         ChainstateJournal::append_block_commit(
-            &path, 9, [0; 32], [9; 32], 400, &active, &BlockUndo::default(),
-        ).unwrap();
+            &path,
+            9,
+            [0; 32],
+            [9; 32],
+            400,
+            &active,
+            &BlockUndo::default(),
+        )
+        .unwrap();
         ChainstateJournal::append_block_commit(
             &path, 10, [9; 32], [10; 32], 500, &active, &undo,
-        ).unwrap();
+        )
+        .unwrap();
         let connect = ChainstateV2Record {
             transition: ChainstateTransition {
                 sequence: 1,
                 kind: TransitionKind::Connect,
-                previous_tip: Some(ChainTip { height: 10, hash: [10; 32], cumulative_subsidy_issued: 500 }),
+                previous_tip: Some(ChainTip {
+                    height: 10,
+                    hash: [10; 32],
+                    cumulative_subsidy_issued: 500,
+                }),
                 transition_parent_hash: [10; 32],
-                resulting_tip: ChainTip { height: 11, hash: [11; 32], cumulative_subsidy_issued: 505 },
+                resulting_tip: ChainTip {
+                    height: 11,
+                    hash: [11; 32],
+                    cumulative_subsidy_issued: 505,
+                },
             },
             snapshot: encode_snapshot(&active).unwrap(),
             undo_payload: undo.serialize().unwrap(),
@@ -1480,14 +1523,26 @@ mod journal_tests {
         ChainstateJournal::append_v2_record(&path, &connect).unwrap();
 
         ChainstateJournal::disconnect_tip_and_commit_v2(
-            &path, &mut active, [11; 32], 10, [10; 32], 500,
-        ).unwrap();
+            &path,
+            &mut active,
+            [11; 32],
+            10,
+            [10; 32],
+            500,
+        )
+        .unwrap();
         let after_first = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
         assert_eq!(after_first.undo_payload, undo.serialize().unwrap());
 
         ChainstateJournal::disconnect_tip_and_commit_v2(
-            &path, &mut active, [10; 32], 9, [9; 32], 400,
-        ).unwrap();
+            &path,
+            &mut active,
+            [10; 32],
+            9,
+            [9; 32],
+            400,
+        )
+        .unwrap();
         let after_second = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
         assert_eq!(after_second.height, 9);
         assert_eq!(after_second.block_hash, [9; 32]);
@@ -1499,18 +1554,35 @@ mod journal_tests {
         let path = journal_path();
         let mut active = state(42);
         let before = active.clone();
-        let undo = BlockUndo { transactions: vec![], coinbase_created: vec![] };
+        let undo = BlockUndo {
+            transactions: vec![],
+            coinbase_created: vec![],
+        };
         ChainstateJournal::append_block_commit(
-            &path, 9, [0; 32], [9; 32], 400, &active, &BlockUndo::default(),
-        ).unwrap();
+            &path,
+            9,
+            [0; 32],
+            [9; 32],
+            400,
+            &active,
+            &BlockUndo::default(),
+        )
+        .unwrap();
         ChainstateJournal::append_block_commit(
             &path, 10, [9; 32], [10; 32], 500, &active, &undo,
-        ).unwrap();
+        )
+        .unwrap();
         let before_len = fs::metadata(&path).unwrap().len();
 
         assert!(ChainstateJournal::disconnect_tip_and_commit_v2(
-            &path, &mut active, [77; 32], 9, [9; 32], 400,
-        ).is_err());
+            &path,
+            &mut active,
+            [77; 32],
+            9,
+            [9; 32],
+            400,
+        )
+        .is_err());
         assert_eq!(active, before);
         assert_eq!(fs::metadata(&path).unwrap().len(), before_len);
         fs::remove_file(path).unwrap();
