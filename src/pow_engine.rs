@@ -1,8 +1,8 @@
 //! A small boundary between SleepPanda consensus and a proof-of-work engine.
 //!
 //! The trait keeps consensus validation independent of the implementation
-//! language or library used by the hash engine. RandomX is not wired in yet;
-//! callers must not treat a mock hasher as a production implementation.
+//! language or library used by the hash engine. The native RandomX engine is
+//! available as a prototype; mock engines remain useful for unit tests.
 
 use crate::header::BlockHeader;
 use crate::pow::{hash_meets_target, Hash256};
