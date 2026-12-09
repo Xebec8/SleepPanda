@@ -1280,6 +1280,90 @@ mod journal_tests {
     }
 
     #[test]
+    fn every_incomplete_v2_tail_recovers_to_the_last_synced_v1_record() {
+        use crate::chainstate_transition::{ChainTip, ChainstateTransition, TransitionKind};
+        use crate::chainstate_v2_record::ChainstateV2Record;
+
+        let seed_path = journal_path();
+        ChainstateJournal::append_block_commit(
+            &seed_path, 0, [0; 32], [1; 32], 0, &state(1), &BlockUndo::default(),
+        ).unwrap();
+        let base = fs::read(&seed_path).unwrap();
+        let record = ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence: 1,
+                kind: TransitionKind::Connect,
+                previous_tip: Some(ChainTip { height: 0, hash: [1; 32], cumulative_subsidy_issued: 0 }),
+                transition_parent_hash: [1; 32],
+                resulting_tip: ChainTip { height: 1, hash: [2; 32], cumulative_subsidy_issued: 5 },
+            },
+            snapshot: encode_snapshot(&state(2)).unwrap(),
+            undo_payload: BlockUndo::default().serialize().unwrap(),
+        }.serialize().unwrap();
+
+        for cut in 1..record.len() {
+            let path = journal_path();
+            let mut bytes = base.clone();
+            bytes.extend_from_slice(&record[..cut]);
+            fs::write(&path, bytes).unwrap();
+
+            let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+            assert_eq!(recovered.height, 0, "cut point {cut}");
+            assert_eq!(recovered.block_hash, [1; 32], "cut point {cut}");
+            assert_eq!(recovered.utxos, state(1), "cut point {cut}");
+            assert_eq!(fs::metadata(&path).unwrap().len(), base.len() as u64, "cut point {cut}");
+
+            fs::remove_file(&path).unwrap();
+            let mut lock_path = path.as_os_str().to_os_string();
+            lock_path.push(".lock");
+            fs::remove_file(PathBuf::from(lock_path)).unwrap();
+        }
+
+        fs::remove_file(&seed_path).unwrap();
+        let mut seed_lock = seed_path.as_os_str().to_os_string();
+        seed_lock.push(".lock");
+        fs::remove_file(PathBuf::from(seed_lock)).unwrap();
+    }
+
+    #[test]
+    fn complete_corrupt_v2_record_is_not_mistaken_for_a_torn_tail() {
+        use crate::chainstate_transition::{ChainTip, ChainstateTransition, TransitionKind};
+        use crate::chainstate_v2_record::ChainstateV2Record;
+
+        let path = journal_path();
+        ChainstateJournal::append_block_commit(
+            &path, 0, [0; 32], [1; 32], 0, &state(1), &BlockUndo::default(),
+        ).unwrap();
+        let base_len = fs::metadata(&path).unwrap().len() as usize;
+        let record = ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence: 1,
+                kind: TransitionKind::Connect,
+                previous_tip: Some(ChainTip { height: 0, hash: [1; 32], cumulative_subsidy_issued: 0 }),
+                transition_parent_hash: [1; 32],
+                resulting_tip: ChainTip { height: 1, hash: [2; 32], cumulative_subsidy_issued: 5 },
+            },
+            snapshot: encode_snapshot(&state(2)).unwrap(),
+            undo_payload: BlockUndo::default().serialize().unwrap(),
+        }.serialize().unwrap();
+        let mut bytes = fs::read(&path).unwrap();
+        let mut corrupt = record;
+        corrupt[32] ^= 0x40;
+        bytes.extend_from_slice(&corrupt);
+        fs::write(&path, bytes).unwrap();
+
+        assert!(matches!(
+            ChainstateJournal::recover_mixed(&path),
+            Err(UtxoStoreError::MixedJournal(MixedJournalError::ChecksumMismatch))
+        ));
+        assert_eq!(fs::metadata(&path).unwrap().len(), (base_len + corrupt.len()) as u64);
+        fs::remove_file(&path).unwrap();
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        fs::remove_file(PathBuf::from(lock_path)).unwrap();
+    }
+
+    #[test]
     fn v2_disconnect_is_durable_before_memory_state_changes() {
         let path = journal_path();
         let mut active = state(42);
