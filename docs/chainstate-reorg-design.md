@@ -131,3 +131,13 @@ These are deterministic byte-boundary tests, not power-loss or storage-device fa
 
 
 Additional guard: disconnect now locates the original Connect transition for the active tip and requires its recorded `previous_tip` to match the requested parent height, hash, and cumulative subsidy exactly. It also requires that parent to exist in retained journal history. This prevents disconnecting a checkpoint or supplying fabricated parent metadata. The disconnect operation holds one lock from recovery through append/sync, avoiding a check-then-append race with another cooperating process.
+
+
+## Injected append and sync failures
+
+The journal's v1 and v2 append paths now share a small internal write-and-sync seam. Production uses a normal file handle; unit tests substitute a sink that can stop after a configured byte count or return an injected sync error.
+
+- A partial-write test appends only a prefix of a valid next record, returns an I/O error, reopens through normal recovery, and verifies the previous checkpoint remains active and the torn tail is truncated.
+- A sync-error test writes a complete valid frame but makes the sync operation return an error. The test then recovers and observes the complete frame in the current filesystem cache. This demonstrates why the failed call has an uncertain outcome: the caller must not publish success or continue from an assumed tip; recovery determines the state visible after restart.
+
+These tests inject deterministic I/O failures. They do not emulate loss of volatile kernel/device caches or prove power-loss durability. A stronger next layer is a filesystem model that separates volatile and durable bytes and enumerates crash states (for example, a dedicated crash-consistency harness), followed by subprocess-kill tests on supported operating systems.
