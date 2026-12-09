@@ -8,6 +8,7 @@ use crate::header::BlockHeader;
 use crate::pow::Hash256;
 use crate::pow_engine::{check_header_pow, PowEngine};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// A header whose proof of work meets its embedded target.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,6 +90,90 @@ pub fn mine_nonce_range_cancellable<E: PowEngine>(
     }
 
     Ok(MiningBatchOutcome::Exhausted { hashes_attempted })
+}
+
+
+/// Immutable mining work snapshot issued by a coordinator.
+#[derive(Clone)]
+pub struct MiningJob {
+    generation: u64,
+    key: Arc<[u8]>,
+    template: BlockHeader,
+    pow_limit: Hash256,
+    cancel: Arc<AtomicBool>,
+}
+
+impl MiningJob {
+    /// Coordinator-local generation number.
+    pub fn generation(&self) -> u64 { self.generation }
+
+    /// Parent block hash committed by this job's header template.
+    pub fn parent_hash(&self) -> Hash256 { self.template.previous_block_hash }
+
+    /// Scan one bounded batch for this job.
+    pub fn scan_batch<E: PowEngine>(
+        &self,
+        engine: &E,
+        max_attempts: u64,
+    ) -> Result<MiningBatchOutcome, E::Error> {
+        mine_nonce_range_cancellable(
+            engine, &self.key, &self.template, &self.pow_limit, max_attempts, &self.cancel,
+        )
+    }
+
+    /// Whether this job has been superseded or cancelled.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Acquire)
+    }
+}
+
+#[derive(Default)]
+struct CoordinatorState {
+    generation: u64,
+    active_cancel: Option<Arc<AtomicBool>>,
+}
+
+/// Publishes immutable mining jobs and cancels stale work on replacement.
+/// The caller must supply templates and consensus parameters from validated
+/// node state; this coordinator does not build or submit blocks.
+#[derive(Default)]
+pub struct MiningJobCoordinator {
+    state: Mutex<CoordinatorState>,
+}
+
+impl MiningJobCoordinator {
+    /// Publish new work and cancel any previously issued job.
+    pub fn start_job(
+        &self,
+        key: Vec<u8>,
+        template: BlockHeader,
+        pow_limit: Hash256,
+    ) -> MiningJob {
+        let mut state = self.state.lock().expect("mining coordinator mutex poisoned");
+        if let Some(previous) = state.active_cancel.take() {
+            previous.store(true, Ordering::Release);
+        }
+
+        state.generation = state.generation.wrapping_add(1);
+        let cancel = Arc::new(AtomicBool::new(false));
+        state.active_cancel = Some(cancel.clone());
+
+        MiningJob {
+            generation: state.generation,
+            key: Arc::from(key),
+            template,
+            pow_limit,
+            cancel,
+        }
+    }
+
+    /// Cancel active work, for example during miner shutdown.
+    pub fn cancel_active(&self) {
+        let mut state = self.state.lock().expect("mining coordinator mutex poisoned");
+        if let Some(active) = state.active_cancel.take() {
+            active.store(true, Ordering::Release);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -235,6 +320,36 @@ mod tests {
         .unwrap();
 
         assert_eq!(outcome, MiningBatchOutcome::Cancelled { hashes_attempted: 1 });
+    }
+
+
+    #[test]
+    fn replacing_job_cancels_previous_snapshot() {
+        let coordinator = MiningJobCoordinator::default();
+        let first = coordinator.start_job(b"key-a".to_vec(), template(0, [1; 32]), [0xff; 32]);
+        let second = coordinator.start_job(b"key-b".to_vec(), template(0, [1; 32]), [0xff; 32]);
+
+        assert!(first.is_cancelled());
+        assert!(!second.is_cancelled());
+        assert!(second.generation() > first.generation());
+    }
+
+    #[test]
+    fn cancelled_job_does_not_hash_or_return_a_solution() {
+        let coordinator = MiningJobCoordinator::default();
+        let first = coordinator.start_job(b"key-a".to_vec(), template(0, [0xff; 32]), [0xff; 32]);
+        let _second = coordinator.start_job(b"key-b".to_vec(), template(0, [0xff; 32]), [0xff; 32]);
+
+        let outcome = first.scan_batch(&ConstantDigest([0; 32]), 100).unwrap();
+        assert_eq!(outcome, MiningBatchOutcome::Cancelled { hashes_attempted: 0 });
+    }
+
+    #[test]
+    fn shutdown_cancels_active_job() {
+        let coordinator = MiningJobCoordinator::default();
+        let job = coordinator.start_job(b"key".to_vec(), template(0, [1; 32]), [0xff; 32]);
+        coordinator.cancel_active();
+        assert!(job.is_cancelled());
     }
 
     #[test]
