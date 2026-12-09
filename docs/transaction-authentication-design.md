@@ -1,6 +1,6 @@
 # Transaction authentication and signature-validation design
 
-**Status:** Design proposal with provisional Ed25519 approval. The repository now contains a strict Ed25519 verification primitive and RFC 8032 known-answer test. Nothing in this document is activated consensus. Transaction signing remains unavailable until the signing-message, hash, key-hash, and transaction-ID rules are specified and reviewed. Do not use the current transaction prototype for real funds or a public network.
+**Status:** Design proposal. The repository contains a strict Ed25519 verification primitive, RFC 8032 known-answer test, and an implementation of the repository-owner-approved signing preimage format in `src/signing.rs`. Nothing in this document is activated consensus. Transaction signing remains incomplete until hash/key-hash/transaction-ID rules, script rules, size limits, and full spend validation are specified and reviewed. Do not use the current transaction prototype for real funds or a public network.
 
 ## Why this is the next milestone
 
@@ -28,6 +28,10 @@ A standard locking condition commits to a 32-byte Ed25519 public-key hash. The u
 - rejects any alternative encoding or trailing bytes.
 
 The address format is a separate user-facing encoding of the network/version prefix and key hash, with a checksum. Address text is never used directly as a consensus input. The checksum and human-readable prefix must be fixed before wallets are released.
+
+## Signature message format
+
+The repository-owner-approved candidate format is implemented in `src/signing.rs` and specified in `docs/signing-message-proposal.md`. The builder accepts the network identifier and the referenced previous output as caller-supplied context; callers must obtain that previous output from validated chainstate. The builder does not hash the preimage or verify the UTXO. The following requirements explain the security intent and remaining validation obligations.
 
 ## Signature message requirements
 
