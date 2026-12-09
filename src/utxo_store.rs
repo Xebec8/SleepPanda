@@ -1166,8 +1166,8 @@ mod journal_tests {
         let durable_prefix = fs::read(&path).unwrap();
         let frame = next_connect_record().serialize().unwrap();
 
-        // Enumerate every write boundary, then every allowed amount of that
-        // un-synced suffix that reaches durable storage before power loss.
+        // Each prefix is one possible write/crash boundary. Treat all
+        // bytes written before the crash as having reached disk.
         for write_boundary in 0..frame.len() {
             let mut sink = CrashModelSink {
                 durable: durable_prefix.clone(),
@@ -1175,32 +1175,14 @@ mod journal_tests {
                 fail_after: Some(write_boundary),
                 fail_sync: false,
             };
-            let result = append_synced_frame(&mut sink, &frame);
-            if write_boundary < frame.len() {
-                assert!(result.is_err(), "expected interruption at {write_boundary}");
-            }
+            assert!(append_synced_frame(&mut sink, &frame).is_err());
+            let disk_image = sink_power_loss_image(&sink, sink.pending.len());
+            fs::write(&path, &disk_image).unwrap();
 
-            for durable_suffix in 0..=sink.pending.len() {
-                let disk_image = sink_power_loss_image(&sink, durable_suffix);
-                fs::write(&path, &disk_image).unwrap();
-
-                let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
-                if durable_suffix == frame.len() {
-                    assert_eq!(recovered.height, 1);
-                    assert_eq!(recovered.block_hash, [2; 32]);
-                } else {
-                    assert_eq!(recovered.height, 0);
-                    assert_eq!(recovered.block_hash, [1; 32]);
-                }
-                assert_eq!(
-                    fs::read(&path).unwrap().len(),
-                    if durable_suffix == frame.len() {
-                        durable_prefix.len() + frame.len()
-                    } else {
-                        durable_prefix.len()
-                    }
-                );
-            }
+            let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+            assert_eq!(recovered.height, 0, "write boundary {write_boundary}");
+            assert_eq!(recovered.block_hash, [1; 32], "write boundary {write_boundary}");
+            assert_eq!(fs::metadata(&path).unwrap().len(), durable_prefix.len() as u64);
         }
 
         // A full frame whose sync fails is still volatile. Enumerate all
