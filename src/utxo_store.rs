@@ -1247,6 +1247,45 @@ mod journal_tests {
     }
 
     #[test]
+    fn successive_v2_disconnects_preserve_parent_undo() {
+        use crate::chainstate_transition::{ChainTip, ChainstateTransition, TransitionKind};
+        use crate::chainstate_v2_record::ChainstateV2Record;
+
+        let path = journal_path();
+        let mut active = state(42);
+        let undo = BlockUndo { transactions: vec![], coinbase_created: vec![] };
+        ChainstateJournal::append_block_commit(
+            &path, 10, [9; 32], [10; 32], 500, &active, &undo,
+        ).unwrap();
+        let connect = ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence: 1,
+                kind: TransitionKind::Connect,
+                previous_tip: Some(ChainTip { height: 10, hash: [10; 32], cumulative_subsidy_issued: 500 }),
+                transition_parent_hash: [10; 32],
+                resulting_tip: ChainTip { height: 11, hash: [11; 32], cumulative_subsidy_issued: 505 },
+            },
+            snapshot: encode_snapshot(&active).unwrap(),
+            undo_payload: undo.serialize().unwrap(),
+        };
+        ChainstateJournal::append_v2_record(&path, &connect).unwrap();
+
+        ChainstateJournal::disconnect_tip_and_commit_v2(
+            &path, &mut active, [11; 32], 10, [10; 32], 500,
+        ).unwrap();
+        let after_first = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+        assert_eq!(after_first.undo_payload, undo.serialize().unwrap());
+
+        ChainstateJournal::disconnect_tip_and_commit_v2(
+            &path, &mut active, [10; 32], 9, [9; 32], 400,
+        ).unwrap();
+        let after_second = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+        assert_eq!(after_second.height, 9);
+        assert_eq!(after_second.block_hash, [9; 32]);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn v2_disconnect_rejects_wrong_tip_without_appending_or_mutating() {
         let path = journal_path();
         let mut active = state(42);
