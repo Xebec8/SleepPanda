@@ -1,64 +1,73 @@
-# Hash-suite decision brief
+# Hash-suite decision and implementation record
 
-**Status:** Decision brief only. No hash choice in this document is active consensus, and no transaction-ID or address hash implementation is authorized by this draft.
+**Status:** Owner-approved decisions implemented as a reusable prototype in `src/transaction_hash.rs`. This does not activate a complete transaction consensus rule or finalize network-specific resource limits.
 
-SleepPanda needs stable identifiers before transactions can safely be placed in blocks, referenced by later spends, or used by wallets. The existing \`Transaction::serialize()\` includes unlocking data, so it must not be hashed as a transaction ID if the intended rule is that signatures do not change the transaction ID.
+## Approved v1 decisions
 
-## Recommended v1 decisions for owner review
+The owner approved all five recommendations:
 
-| Purpose | Recommendation | Reason |
-| --- | --- | --- |
-| Digest primitive for identifiers | SHA-256, one invocation, 32-byte output | Widely implemented, easy to test independently, and avoids adding an unnecessary second hash invocation |
-| Transaction ID (TxId) | \`SHA256("SleepPanda/TxId/v1\\0" || canonical unsigned transaction)\` | Stable when unlocking signatures change; supports references to outputs |
-| Authentication ID (AuthId) | \`SHA256("SleepPanda/AuthId/v1\\0" || canonical full transaction)\` | Distinguishes different authenticated serializations without changing TxId |
-| Public-key hash | \`SHA256("SleepPanda/PubKeyHash/v1\\0" || raw 32-byte Ed25519 public key)\` | Fixed-size input and explicit purpose separation |
-| Display convention | 32 digest bytes shown as lowercase hex in byte order, without reversing | Avoids importing Bitcoin's historical display-byte reversal convention |
-| Block ID / Merkle hashing | Defer separate specification | Must be designed together with header serialization and RandomX PoW validation; do not reuse TxId by assumption |
+1. SHA-256, one invocation, 32-byte output for transaction IDs, authentication IDs, and public-key hashes.
+2. TxId excludes unlocking data; AuthId includes the complete unlocking data.
+3. Exact domain tags:
+   - `SleepPanda/TxId/v1\0`
+   - `SleepPanda/AuthId/v1\0`
+   - `SleepPanda/PubKeyHash/v1\0`
+4. Display 32 digest bytes as lowercase hexadecimal in natural byte order, without reversal.
+5. Defer block-ID and Merkle hashing to a separate specification.
 
-The proposed TxId and AuthId tags are exact ASCII bytes followed by one NUL byte. They are not human-readable prefixes and are not interchangeable.
+The NUL terminator is one literal zero byte in each domain tag.
 
-## Required canonical transaction encodings
+## Canonical transaction encodings
 
-The unsigned transaction encoding should contain, in order:
+Both encodings use little-endian integers and fixed field order.
 
-1. Transaction version: \`u32\` little-endian.
-2. Input count: \`u32\` little-endian.
-3. For each input: 32-byte previous TxId, output index (\`u32\` little-endian), and sequence (\`u32\` little-endian). Unlocking data is excluded.
-4. Output count: \`u32\` little-endian.
-5. For each output: value (\`u64\` little-endian), locking-script length (\`u32\` little-endian), then exact locking-script bytes.
-6. Lock time: \`u32\` little-endian.
+Unsigned transaction encoding:
 
-The full authenticated encoding uses the same field order but includes each input's unlocking-data length (\`u32\` little-endian) and unlocking-data bytes after its output index and before its sequence, matching the current \`Transaction::serialize()\` layout.
+1. Version: `u32`.
+2. Input count: `u32`.
+3. Per input: previous transaction ID (32 bytes), output index (`u32`), sequence (`u32`). Unlocking data is omitted entirely, including its length.
+4. Output count: `u32`.
+5. Per output: value (`u64`), locking-script length (`u32`), exact locking-script bytes.
+6. Lock time: `u32`.
 
-All counts and lengths must be bounded by protocol limits before allocation or hashing. The current prototype's \`u32\` representability checks are not a substitute for final consensus size limits. Canonical decoding must reject trailing bytes, truncated fields, and alternate encodings.
+Full authenticated encoding uses the same order, but for each input includes unlocking-data length (`u32`) and bytes after output index and before sequence. It matches the existing full transaction serializer.
 
-## Compatibility and security boundaries
+## Implementation
 
-- SHA-256 here is an identifier primitive only. It does not replace RandomX proof of work and does not change the mining hash.
-- Ordinary Ed25519 continues to sign the exact approved signing preimage; do not silently prehash it or switch to Ed25519ph.
-- Domain separation does not make ambiguous serialization safe. The exact field layout, size limits, and byte order are consensus rules.
-- TxId exclusion of unlocking data makes it essential to separately retain and validate the authenticated transaction bytes. AuthId is proposed for that distinct identity.
-- Public-key hashes and address checksums/prefixes are separate decisions. No wallet address format is specified here.
-- Block IDs and Merkle leaf/internal-node hashes must receive their own tags and test vectors; do not infer them from this recommendation.
+`src/transaction_hash.rs` now provides:
 
-## Implementation gate
+- `serialize_unsigned_transaction`
+- `serialize_full_transaction`
+- `transaction_id`
+- `authentication_id`
+- `public_key_hash`
 
-After the owner approves the decisions above (or edits them), implementation should proceed in this order:
+SHA-256 is provided by the `sha2` crate. All three hash functions use the exact approved domain tags. Public-key hashing accepts exactly 32 raw Ed25519 public-key bytes.
 
-1. Add separate canonical unsigned and full-transaction serialization functions with explicit limits and negative tests.
-2. Add SHA-256 domain-separated TxId, AuthId, and public-key-hash functions.
-3. Publish known-answer vectors containing complete preimages and expected digests, generated and checked by an independent implementation.
-4. Only then replace caller-supplied transaction IDs in state-transition APIs. Keep the network identifier as a separately approved, fixed 32-byte consensus parameter.
-5. Integrate the same rules into block validation, mempool policy, persistence, and wallet code; do not activate one path independently.
+Serialization requires an explicit `TransactionEncodingLimits` argument. This intentionally avoids silently inventing consensus limits for maximum transaction bytes, input/output counts, script sizes, or unlocking-data sizes. Each field is checked against the caller-supplied limits before it is appended to the encoded buffer. The caller must supply trusted limits from its network configuration.
 
-## Owner decisions requested
+The module includes independent SHA-256 known-answer values computed with Python's standard `hashlib.sha256` for a fixed sample transaction and public key. Tests also cover unlocking-data exclusion from TxId, inclusion in AuthId, equality of the full encoding with the existing serializer, and limit enforcement.
 
-Please approve or change these specific points before consensus code is written:
+## Known-answer vectors
 
-1. SHA-256 single invocation for TxId, AuthId, and public-key hash.
-2. TxId excludes unlocking data; AuthId includes it.
-3. Exact domain tags shown in the recommendation table.
-4. Lowercase hex display in natural digest byte order (no byte reversal).
-5. Defer block-ID and Merkle hashing to a separate proposal.
+For the fixed sample transaction in `src/transaction_hash.rs`:
 
-Network-ID byte values are deliberately not proposed here. They should be generated as fixed, published values for mainnet, testnet, and regtest only after the network genesis and chain-identity design are settled.
+| Result | Expected lowercase hex |
+| --- | --- |
+| TxId | `72bc1361bdc4d836e2ccf3bd04ce36d02f0149ef232af2502195e1a4dc0aab9a` |
+| AuthId | `8ee13512623f542c8370bbed5ca80875e46ba5217e9ddee7a866c854c46243e5` |
+| PubKeyHash of 32 bytes `0x42` | `645332a7292e5072bbf6a3a06a6ab9ad91c841f63b24c527de3c28550502cd4f` |
+
+These vectors freeze the byte-level examples for the prototype; they are not a substitute for cross-language review before mainnet.
+
+## Still not implemented or approved
+
+- Mainnet, testnet, and regtest network-ID byte values.
+- Final consensus transaction-size, input/output-count, and script-size limits.
+- Canonical transaction decoder and rejection of trailing/truncated wire encodings.
+- Replacing caller-supplied transaction IDs in UTXO, block, mempool, journal, and wallet paths.
+- Block IDs, Merkle leaves/nodes, and block commitment rules.
+- Address prefixes, checksums, and address serialization.
+- End-to-end integration into block validation and transaction relay.
+
+Do not treat these primitives as production consensus until those remaining rules are specified, independently reviewed, and integrated consistently.
