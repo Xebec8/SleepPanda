@@ -17,6 +17,7 @@ pub mod randomx_config;
 pub mod randomx_schedule;
 pub mod reward;
 pub mod signature;
+pub mod signing;
 pub mod transaction;
 pub mod utxo;
 pub mod utxo_store;
