@@ -185,7 +185,7 @@ impl ChainstateTransition {
                     }
                 }
             }
-            (Some(_), None, _, _) | (Some(_), _, _, None) => {
+            (None, Some(_), _, _) | (Some(_), None, _, _) | (Some(_), _, _, None) => {
                 Err(TransitionError::MissingPreviousTip)
             }
         }
