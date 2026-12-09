@@ -425,7 +425,7 @@ mod tests {
         let (fee, undo) = set.apply_transaction_with_undo(&tx, [2; 32]).unwrap();
         assert_eq!(fee, 25);
         assert_ne!(set, before);
-        set.disconnect_transactions(&BlockUndo { transactions: vec![undo] }).unwrap();
+        set.disconnect_transactions(&BlockUndo { transactions: vec![undo], coinbase_created: vec![] }).unwrap();
         assert_eq!(set, before);
     }
 
@@ -511,7 +511,7 @@ mod tests {
         let mut invalid = undo;
         invalid.created[0] = outpoint(88, 0);
         assert_eq!(
-            set.disconnect_transactions(&BlockUndo { transactions: vec![invalid] }),
+            set.disconnect_transactions(&BlockUndo { transactions: vec![invalid], coinbase_created: vec![] }),
             Err(UtxoError::UndoMismatch(outpoint(88, 0)))
         );
         assert_eq!(set, before);
