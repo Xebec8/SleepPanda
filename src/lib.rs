@@ -7,6 +7,7 @@
 pub mod difficulty;
 pub mod header;
 pub mod pow;
+pub mod pow_engine;
 pub mod randomx_schedule;
 
 /// Number of atomic units in one SPND.
