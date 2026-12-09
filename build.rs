@@ -1,5 +1,5 @@
 fn main() {
-    let dst = cmake::Config::new(".").build();
+    let dst = cmake::Config::new("native").build();
 
     println!("cargo:rustc-link-search=native={}/lib", dst.display());
     println!("cargo:rustc-link-lib=static=sleeppanda_randomx");
