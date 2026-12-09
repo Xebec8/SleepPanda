@@ -1,0 +1,102 @@
+# RandomX evaluation for SleepPanda
+
+**Status:** Recommendation for testnet prototyping only. RandomX is not yet activated, and this document does not establish mainnet consensus. The exact upstream release/commit and final configuration must be pinned before implementation.
+
+## Recommendation
+
+Advance RandomX as SleepPanda's preferred proof-of-work candidate for a prototype. Do not write a custom RandomX implementation. Integrate the upstream reference implementation through a narrow, audited interface, and require independent known-answer vectors before consensus activation.
+
+This recommendation is based on the project's goal of making mining practical on general-purpose CPUs. It is not a claim that RandomX eliminates specialized hardware, guarantees fair distribution, or makes mining profitable.
+
+## Practical hardware trade-off
+
+The upstream project documents two interoperable modes:
+
+- Fast mode: approximately 2,080 MiB shared memory; intended for mining.
+- Light mode: approximately 256 MiB shared memory; significantly slower and suitable for lower-memory verification.
+
+Both modes are expected to produce identical outputs for identical inputs and keys. This is useful for allowing nodes to verify blocks without allocating the full mining dataset, but it means the minimum-memory verifier is not necessarily a competitive miner.
+
+SleepPanda should therefore describe RandomX as CPU-oriented, not as requiring only a small amount of RAM. Wallets and nodes should not need to mine in order to validate the chain.
+
+## Proposed key schedule
+
+RandomX requires a key K (0–60 bytes) and an input H. Its upstream guidance recommends deriving K from a blockchain key block, changing the key every 2,048 blocks, and delaying the change by 64 blocks so miners cannot select the key block.
+
+Proposed SleepPanda schedule, using zero-based candidate block height h:
+
+- For h < 64, use the genesis block as the key block.
+- For h >= 64, calculate key-block height as floor((h - 64) / 2048) * 2048.
+- K is the 32-byte block identifier of that ancestor key block.
+- H is the exact canonical serialized SleepPanda block header, including the candidate nonce.
+- The RandomX result is the 32-byte proof-of-work digest.
+
+Examples:
+- Candidate heights 0 through 2,111 use the genesis block as key block.
+- Candidate heights 2,112 through 4,159 use the block at height 2,048.
+- Candidate height 4,160 begins using the block at height 4,096.
+
+The first change therefore occurs at height 2,112, not 2,048. The key block is always an ancestor known before the candidate block is mined. Nodes must derive the key from the candidate's parent chain, never from a miner-supplied field.
+
+This schedule must be implemented with checked height arithmetic and tested around every boundary, including reorganizations. Genesis handling and the exact block-identifier bytes must be frozen in test vectors.
+
+## Configuration policy
+
+The upstream implementation exposes many configurable parameters and warns that custom configurations require thorough testing. SleepPanda should not casually change memory sizes, instruction frequencies, program counts, or other algorithm internals.
+
+For the first prototype:
+- Start from the upstream documented default configuration.
+- Evaluate a project-specific Argon2 salt as a separate, explicit consensus parameter. A candidate string is `SleepPandaPoW`; it is not final until confirmed against the exact upstream release and tested in all implementations.
+- Do not silently mix RandomX versions or configurations. Every node must use one pinned version and one exact parameter set.
+- Record the upstream source commit, release, build options, and configuration fingerprint in the repository before testnet genesis is generated.
+
+A custom salt/configuration may help distinguish SleepPanda's proof of work from another chain's, but it is not a substitute for correct key rotation or network security.
+
+## Header compatibility
+
+The proposed SleepPanda header is 116 bytes. RandomX accepts an input H of arbitrary length, so this header length is compatible at the algorithm-interface level. The exact byte serialization still needs its own test vectors.
+
+The block digest should be interpreted as an unsigned 256-bit big-endian integer and accepted only when digest <= the consensus-required target. All nodes must independently derive the expected target from the parent chain and reject miner-selected targets.
+
+## Integration design
+
+Keep the C/C++ RandomX implementation behind a small Rust boundary with operations equivalent to:
+- create or retrieve a VM/cache for a validated key;
+- calculate a hash for an exact byte slice;
+- release resources safely.
+
+The Rust consensus layer must validate the key-block ancestor, header bytes, target, and digest comparison. Do not trust a miner process or remote mining pool to report a valid hash without node-side verification.
+
+The node should support light-mode verification. Mining software can use fast mode and should clearly report memory requirements. Cache/dataset initialization must be reused across hashes for the same key and rebuilt only when the key changes.
+
+## Risks and safeguards
+
+- **Memory pressure:** fast mode needs roughly 2 GiB; cap concurrent dataset initialization and handle allocation failures safely.
+- **Cross-platform determinism:** use the upstream implementation and test known-answer vectors on Windows, Linux, and macOS and across supported CPU architectures.
+- **JIT security:** review executable-memory handling and build options; do not assume all platforms support the same optimizations.
+- **Dependency risk:** pin and audit the exact source revision; avoid fetching unpinned code during builds.
+- **Key manipulation:** derive the key only from the correct ancestor of the candidate parent chain.
+- **Reorganizations:** invalidate cached keys when the active ancestor chain changes.
+- **Consensus splits:** publish test vectors for key selection, header serialization, and final digest before any public testnet.
+- **Denial of service:** bound memory use and concurrent cache construction for untrusted peer input.
+
+## Required prototype tests
+
+1. Upstream RandomX known-answer tests pass unchanged.
+2. SleepPanda header serialization produces identical bytes on all supported platforms.
+3. Same key and header produce identical digest in fast and light modes.
+4. Key selection is correct at heights 0, 63, 64, 2,047, 2,048, 2,111, 2,112, and subsequent epoch boundaries.
+5. A reorganization that changes the key-block ancestor changes the selected key correctly.
+6. Digest/target comparisons pass for values below, equal to, and above target.
+7. Malformed headers and invalid targets are rejected before expensive hashing where possible.
+8. Node validation works in light mode; miner benchmarks report memory and throughput honestly.
+
+## Sources
+
+- RandomX reference implementation and README: https://github.com/tevador/RandomX
+- Algorithm specification: https://github.com/tevador/RandomX/blob/master/doc/specs.md
+- Configuration guidance: https://github.com/tevador/RandomX/blob/master/doc/configuration.md
+
+## Decision gate
+
+RandomX is recommended for the next prototype, not yet approved for mainnet. Before activation, pin an immutable upstream revision, freeze the exact configuration and key schedule, implement the Rust boundary, run cross-platform vectors, and obtain independent consensus/security review.
