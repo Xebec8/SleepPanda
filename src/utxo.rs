@@ -361,7 +361,11 @@ impl BlockUndo {
             if record_count > MAX_UNDO_RECORDS {
                 return Err(UndoCodecError::TooManyRecords);
             }
-            write_undo_outpoints_and_spent(&mut bytes, &transaction.spent, &transaction.created)?;
+            write_undo_outpoints_and_spent(
+                &mut bytes,
+                &transaction.spent,
+                &transaction.created,
+            )?;
             if bytes.len() > MAX_UNDO_SERIALIZED_BYTES {
                 return Err(UndoCodecError::LengthOverflow);
             }
@@ -400,7 +404,8 @@ impl BlockUndo {
         let mut record_count = 0usize;
         for _ in 0..tx_count {
             let spent_count = undo_read_u32(bytes, &mut cursor)? as usize;
-            record_count = record_count.checked_add(spent_count)
+            record_count = record_count
+                .checked_add(spent_count)
                 .ok_or(UndoCodecError::LengthOverflow)?;
             if record_count > MAX_UNDO_RECORDS
                 || spent_count > bytes.len().saturating_sub(cursor) / 48
@@ -416,12 +421,19 @@ impl BlockUndo {
                     return Err(UndoCodecError::ScriptTooLarge);
                 }
                 let script = undo_take(bytes, &mut cursor, script_len)?.to_vec();
-                spent.push((outpoint, Utxo {
-                    output: TxOutput { value, locking_script: script },
-                }));
+                spent.push((
+                    outpoint,
+                    Utxo {
+                        output: TxOutput {
+                            value,
+                            locking_script: script,
+                        },
+                    },
+                ));
             }
             let created_count = undo_read_u32(bytes, &mut cursor)? as usize;
-            record_count = record_count.checked_add(created_count)
+            record_count = record_count
+                .checked_add(created_count)
                 .ok_or(UndoCodecError::LengthOverflow)?;
             if record_count > MAX_UNDO_RECORDS
                 || created_count > bytes.len().saturating_sub(cursor) / 36
@@ -435,7 +447,8 @@ impl BlockUndo {
             transactions.push(TransactionUndo { spent, created });
         }
         let coinbase_count = undo_read_u32(bytes, &mut cursor)? as usize;
-        record_count = record_count.checked_add(coinbase_count)
+        record_count = record_count
+            .checked_add(coinbase_count)
             .ok_or(UndoCodecError::LengthOverflow)?;
         if record_count > MAX_UNDO_RECORDS
             || coinbase_count > bytes.len().saturating_sub(cursor) / 36
@@ -449,7 +462,10 @@ impl BlockUndo {
         if cursor != bytes.len() {
             return Err(UndoCodecError::TrailingBytes);
         }
-        Ok(Self { transactions, coinbase_created })
+        Ok(Self {
+            transactions,
+            coinbase_created,
+        })
     }
 }
 
@@ -459,7 +475,9 @@ fn write_undo_outpoints_and_spent(
     created: &[OutPoint],
 ) -> Result<(), UndoCodecError> {
     bytes.extend_from_slice(
-        &u32::try_from(spent.len()).map_err(|_| UndoCodecError::TooManyRecords)?.to_le_bytes(),
+        &u32::try_from(spent.len())
+            .map_err(|_| UndoCodecError::TooManyRecords)?
+            .to_le_bytes(),
     );
     for (outpoint, utxo) in spent {
         write_undo_outpoint(bytes, *outpoint);
@@ -477,7 +495,9 @@ fn write_undo_outpoints_and_spent(
 
 fn write_undo_outpoints(bytes: &mut Vec<u8>, outpoints: &[OutPoint]) -> Result<(), UndoCodecError> {
     bytes.extend_from_slice(
-        &u32::try_from(outpoints.len()).map_err(|_| UndoCodecError::TooManyRecords)?.to_le_bytes(),
+        &u32::try_from(outpoints.len())
+            .map_err(|_| UndoCodecError::TooManyRecords)?
+            .to_le_bytes(),
     );
     for outpoint in outpoints {
         write_undo_outpoint(bytes, *outpoint);
@@ -490,8 +510,14 @@ fn write_undo_outpoint(bytes: &mut Vec<u8>, outpoint: OutPoint) {
     bytes.extend_from_slice(&outpoint.output_index.to_le_bytes());
 }
 
-fn undo_take<'a>(bytes: &'a [u8], cursor: &mut usize, count: usize) -> Result<&'a [u8], UndoCodecError> {
-    let end = cursor.checked_add(count).ok_or(UndoCodecError::LengthOverflow)?;
+fn undo_take<'a>(
+    bytes: &'a [u8],
+    cursor: &mut usize,
+    count: usize,
+) -> Result<&'a [u8], UndoCodecError> {
+    let end = cursor
+        .checked_add(count)
+        .ok_or(UndoCodecError::LengthOverflow)?;
     let value = bytes.get(*cursor..end).ok_or(UndoCodecError::Truncated)?;
     *cursor = end;
     Ok(value)
@@ -499,21 +525,29 @@ fn undo_take<'a>(bytes: &'a [u8], cursor: &mut usize, count: usize) -> Result<&'
 
 fn undo_read_u32(bytes: &[u8], cursor: &mut usize) -> Result<u32, UndoCodecError> {
     Ok(u32::from_le_bytes(
-        undo_take(bytes, cursor, 4)?.try_into().map_err(|_| UndoCodecError::Truncated)?,
+        undo_take(bytes, cursor, 4)?
+            .try_into()
+            .map_err(|_| UndoCodecError::Truncated)?,
     ))
 }
 
 fn undo_read_u64(bytes: &[u8], cursor: &mut usize) -> Result<u64, UndoCodecError> {
     Ok(u64::from_le_bytes(
-        undo_take(bytes, cursor, 8)?.try_into().map_err(|_| UndoCodecError::Truncated)?,
+        undo_take(bytes, cursor, 8)?
+            .try_into()
+            .map_err(|_| UndoCodecError::Truncated)?,
     ))
 }
 
 fn undo_read_outpoint(bytes: &[u8], cursor: &mut usize) -> Result<OutPoint, UndoCodecError> {
     let transaction_id = undo_take(bytes, cursor, 32)?
-        .try_into().map_err(|_| UndoCodecError::Truncated)?;
+        .try_into()
+        .map_err(|_| UndoCodecError::Truncated)?;
     let output_index = undo_read_u32(bytes, cursor)?;
-    Ok(OutPoint { transaction_id, output_index })
+    Ok(OutPoint {
+        transaction_id,
+        output_index,
+    })
 }
 
 #[cfg(test)]
