@@ -331,6 +331,28 @@ mod tests {
     }
 
     #[test]
+    fn journal_lock_is_exclusive_across_file_handles() {
+        let path = test_path();
+        let first = acquire_journal_lock(&path).unwrap();
+        let mut lock_name = path.as_os_str().to_os_string();
+        lock_name.push(".lock");
+        let second = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(PathBuf::from(lock_name))
+            .unwrap();
+        assert!(matches!(
+            second.try_lock(),
+            Err(std::fs::TryLockError::WouldBlock)
+        ));
+        drop(first);
+        assert!(second.try_lock().is_ok());
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        fs::remove_file(PathBuf::from(lock_path)).unwrap();
+    }
+
+    #[test]
     fn snapshot_roundtrip_preserves_deterministic_utxo_state() {
         let path = test_path();
         let mut set = UtxoSet::new();
