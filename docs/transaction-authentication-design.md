@@ -1,6 +1,6 @@
 # Transaction authentication and signature-validation design
 
-**Status:** Design proposal only. Nothing in this document is activated consensus. Do not use the current transaction prototype for real funds or a public network.
+**Status:** Design proposal with provisional Ed25519 approval. The repository now contains a strict Ed25519 verification primitive and RFC 8032 known-answer test. Nothing in this document is activated consensus. Transaction signing remains unavailable until the signing-message, hash, key-hash, and transaction-ID rules are specified and reviewed. Do not use the current transaction prototype for real funds or a public network.
 
 ## Why this is the next milestone
 
@@ -100,7 +100,7 @@ A failure at any step must leave the active UTXO state unchanged. Coinbase valid
 
 | Decision | Current recommendation | Must be settled before |
 |---|---|---|
-| Signature algorithm | Ed25519 | Crypto implementation |
+| Signature algorithm | Ed25519 (provisionally approved; verifier prototype added) | Signing-message and wallet integration |
 | First spend template | Single-key public-key-hash | Wallet/address work |
 | Script VM | None in v1 | Any script execution |
 | Sighash mode | All inputs + all outputs | Signing implementation |
