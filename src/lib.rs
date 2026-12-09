@@ -5,6 +5,7 @@
 //! must never be used in consensus calculations.
 
 pub mod difficulty;
+pub mod header;
 pub mod pow;
 pub mod randomx_schedule;
 
