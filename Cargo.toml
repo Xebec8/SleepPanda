@@ -9,6 +9,7 @@ description = "Consensus primitives for the experimental SleepPanda cryptocurren
 path = "src/lib.rs"
 
 [dependencies]
+ed25519-dalek = { version = "2.1", default-features = false, features = ["std"] }
 
 [build-dependencies]
 cmake = "0.1"
