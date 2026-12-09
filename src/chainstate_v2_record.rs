@@ -13,8 +13,8 @@ const VERSION: u32 = 2;
 const HEADER_BYTES: usize = 8 + 4 + 4 + 8 + 8;
 const CHECKSUM_BYTES: usize = 8;
 const MAX_METADATA_BYTES: usize = 256;
-const MAX_SNAPSHOT_BYTES: usize = 1_073_741_824;
-const MAX_UNDO_BYTES: usize = 64 * 1024 * 1024;
+const MAX_SNAPSHOT_BYTES: u64 = 1_073_741_824;
+const MAX_UNDO_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Maximum encoded record size, including header and checksum.
 pub const MAX_V2_RECORD_BYTES: usize =
@@ -59,10 +59,10 @@ impl ChainstateV2Record {
         if metadata.len() > MAX_METADATA_BYTES {
             return Err(V2RecordError::MetadataTooLarge);
         }
-        if self.snapshot.len() as u64 > MAX_SNAPSHOT_BYTES {
+        if u64::try_from(self.snapshot.len()).map_err(|_| V2RecordError::LengthOverflow)? > MAX_SNAPSHOT_BYTES {
             return Err(V2RecordError::SnapshotTooLarge);
         }
-        if self.undo_payload.len() as u64 > MAX_UNDO_BYTES {
+        if u64::try_from(self.undo_payload.len()).map_err(|_| V2RecordError::LengthOverflow)? > MAX_UNDO_BYTES {
             return Err(V2RecordError::UndoTooLarge);
         }
 
