@@ -756,6 +756,37 @@ mod tests {
     }
 
     #[test]
+    fn block_undo_roundtrips_and_disconnects_after_decode() {
+        let (mut set, input) = funded_set();
+        let before = set.clone();
+        let tx = spend(vec![input], vec![output(90)]);
+        let (_, undo) = set
+            .apply_block([4; 32], &[output(5 * 100_000_000)], &[(&tx, [2; 32])], 0)
+            .unwrap();
+        let encoded = undo.serialize().unwrap();
+        let decoded = BlockUndo::deserialize(&encoded).unwrap();
+        assert_eq!(decoded, undo);
+        set.disconnect_transactions(&decoded).unwrap();
+        assert_eq!(set, before);
+    }
+
+    #[test]
+    fn block_undo_decoder_rejects_truncated_and_trailing_data() {
+        let undo = BlockUndo::default();
+        let encoded = undo.serialize().unwrap();
+        assert_eq!(
+            BlockUndo::deserialize(&encoded[..encoded.len() - 1]),
+            Err(UndoCodecError::Truncated)
+        );
+        let mut trailing = encoded;
+        trailing.push(0);
+        assert_eq!(
+            BlockUndo::deserialize(&trailing),
+            Err(UndoCodecError::TrailingBytes)
+        );
+    }
+
+    #[test]
     fn invalid_undo_does_not_mutate_state() {
         let (mut set, input) = funded_set();
         let tx = spend(vec![input], vec![output(90)]);
