@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::reward::{validate_reward_claim, RewardError};
 use crate::transaction::{OutPoint, Transaction, TransactionError, TxOutput};
 
 /// An output currently available to be spent.
@@ -28,6 +29,7 @@ pub struct TransactionUndo {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BlockUndo {
     transactions: Vec<TransactionUndo>,
+    coinbase_created: Vec<OutPoint>,
 }
 
 /// Deterministic set of unspent transaction outputs.
@@ -48,6 +50,11 @@ pub enum UtxoError {
     Value(TransactionError),
     TotalValueOverflow,
     UndoMismatch(OutPoint),
+    Reward(RewardError),
+}
+
+impl From<RewardError> for UtxoError {
+    fn from(error: RewardError) -> Self { Self::Reward(error) }
 }
 
 impl From<TransactionError> for UtxoError {
@@ -203,6 +210,56 @@ impl UtxoSet {
         Ok((total_fees, undo))
     }
 
+    /// Atomically connect a block's non-coinbase transactions and coinbase outputs.
+    ///
+    /// Ordinary transactions are applied first, so they cannot spend outputs
+    /// created by this block's coinbase transaction. Coinbase outputs are
+    /// inserted only after all ordinary transactions have been processed.
+    /// Their total value must not exceed the next subsidy plus valid fees.
+    /// The caller supplies the canonical coinbase transaction ID and the
+    /// cumulative subsidy issued before this block.
+    ///
+    /// This is a state-transition primitive, not full block validation.
+    /// Scripts/signatures, transaction IDs, header/merkle validity, coinbase
+    /// structure, maturity, and chain context remain caller responsibilities.
+    pub fn apply_block(
+        &mut self,
+        coinbase_transaction_id: [u8; 32],
+        coinbase_outputs: &[TxOutput],
+        transactions: &[(&Transaction, [u8; 32])],
+        subsidy_issued_before_block: u128,
+    ) -> Result<(u64, BlockUndo), UtxoError> {
+        if coinbase_outputs.is_empty() {
+            return Err(UtxoError::EmptyOutputs);
+        }
+        u32::try_from(coinbase_outputs.len()).map_err(|_| UtxoError::TooManyOutputs)?;
+
+        let mut staged = self.clone();
+        let (total_fees, mut undo) = staged.apply_transactions(transactions)?;
+        let claimed_reward = coinbase_outputs.iter().try_fold(0u128, |sum, output| {
+            sum.checked_add(u128::from(output.value))
+                .ok_or(UtxoError::TotalValueOverflow)
+        })?;
+        validate_reward_claim(
+            subsidy_issued_before_block,
+            u128::from(total_fees),
+            claimed_reward,
+        )?;
+
+        let mut coinbase_created = Vec::with_capacity(coinbase_outputs.len());
+        for (index, output) in coinbase_outputs.iter().enumerate() {
+            let outpoint = OutPoint { transaction_id: coinbase_transaction_id, output_index: index as u32 };
+            if staged.entries.contains_key(&outpoint) {
+                return Err(UtxoError::OutputAlreadyExists(outpoint));
+            }
+            coinbase_created.push(outpoint);
+            staged.entries.insert(outpoint, Utxo { output: output.clone() });
+        }
+        undo.coinbase_created = coinbase_created;
+        *self = staged;
+        Ok((total_fees, undo))
+    }
+
     /// Disconnect a batch in reverse transaction order using its undo data.
     ///
     /// The operation is atomic: inconsistent undo data leaves the live set
@@ -229,6 +286,16 @@ impl UtxoSet {
             for (outpoint, utxo) in &transaction_undo.spent {
                 staged.entries.insert(*outpoint, utxo.clone());
             }
+        }
+
+        // Coinbase outputs are removed after ordinary transactions unwind.
+        for outpoint in &undo.coinbase_created {
+            if !staged.entries.contains_key(outpoint) {
+                return Err(UtxoError::UndoMismatch(*outpoint));
+            }
+        }
+        for outpoint in &undo.coinbase_created {
+            staged.entries.remove(outpoint);
         }
 
         *self = staged;
@@ -384,6 +451,53 @@ mod tests {
         assert_eq!(
             set.apply_transactions(&[(&valid, [2; 32]), (&invalid, [3; 32])]),
             Err(UtxoError::MissingInput(outpoint(99, 0)))
+        );
+        assert_eq!(set, before);
+    }
+
+    #[test]
+    fn block_connects_transactions_and_coinbase_then_disconnects_exactly() {
+        let (mut set, input) = funded_set();
+        let before = set.clone();
+        let tx = spend(vec![input], vec![output(90)]);
+        let coinbase_outputs = vec![output(5 * 100_000_000 + 10)];
+        let (fees, undo) = set.apply_block([4; 32], &coinbase_outputs, &[(&tx, [2; 32])], 0).unwrap();
+        assert_eq!(fees, 10);
+        assert_eq!(set.get(&outpoint(4, 0)).unwrap().output.value, 500_000_010);
+        set.disconnect_transactions(&undo).unwrap();
+        assert_eq!(set, before);
+    }
+
+    #[test]
+    fn block_rejects_overclaimed_coinbase_without_mutation() {
+        let (mut set, input) = funded_set();
+        let before = set.clone();
+        let tx = spend(vec![input], vec![output(90)]);
+        let error = set.apply_block([4; 32], &[output(500_000_011)], &[(&tx, [2; 32])], 0);
+        assert!(matches!(error, Err(UtxoError::Reward(RewardError::RewardExceedsMaximum { .. }))));
+        assert_eq!(set, before);
+    }
+
+    #[test]
+    fn block_coinbase_outputs_cannot_be_spent_in_same_block() {
+        let (mut set, input) = funded_set();
+        let before = set.clone();
+        let tx = spend(vec![outpoint(4, 0)], vec![output(1)]);
+        let result = set.apply_block([4; 32], &[output(5 * 100_000_000)], &[(&tx, [2; 32])], 0);
+        assert_eq!(result, Err(UtxoError::MissingInput(outpoint(4, 0))));
+        assert_eq!(set, before);
+        assert!(set.get(&input).is_some());
+    }
+
+    #[test]
+    fn block_rejects_coinbase_outpoint_collision_without_mutation() {
+        let (mut set, input) = funded_set();
+        set.insert_trusted(outpoint(4, 0), output(1)).unwrap();
+        let before = set.clone();
+        let tx = spend(vec![input], vec![output(90)]);
+        assert_eq!(
+            set.apply_block([4; 32], &[output(5 * 100_000_000)], &[(&tx, [2; 32])], 0),
+            Err(UtxoError::OutputAlreadyExists(outpoint(4, 0)))
         );
         assert_eq!(set, before);
     }
