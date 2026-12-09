@@ -516,6 +516,15 @@ impl ChainstateJournal {
         let mut latest_utxos = None;
         for record in &records {
             latest_utxos = Some(decode_snapshot(&record.snapshot)?);
+            if record.format_version == 2 {
+                match record.kind {
+                    TransitionKind::Connect => { BlockUndo::deserialize(&record.undo_payload)?; }
+                    TransitionKind::Checkpoint | TransitionKind::Disconnect if !record.undo_payload.is_empty() => {
+                        return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+                    }
+                    _ => {}
+                }
+            }
         }
         let utxos = latest_utxos.expect("non-empty record list has a final snapshot");
         Ok(Some(RecoveredChainstate {
@@ -550,6 +559,20 @@ impl ChainstateJournal {
         };
         record.transition.validate_after(previous_sequence, previous_tip)
             .map_err(|error| UtxoStoreError::MixedJournal(MixedJournalError::InvalidTransition(error)))?;
+        if record.snapshot.len() as u64 > MAX_SNAPSHOT_BYTES {
+            return Err(UtxoStoreError::Journal(JournalError::SnapshotTooLarge));
+        }
+        if record.undo_payload.len() as u64 > MAX_UNDO_BYTES {
+            return Err(UtxoStoreError::Journal(JournalError::UndoTooLarge));
+        }
+        decode_snapshot(&record.snapshot)?;
+        match record.transition.kind {
+            TransitionKind::Connect => { BlockUndo::deserialize(&record.undo_payload)?; }
+            TransitionKind::Checkpoint | TransitionKind::Disconnect if !record.undo_payload.is_empty() => {
+                return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+            }
+            _ => {}
+        }
         let encoded = record.serialize()
             .map_err(|error| UtxoStoreError::MixedJournal(MixedJournalError::InvalidV2(error)))?;
         let existed = path.exists();
@@ -1154,7 +1177,7 @@ mod journal_tests {
         let record = ChainstateV2Record {
             transition,
             snapshot: encode_snapshot(&second_state).unwrap(),
-            undo_payload: b"undo-v2".to_vec(),
+            undo_payload: BlockUndo { transactions: vec![], coinbase_created: vec![] }.serialize().unwrap(),
         };
         OpenOptions::new().append(true).open(&path).unwrap()
             .write_all(&record.serialize().unwrap()).unwrap();
@@ -1165,7 +1188,7 @@ mod journal_tests {
         assert_eq!(recovered.block_hash, [2; 32]);
         assert_eq!(recovered.cumulative_subsidy_issued, 600);
         assert_eq!(recovered.utxos, second_state);
-        assert_eq!(recovered.undo_payload, b"undo-v2");
+        assert_eq!(recovered.decode_undo().unwrap(), BlockUndo { transactions: vec![], coinbase_created: vec![] });
         fs::remove_file(path).unwrap();
     }
 
