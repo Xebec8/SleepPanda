@@ -9,7 +9,8 @@ use crate::chainstate_v2_record::{ChainstateV2Record, V2RecordError};
 
 const V1_MAGIC: &[u8; 8] = b"SPNDWAL1";
 const V1_FIXED_BODY: usize = 116;
-const V1_MAX_BODY: usize = 1_073_741_824 + 64 * 1024 * 1024 + V1_FIXED_BODY;
+const V1_MIN_FRAME_BODY: usize = V1_FIXED_BODY + 8;
+const V1_MAX_BODY: usize = 1_073_741_824 + 64 * 1024 * 1024 + V1_MIN_FRAME_BODY;
 
 /// One validated journal entry's chain metadata, with state payload omitted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,7 +73,7 @@ pub fn scan_mixed_journal(bytes: &[u8]) -> Result<(Vec<JournalRecordSummary>, us
                 return Ok((records, cursor));
             }
             let body_len = u64::from_le_bytes(remaining[8..16].try_into().map_err(|_| MixedJournalError::Truncated)?);
-            if body_len < V1_FIXED_BODY as u64 || body_len > V1_MAX_BODY as u64 {
+            if body_len < V1_MIN_FRAME_BODY as u64 || body_len > V1_MAX_BODY as u64 {
                 return Err(MixedJournalError::InvalidLength);
             }
             let body_len = usize::try_from(body_len).map_err(|_| MixedJournalError::InvalidLength)?;
