@@ -924,6 +924,77 @@ mod journal_tests {
     }
 
     #[test]
+    fn sequential_block_commits_recover_latest_undo_for_tip_disconnect() {
+        use crate::transaction::TxInput;
+
+        let path = journal_path();
+        let mut active = UtxoSet::new();
+        ChainstateJournal::connect_block_and_commit(
+            &path,
+            &mut active,
+            0,
+            [0; 32],
+            [10; 32],
+            500_000_000,
+            [11; 32],
+            &[TxOutput {
+                value: 500_000_000,
+                locking_script: vec![0x51],
+            }],
+            &[],
+            0,
+        )
+        .unwrap();
+
+        let before_second = active.clone();
+        let spend = Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: OutPoint {
+                    transaction_id: [11; 32],
+                    output_index: 0,
+                },
+                unlocking_data: vec![],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput {
+                value: 499_000_000,
+                locking_script: vec![0x51],
+            }],
+            lock_time: 0,
+        };
+        ChainstateJournal::connect_block_and_commit(
+            &path,
+            &mut active,
+            1,
+            [10; 32],
+            [12; 32],
+            600_000_000,
+            [13; 32],
+            &[TxOutput {
+                value: 101_000_000,
+                locking_script: vec![0x51],
+            }],
+            &[(&spend, [14; 32])],
+            500_000_000,
+        )
+        .unwrap();
+
+        let recovered = ChainstateJournal::recover(&path).unwrap().unwrap();
+        assert_eq!(recovered.height, 1);
+        assert_eq!(recovered.block_hash, [12; 32]);
+        assert_eq!(recovered.utxos, active);
+        let undo = recovered.decode_undo().unwrap();
+        assert_eq!(undo.transactions.len(), 1);
+        assert_eq!(undo.coinbase_created.len(), 1);
+
+        let mut disconnected = recovered.utxos;
+        disconnected.disconnect_transactions(&undo).unwrap();
+        assert_eq!(disconnected, before_second);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn journal_rejects_non_extending_block_tip() {
         let path = journal_path();
         ChainstateJournal::append_commit(&path, 10, [0; 32], [1; 32], 5, &state(5), b"undo")
