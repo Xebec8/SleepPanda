@@ -7,6 +7,7 @@
 use crate::header::BlockHeader;
 use crate::pow::Hash256;
 use crate::pow_engine::{check_header_pow, PowEngine};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// A header whose proof of work meets its embedded target.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,14 +20,23 @@ pub struct MinedHeader {
     pub hashes_attempted: u64,
 }
 
+/// Result of one bounded mining batch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MiningBatchOutcome {
+    /// A header whose proof of work meets its embedded target.
+    Found(MinedHeader),
+    /// The nonce range was exhausted without finding a valid proof.
+    Exhausted { hashes_attempted: u64 },
+    /// A cancellation signal was observed before the next hash.
+    Cancelled { hashes_attempted: u64 },
+}
+
 /// Scan at most `max_attempts` consecutive nonces, beginning at the header's
 /// current nonce. Returns `None` when the range contains no valid proof.
 ///
 /// The caller must supply a template whose parent, timestamp, transaction
 /// root, key, and target have already been derived from valid chain state.
 /// The target is checked against `pow_limit` by the shared PoW validator.
-/// Work is deliberately bounded so an outer miner loop can refresh templates,
-/// respond to new blocks, and stop workers between batches.
 pub fn mine_nonce_range<E: PowEngine>(
     engine: &E,
     key: &[u8],
@@ -34,20 +44,42 @@ pub fn mine_nonce_range<E: PowEngine>(
     pow_limit: &Hash256,
     max_attempts: u64,
 ) -> Result<Option<MinedHeader>, E::Error> {
-    let mut candidate = template.clone();
+    let cancel = AtomicBool::new(false);
+    match mine_nonce_range_cancellable(engine, key, template, pow_limit, max_attempts, &cancel)? {
+        MiningBatchOutcome::Found(mined) => Ok(Some(mined)),
+        MiningBatchOutcome::Exhausted { .. } | MiningBatchOutcome::Cancelled { .. } => Ok(None),
+    }
+}
 
-    for attempt in 0..max_attempts {
-        let check = check_header_pow(engine, key, &candidate, pow_limit)?;
-        if check.meets_target {
-            return Ok(Some(MinedHeader {
-                header: candidate,
-                digest: check.digest,
-                hashes_attempted: attempt + 1,
-            }));
+/// Cancellation-aware bounded nonce scan.
+///
+/// Check `cancel` between hashes so a coordinator can stop stale work after a
+/// new tip arrives or a worker is shutting down. Cancellation does not interrupt
+/// a hash already executing inside the PoW engine.
+pub fn mine_nonce_range_cancellable<E: PowEngine>(
+    engine: &E,
+    key: &[u8],
+    template: &BlockHeader,
+    pow_limit: &Hash256,
+    max_attempts: u64,
+    cancel: &AtomicBool,
+) -> Result<MiningBatchOutcome, E::Error> {
+    let mut candidate = template.clone();
+    let mut hashes_attempted = 0;
+
+    for _ in 0..max_attempts {
+        if cancel.load(Ordering::Acquire) {
+            return Ok(MiningBatchOutcome::Cancelled { hashes_attempted });
         }
 
-        if attempt + 1 == max_attempts {
-            break;
+        let check = check_header_pow(engine, key, &candidate, pow_limit)?;
+        hashes_attempted += 1;
+        if check.meets_target {
+            return Ok(MiningBatchOutcome::Found(MinedHeader {
+                header: candidate,
+                digest: check.digest,
+                hashes_attempted,
+            }));
         }
 
         match candidate.nonce.checked_add(1) {
@@ -56,7 +88,7 @@ pub fn mine_nonce_range<E: PowEngine>(
         }
     }
 
-    Ok(None)
+    Ok(MiningBatchOutcome::Exhausted { hashes_attempted })
 }
 
 #[cfg(test)]
@@ -121,7 +153,7 @@ mod tests {
         let mined = mine_nonce_range(
             &SucceedsAtNonce(9),
             b"key",
-            &template(7, [0; 32]),
+            &template(7, [1; 32]),
             &[0xff; 32],
             5,
         )
@@ -159,6 +191,50 @@ mod tests {
         .unwrap();
 
         assert_eq!(mined, None);
+    }
+
+    #[test]
+    fn cancelled_before_batch_performs_no_hashes() {
+        let cancel = std::sync::atomic::AtomicBool::new(true);
+        let outcome = mine_nonce_range_cancellable(
+            &ConstantDigest([0; 32]),
+            b"key",
+            &template(7, [0xff; 32]),
+            &[0xff; 32],
+            10,
+            &cancel,
+        )
+        .unwrap();
+
+        assert_eq!(outcome, MiningBatchOutcome::Cancelled { hashes_attempted: 0 });
+    }
+
+    struct CancelsAfterHash(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+    impl PowEngine for CancelsAfterHash {
+        type Error = Infallible;
+
+        fn hash(&self, _key: &[u8], _input: &[u8]) -> Result<Hash256, Self::Error> {
+            self.0.store(true, std::sync::atomic::Ordering::Release);
+            Ok([0xff; 32])
+        }
+    }
+
+    #[test]
+    fn cancellation_is_checked_between_hashes() {
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let engine = CancelsAfterHash(cancel.clone());
+        let outcome = mine_nonce_range_cancellable(
+            &engine,
+            b"key",
+            &template(7, [1; 32]),
+            &[0xff; 32],
+            10,
+            &cancel,
+        )
+        .unwrap();
+
+        assert_eq!(outcome, MiningBatchOutcome::Cancelled { hashes_attempted: 1 });
     }
 
     #[test]
