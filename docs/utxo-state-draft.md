@@ -102,3 +102,25 @@ not make block application and disk publication one atomic operation. A node
 must not treat this as crash-safe chainstate until those pieces and recovery
 protocols are implemented and tested. The checksum is not suitable for
 consensus, adversarial tamper detection, or proof of state validity.
+
+
+## Append-only chainstate journal prototype
+
+`ChainstateJournal` appends a framed record containing a monotonically increasing
+sequence, block height, parent and current block hashes, cumulative subsidy
+issued, a complete deterministic UTXO snapshot, and an opaque serialized undo
+payload supplied by the block layer. Each record has a version, explicit
+lengths, and an FNV-1a checksum. `append_commit` calls `sync_data` before
+reporting success. Recovery validates sequence and parent/height continuity,
+rejects complete records with invalid checksums, and truncates an incomplete
+final frame before future appends.
+
+This is intentionally a full-after-image journal prototype, not a page-level
+ARIES WAL. It rewrites the full UTXO snapshot per block, does not itself encode
+or validate `BlockUndo`, and does not apply/replay individual deltas. The undo
+payload is opaque and its format/versioning remains the caller's responsibility.
+Only one writer is supported. There is no checkpoint/log compaction, process
+locking, fault-injection matrix, or cross-platform durability proof. Do not use
+this as production crash recovery until those issues and the transaction
+boundary between in-memory block application and durable journal append are
+fully specified and tested.
