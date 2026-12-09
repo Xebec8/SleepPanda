@@ -6,6 +6,7 @@
 
 pub mod difficulty;
 pub mod pow;
+pub mod randomx_schedule;
 
 /// Number of atomic units in one SPND.
 pub const ATOMIC_UNITS_PER_SPND: u128 = 100_000_000;
