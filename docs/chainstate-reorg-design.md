@@ -100,3 +100,12 @@ This is not yet the production `ChainstateJournal::recover` path: it does not de
 Tests now cover a legacy v1 commit followed by a v2 connect record and recovery of the v2 UTXO state/undo, plus repair of an incomplete final v2 record while retaining the preceding v1 tip.
 
 The older `recover` method remains v1-only for compatibility. The existing append methods still write v1 frames, so they must not be used to append to a journal after v2 transitions. This increment does not yet provide a v2 append API or durable disconnect orchestration.
+
+
+## Version-2 append and disconnect prototype
+
+`ChainstateJournal::append_v2_record` now validates the next transition against the recovered journal tip, checks snapshot bounds and decodes the UTXO after-image before writing, validates typed undo for Connect records, and rejects undo payloads on Checkpoint/Disconnect records. It appends the encoded v2 frame, calls `sync_data`, and syncs the parent directory when creating a new journal on Unix.
+
+`disconnect_tip_and_commit_v2` verifies that the caller's in-memory UTXO set and expected tip match recovered durable state, decodes the current tip's persisted `BlockUndo`, applies the undo to a staged copy, writes a v2 Disconnect record with the lower-height resulting tip, and publishes the staged UTXOs only after the append sync succeeds. Tests cover successful durable disconnect and wrong-tip rejection without append or in-memory mutation.
+
+This is still a single-writer prototype. It has no cross-process journal lock, no v2 connect-block wrapper, and no injected crash/fault testing around write/sync boundaries. A sync error has an uncertain outcome: recovery remains authoritative. The existing v1 append API must not be used after v2 transitions.
