@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install native build tools
+        run: sudo apt-get update && sudo apt-get install -y cmake build-essential git
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Run tests
