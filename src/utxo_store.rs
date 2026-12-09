@@ -1002,7 +1002,8 @@ mod journal_tests {
     use super::*;
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::sync::mpsc;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     fn journal_path() -> PathBuf {
         let nonce = SystemTime::now()
@@ -1191,16 +1192,17 @@ mod journal_tests {
             .unwrap();
 
         let stdout = child.stdout.take().unwrap();
-        let mut reader = BufReader::new(stdout);
-        let mut ready = false;
-        let mut line = String::new();
-        while reader.read_line(&mut line).unwrap() != 0 {
-            if line.contains("SPND_DURABLE_CHECKPOINT_READY") {
-                ready = true;
-                break;
+        let (ready_tx, ready_rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let reader = BufReader::new(stdout);
+            for line in reader.lines().map_while(Result::ok) {
+                if line.contains("SPND_DURABLE_CHECKPOINT_READY") {
+                    let _ = ready_tx.send(());
+                    break;
+                }
             }
-            line.clear();
-        }
+        });
+        let ready = ready_rx.recv_timeout(Duration::from_secs(15)).is_ok();
 
         if !ready {
             let _ = child.kill();
