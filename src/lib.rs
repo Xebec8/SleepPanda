@@ -1,3 +1,5 @@
+pub mod difficulty;
+
 //! Deterministic monetary-policy primitive for SleepPanda.
 //!
 //! This is an early development component, not a complete node or
