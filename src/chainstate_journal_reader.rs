@@ -13,7 +13,7 @@ const V1_MIN_FRAME_BODY: usize = V1_FIXED_BODY + 8;
 const V1_MAX_BODY: usize = 1_073_741_824 + 64 * 1024 * 1024 + V1_MIN_FRAME_BODY;
 
 /// One validated journal entry's chain metadata, with state payload omitted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JournalRecordSummary {
     pub format_version: u32,
     pub sequence: u64,
