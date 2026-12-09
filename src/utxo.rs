@@ -54,7 +54,9 @@ pub enum UtxoError {
 }
 
 impl From<RewardError> for UtxoError {
-    fn from(error: RewardError) -> Self { Self::Reward(error) }
+    fn from(error: RewardError) -> Self {
+        Self::Reward(error)
+    }
 }
 
 impl From<TransactionError> for UtxoError {
@@ -181,7 +183,12 @@ impl UtxoSet {
             staged.remove(outpoint);
         }
         for (outpoint, output) in created.iter().copied().zip(&transaction.outputs) {
-            staged.insert(outpoint, Utxo { output: output.clone() });
+            staged.insert(
+                outpoint,
+                Utxo {
+                    output: output.clone(),
+                },
+            );
         }
         self.entries = staged;
 
@@ -253,12 +260,20 @@ impl UtxoSet {
 
         let mut coinbase_created = Vec::with_capacity(coinbase_outputs.len());
         for (index, output) in coinbase_outputs.iter().enumerate() {
-            let outpoint = OutPoint { transaction_id: coinbase_transaction_id, output_index: index as u32 };
+            let outpoint = OutPoint {
+                transaction_id: coinbase_transaction_id,
+                output_index: index as u32,
+            };
             if staged.entries.contains_key(&outpoint) {
                 return Err(UtxoError::OutputAlreadyExists(outpoint));
             }
             coinbase_created.push(outpoint);
-            staged.entries.insert(outpoint, Utxo { output: output.clone() });
+            staged.entries.insert(
+                outpoint,
+                Utxo {
+                    output: output.clone(),
+                },
+            );
         }
         undo.coinbase_created = coinbase_created;
         *self = staged;
@@ -314,24 +329,33 @@ mod tests {
     use crate::transaction::TxInput;
 
     fn outpoint(byte: u8, index: u32) -> OutPoint {
-        OutPoint { transaction_id: [byte; 32], output_index: index }
+        OutPoint {
+            transaction_id: [byte; 32],
+            output_index: index,
+        }
     }
 
     fn spend(inputs: Vec<OutPoint>, outputs: Vec<TxOutput>) -> Transaction {
         Transaction {
             version: 1,
-            inputs: inputs.into_iter().map(|previous_output| TxInput {
-                previous_output,
-                unlocking_data: vec![],
-                sequence: u32::MAX,
-            }).collect(),
+            inputs: inputs
+                .into_iter()
+                .map(|previous_output| TxInput {
+                    previous_output,
+                    unlocking_data: vec![],
+                    sequence: u32::MAX,
+                })
+                .collect(),
             outputs,
             lock_time: 0,
         }
     }
 
     fn output(value: u64) -> TxOutput {
-        TxOutput { value, locking_script: vec![0x51] }
+        TxOutput {
+            value,
+            locking_script: vec![0x51],
+        }
     }
 
     fn funded_set() -> (UtxoSet, OutPoint) {
@@ -358,7 +382,10 @@ mod tests {
         let tx = spend(vec![input], vec![output(90)]);
         assert_eq!(set.apply_transaction(&tx, [2; 32]), Ok(10));
         let before = set.clone();
-        assert_eq!(set.apply_transaction(&tx, [3; 32]), Err(UtxoError::MissingInput(input)));
+        assert_eq!(
+            set.apply_transaction(&tx, [3; 32]),
+            Err(UtxoError::MissingInput(input))
+        );
         assert_eq!(set, before);
     }
 
@@ -366,7 +393,10 @@ mod tests {
     fn rejects_duplicate_input_within_transaction() {
         let (mut set, input) = funded_set();
         let tx = spend(vec![input, input], vec![output(100)]);
-        assert_eq!(set.apply_transaction(&tx, [2; 32]), Err(UtxoError::DuplicateInput(input)));
+        assert_eq!(
+            set.apply_transaction(&tx, [2; 32]),
+            Err(UtxoError::DuplicateInput(input))
+        );
         assert_eq!(set.len(), 1);
     }
 
@@ -376,7 +406,10 @@ mod tests {
         let missing = outpoint(9, 0);
         let tx = spend(vec![input, missing], vec![output(100)]);
         let before = set.clone();
-        assert_eq!(set.apply_transaction(&tx, [2; 32]), Err(UtxoError::MissingInput(missing)));
+        assert_eq!(
+            set.apply_transaction(&tx, [2; 32]),
+            Err(UtxoError::MissingInput(missing))
+        );
         assert_eq!(set, before);
     }
 
@@ -385,7 +418,12 @@ mod tests {
         let (mut set, input) = funded_set();
         let tx = spend(vec![input], vec![output(101)]);
         let before = set.clone();
-        assert!(matches!(set.apply_transaction(&tx, [2; 32]), Err(UtxoError::Value(TransactionError::OutputsExceedInputs { .. }))));
+        assert!(matches!(
+            set.apply_transaction(&tx, [2; 32]),
+            Err(UtxoError::Value(
+                TransactionError::OutputsExceedInputs { .. }
+            ))
+        ));
         assert_eq!(set, before);
     }
 
@@ -395,7 +433,10 @@ mod tests {
         set.insert_trusted(outpoint(2, 0), output(5)).unwrap();
         let tx = spend(vec![input], vec![output(90)]);
         let before = set.clone();
-        assert_eq!(set.apply_transaction(&tx, [2; 32]), Err(UtxoError::OutputAlreadyExists(outpoint(2, 0))));
+        assert_eq!(
+            set.apply_transaction(&tx, [2; 32]),
+            Err(UtxoError::OutputAlreadyExists(outpoint(2, 0)))
+        );
         assert_eq!(set, before);
     }
 
@@ -404,7 +445,10 @@ mod tests {
         let (mut set, _) = funded_set();
         let tx = spend(vec![], vec![output(50)]);
         let before = set.clone();
-        assert_eq!(set.apply_transaction(&tx, [2; 32]), Err(UtxoError::EmptyInputs));
+        assert_eq!(
+            set.apply_transaction(&tx, [2; 32]),
+            Err(UtxoError::EmptyInputs)
+        );
         assert_eq!(set, before);
     }
 
@@ -413,14 +457,20 @@ mod tests {
         let (mut set, input) = funded_set();
         let tx = spend(vec![input], vec![]);
         let before = set.clone();
-        assert_eq!(set.apply_transaction(&tx, [2; 32]), Err(UtxoError::EmptyOutputs));
+        assert_eq!(
+            set.apply_transaction(&tx, [2; 32]),
+            Err(UtxoError::EmptyOutputs)
+        );
         assert_eq!(set, before);
     }
 
     #[test]
     fn trusted_insert_rejects_existing_outpoint() {
         let (mut set, input) = funded_set();
-        assert_eq!(set.insert_trusted(input, output(1)), Err(UtxoError::OutputAlreadyExists(input)));
+        assert_eq!(
+            set.insert_trusted(input, output(1)),
+            Err(UtxoError::OutputAlreadyExists(input))
+        );
     }
     #[test]
     fn transaction_undo_restores_exact_previous_state() {
@@ -430,7 +480,11 @@ mod tests {
         let (fee, undo) = set.apply_transaction_with_undo(&tx, [2; 32]).unwrap();
         assert_eq!(fee, 25);
         assert_ne!(set, before);
-        set.disconnect_transactions(&BlockUndo { transactions: vec![undo], coinbase_created: vec![] }).unwrap();
+        set.disconnect_transactions(&BlockUndo {
+            transactions: vec![undo],
+            coinbase_created: vec![],
+        })
+        .unwrap();
         assert_eq!(set, before);
     }
 
@@ -440,7 +494,9 @@ mod tests {
         let before = set.clone();
         let first = spend(vec![input], vec![output(90)]);
         let second = spend(vec![outpoint(2, 0)], vec![output(80)]);
-        let (fees, undo) = set.apply_transactions(&[(&first, [2; 32]), (&second, [3; 32])]).unwrap();
+        let (fees, undo) = set
+            .apply_transactions(&[(&first, [2; 32]), (&second, [3; 32])])
+            .unwrap();
         assert_eq!(fees, 20);
         assert_eq!(set.get(&outpoint(3, 0)).unwrap().output.value, 80);
         set.disconnect_transactions(&undo).unwrap();
@@ -466,7 +522,9 @@ mod tests {
         let before = set.clone();
         let tx = spend(vec![input], vec![output(90)]);
         let coinbase_outputs = vec![output(5 * 100_000_000 + 10)];
-        let (fees, undo) = set.apply_block([4; 32], &coinbase_outputs, &[(&tx, [2; 32])], 0).unwrap();
+        let (fees, undo) = set
+            .apply_block([4; 32], &coinbase_outputs, &[(&tx, [2; 32])], 0)
+            .unwrap();
         assert_eq!(fees, 10);
         assert_eq!(set.get(&outpoint(4, 0)).unwrap().output.value, 500_000_010);
         set.disconnect_transactions(&undo).unwrap();
@@ -479,7 +537,10 @@ mod tests {
         let before = set.clone();
         let tx = spend(vec![input], vec![output(90)]);
         let error = set.apply_block([4; 32], &[output(500_000_011)], &[(&tx, [2; 32])], 0);
-        assert!(matches!(error, Err(UtxoError::Reward(RewardError::RewardExceedsMaximum { .. }))));
+        assert!(matches!(
+            error,
+            Err(UtxoError::Reward(RewardError::RewardExceedsMaximum { .. }))
+        ));
         assert_eq!(set, before);
     }
 
@@ -516,10 +577,12 @@ mod tests {
         let mut invalid = undo;
         invalid.created[0] = outpoint(88, 0);
         assert_eq!(
-            set.disconnect_transactions(&BlockUndo { transactions: vec![invalid], coinbase_created: vec![] }),
+            set.disconnect_transactions(&BlockUndo {
+                transactions: vec![invalid],
+                coinbase_created: vec![]
+            }),
             Err(UtxoError::UndoMismatch(outpoint(88, 0)))
         );
         assert_eq!(set, before);
     }
-
 }
