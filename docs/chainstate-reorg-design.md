@@ -141,3 +141,10 @@ The journal's v1 and v2 append paths now share a small internal write-and-sync s
 - A sync-error test writes a complete valid frame but makes the sync operation return an error. The test then recovers and observes the complete frame in the current filesystem cache. This demonstrates why the failed call has an uncertain outcome: the caller must not publish success or continue from an assumed tip; recovery determines the state visible after restart.
 
 These tests inject deterministic I/O failures. They do not emulate loss of volatile kernel/device caches or prove power-loss durability. A stronger next layer is a filesystem model that separates volatile and durable bytes and enumerates crash states (for example, a dedicated crash-consistency harness), followed by subprocess-kill tests on supported operating systems.
+
+
+## Deterministic append power-loss model
+
+A test-only in-memory disk now separates durable journal bytes from a volatile append buffer. The test interrupts writes at every byte boundary and enumerates every prefix of the pending suffix that might reach storage before power loss. It also covers a full frame with a failed sync (where either the old or new complete tip may survive) and a successful sync (where the new complete frame must survive the model's crash).
+
+The model is intentionally narrow: it represents append-only journal contents and prefix/torn-tail persistence. It does not model directory entries, lock-file durability, arbitrary sector reordering, device firmware caches, or platform-specific filesystem guarantees. It is a stronger regression test than injected I/O errors, but not a proof of real-world power-loss safety.
