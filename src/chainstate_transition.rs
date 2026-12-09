@@ -34,6 +34,8 @@ pub struct ChainstateTransition {
     pub sequence: u64,
     pub kind: TransitionKind,
     pub previous_tip: Option<ChainTip>,
+    /// Parent hash committed by the block being connected or disconnected.
+    pub transition_parent_hash: [u8; 32],
     pub resulting_tip: ChainTip,
 }
 
@@ -84,6 +86,9 @@ impl ChainstateTransition {
                 match kind {
                     TransitionKind::Checkpoint => Err(TransitionError::InvalidInitialKind),
                     TransitionKind::Connect => {
+                        if self.transition_parent_hash != tip.hash {
+                            return Err(TransitionError::HashDiscontinuity);
+                        }
                         if self.resulting_tip.height
                             != tip.height.checked_add(1).ok_or(
                                 TransitionError::HeightDiscontinuity,
@@ -102,6 +107,9 @@ impl ChainstateTransition {
                         Ok(())
                     }
                     TransitionKind::Disconnect => {
+                        if self.transition_parent_hash != self.resulting_tip.hash {
+                            return Err(TransitionError::HashDiscontinuity);
+                        }
                         if self.resulting_tip.height.checked_add(1) != Some(tip.height) {
                             return Err(TransitionError::HeightDiscontinuity);
                         }
@@ -144,6 +152,7 @@ mod tests {
             sequence: 0,
             kind: TransitionKind::Checkpoint,
             previous_tip: None,
+            transition_parent_hash: [0; 32],
             resulting_tip: tip(100, 1, 500),
         };
         assert_eq!(checkpoint.validate_after(None, None), Ok(()));
@@ -162,6 +171,7 @@ mod tests {
             sequence: 8,
             kind: TransitionKind::Connect,
             previous_tip: Some(previous),
+            transition_parent_hash: previous.hash,
             resulting_tip: tip(101, 2, 505),
         };
         assert_eq!(connect.validate_after(Some(7), Some(previous)), Ok(()));
@@ -174,6 +184,7 @@ mod tests {
             sequence: 9,
             kind: TransitionKind::Disconnect,
             previous_tip: Some(previous),
+            transition_parent_hash: [1; 32],
             resulting_tip: tip(100, 1, 500),
         };
         assert_eq!(disconnect.validate_after(Some(8), Some(previous)), Ok(()));
@@ -186,6 +197,7 @@ mod tests {
             sequence: 2,
             kind: TransitionKind::Disconnect,
             previous_tip: Some(tip(10, 9, 50)),
+            transition_parent_hash: [8; 32],
             resulting_tip: tip(9, 8, 45),
         };
         assert_eq!(
@@ -196,6 +208,7 @@ mod tests {
             sequence: 3,
             kind: TransitionKind::Disconnect,
             previous_tip: Some(previous),
+            transition_parent_hash: [8; 32],
             resulting_tip: tip(9, 8, 45),
         };
         assert_eq!(
@@ -211,6 +224,7 @@ mod tests {
             sequence: 2,
             kind: TransitionKind::Disconnect,
             previous_tip: Some(previous),
+            transition_parent_hash: [2; 32],
             resulting_tip: tip(8, 2, 40),
         };
         assert_eq!(
@@ -221,11 +235,29 @@ mod tests {
             sequence: 2,
             kind: TransitionKind::Connect,
             previous_tip: Some(previous),
+            transition_parent_hash: previous.hash,
             resulting_tip: tip(11, 2, 49),
         };
         assert_eq!(
             invalid_connect.validate_after(Some(1), Some(previous)),
             Err(TransitionError::SubsidyDecreasedOnConnect)
+        );
+    }
+
+
+    #[test]
+    fn rejects_connect_with_wrong_parent_hash() {
+        let previous = tip(4, 1, 20);
+        let connect = ChainstateTransition {
+            sequence: 1,
+            kind: TransitionKind::Connect,
+            previous_tip: Some(previous),
+            transition_parent_hash: [9; 32],
+            resulting_tip: tip(5, 2, 25),
+        };
+        assert_eq!(
+            connect.validate_after(Some(0), Some(previous)),
+            Err(TransitionError::HashDiscontinuity)
         );
     }
 
@@ -236,6 +268,7 @@ mod tests {
             sequence: 2,
             kind: TransitionKind::Checkpoint,
             previous_tip: None,
+            transition_parent_hash: [0; 32],
             resulting_tip: previous,
         };
         assert_eq!(
