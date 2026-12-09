@@ -75,6 +75,18 @@ mod tests {
         }
     }
 
+
+    struct SucceedsAtNonce(u64);
+
+    impl PowEngine for SucceedsAtNonce {
+        type Error = Infallible;
+
+        fn hash(&self, _key: &[u8], input: &[u8]) -> Result<Hash256, Self::Error> {
+            let nonce = u64::from_le_bytes(input[108..116].try_into().unwrap());
+            Ok(if nonce == self.0 { [0; 32] } else { [0xff; 32] })
+        }
+    }
+
     fn template(nonce: u64, target: Hash256) -> BlockHeader {
         BlockHeader {
             version: 1,
@@ -101,6 +113,24 @@ mod tests {
         assert_eq!(mined.header.nonce, 7);
         assert_eq!(mined.hashes_attempted, 1);
         assert_eq!(mined.digest, [0x10; 32]);
+    }
+
+
+    #[test]
+    fn scans_forward_until_a_nonce_meets_target() {
+        let mined = mine_nonce_range(
+            &SucceedsAtNonce(9),
+            b"key",
+            &template(7, [0; 32]),
+            &[0xff; 32],
+            5,
+        )
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(mined.header.nonce, 9);
+        assert_eq!(mined.hashes_attempted, 3);
+        assert_eq!(mined.digest, [0; 32]);
     }
 
     #[test]
