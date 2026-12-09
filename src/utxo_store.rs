@@ -657,19 +657,28 @@ impl ChainstateJournal {
         // tip to exist in retained history and use its recorded subsidy/undo.
         let journal_bytes = fs::read(path)?;
         let (history, _) = scan_mixed_journal(&journal_bytes)?;
-        let parent_record = history
+        let expected_parent = ChainTip {
+            height: resulting_parent_height,
+            hash: resulting_parent_hash,
+            cumulative_subsidy_issued: resulting_cumulative_subsidy_issued,
+        };
+        let active_tip_record = history
             .iter()
             .rev()
             .find(|record| {
-                record.resulting_tip.height == resulting_parent_height
-                    && record.resulting_tip.hash == resulting_parent_hash
+                record.kind == TransitionKind::Connect
+                    && record.resulting_tip.height == current.height
+                    && record.resulting_tip.hash == current.block_hash
             })
             .ok_or(UtxoStoreError::Journal(JournalError::ParentHashMismatch))?;
-        if parent_record.resulting_tip.cumulative_subsidy_issued
-            != resulting_cumulative_subsidy_issued
-        {
+        if active_tip_record.previous_tip != Some(expected_parent) {
             return Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch));
         }
+        let parent_record = history
+            .iter()
+            .rev()
+            .find(|record| record.resulting_tip == expected_parent)
+            .ok_or(UtxoStoreError::Journal(JournalError::ParentHashMismatch))?;
         let parent_undo_payload = parent_record.undo_payload.clone();
         let undo = current.decode_undo()?;
         let mut staged = active_utxos.clone();
@@ -1394,7 +1403,7 @@ mod journal_tests {
         assert_eq!(recovered.block_hash, [9; 32]);
         assert_eq!(recovered.cumulative_subsidy_issued, 400);
         assert_eq!(recovered.utxos, active);
-        assert!(recovered.undo_payload.is_empty());
+        assert_eq!(recovered.decode_undo().unwrap(), BlockUndo::default());
         fs::remove_file(path).unwrap();
     }
 
