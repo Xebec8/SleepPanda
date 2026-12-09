@@ -6,6 +6,7 @@
 
 pub mod difficulty;
 pub mod header;
+pub mod miner;
 pub mod pow;
 pub mod pow_engine;
 pub mod randomx;
