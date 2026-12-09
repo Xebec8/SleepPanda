@@ -43,8 +43,8 @@ pub fn build_signing_preimage(
         return Err(SigningMessageError::InputIndexOutOfRange);
     }
 
-    let input_count = u32::try_from(transaction.inputs.len())
-        .map_err(|_| SigningMessageError::TooManyInputs)?;
+    let input_count =
+        u32::try_from(transaction.inputs.len()).map_err(|_| SigningMessageError::TooManyInputs)?;
     let output_count = u32::try_from(transaction.outputs.len())
         .map_err(|_| SigningMessageError::TooManyOutputs)?;
     let previous_script_len = u32::try_from(previous_output.locking_script.len())
@@ -189,13 +189,8 @@ mod tests {
     fn unlocking_data_does_not_change_signing_preimage() {
         let network = [0x01; NETWORK_ID_LENGTH];
         let previous = previous_output();
-        let first = build_signing_preimage(
-            &sample_transaction(vec![0xaa]),
-            0,
-            &previous,
-            &network,
-        )
-        .unwrap();
+        let first = build_signing_preimage(&sample_transaction(vec![0xaa]), 0, &previous, &network)
+            .unwrap();
         let second = build_signing_preimage(
             &sample_transaction(vec![0xbb, 0xcc, 0xdd]),
             0,
@@ -240,12 +235,7 @@ mod tests {
     #[test]
     fn rejects_input_index_out_of_range() {
         assert_eq!(
-            build_signing_preimage(
-                &sample_transaction(vec![]),
-                2,
-                &previous_output(),
-                &[0; 32]
-            ),
+            build_signing_preimage(&sample_transaction(vec![]), 2, &previous_output(), &[0; 32]),
             Err(SigningMessageError::InputIndexOutOfRange)
         );
     }
