@@ -1433,7 +1433,7 @@ mod journal_tests {
         let recovered = ChainstateJournal::recover(&path).unwrap().unwrap();
         assert_eq!(recovered.utxos, active);
         assert_eq!(
-            recovered.decode_undo().unwrap().coinbase_created.len(),
+            recovered.decode_undo().unwrap().coinbase_output_count(),
             1
         );
         fs::remove_file(path).unwrap();
@@ -1572,8 +1572,8 @@ mod journal_tests {
         assert_eq!(recovered.block_hash, [12; 32]);
         assert_eq!(recovered.utxos, active);
         let undo = recovered.decode_undo().unwrap();
-        assert_eq!(undo.transactions.len(), 1);
-        assert_eq!(undo.coinbase_created.len(), 1);
+        assert_eq!(undo.transaction_count(), 1);
+        assert_eq!(undo.coinbase_output_count(), 1);
 
         let mut disconnected = recovered.utxos;
         disconnected.disconnect_transactions(&undo).unwrap();
