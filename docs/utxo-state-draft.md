@@ -124,3 +124,21 @@ locking, fault-injection matrix, or cross-platform durability proof. Do not use
 this as production crash recovery until those issues and the transaction
 boundary between in-memory block application and durable journal append are
 fully specified and tested.
+
+
+### Typed block undo encoding
+
+`BlockUndo::serialize` and `BlockUndo::deserialize` now provide a versioned,
+deterministic binary representation of spent outputs, created outpoints, and
+coinbase-created outpoints. The decoder rejects unsupported versions,
+truncation, trailing bytes, excessive record counts, scripts over 1 MiB, and
+payloads over 64 MiB; allocation counts are bounded against the remaining
+input. `ChainstateJournal::append_block_commit` stores this typed encoding,
+and `RecoveredChainstate::decode_undo` restores it for block disconnection.
+
+This makes the journal's undo payload structured rather than caller-defined
+opaque bytes. It does not prove that the undo corresponds to the recorded block:
+the block-validation/chainstate integration must ensure the undo was generated
+from the exact connected block and must apply it only to the matching active
+tip. The journal still writes full UTXO after-images, is single-writer, and is
+not yet production crash recovery.
