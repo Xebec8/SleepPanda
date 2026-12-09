@@ -516,14 +516,10 @@ impl ChainstateJournal {
         let mut latest_utxos = None;
         for record in &records {
             latest_utxos = Some(decode_snapshot(&record.snapshot)?);
-            if record.format_version == 2 {
-                match record.kind {
-                    TransitionKind::Connect => { BlockUndo::deserialize(&record.undo_payload)?; }
-                    TransitionKind::Checkpoint | TransitionKind::Disconnect if !record.undo_payload.is_empty() => {
-                        return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
-                    }
-                    _ => {}
-                }
+            if record.format_version == 2
+                && (record.kind == TransitionKind::Connect || !record.undo_payload.is_empty())
+            {
+                BlockUndo::deserialize(&record.undo_payload)?;
             }
         }
         let utxos = latest_utxos.expect("non-empty record list has a final snapshot");
@@ -566,12 +562,8 @@ impl ChainstateJournal {
             return Err(UtxoStoreError::Journal(JournalError::UndoTooLarge));
         }
         decode_snapshot(&record.snapshot)?;
-        match record.transition.kind {
-            TransitionKind::Connect => { BlockUndo::deserialize(&record.undo_payload)?; }
-            TransitionKind::Checkpoint | TransitionKind::Disconnect if !record.undo_payload.is_empty() => {
-                return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
-            }
-            _ => {}
+        if record.transition.kind == TransitionKind::Connect || !record.undo_payload.is_empty() {
+            BlockUndo::deserialize(&record.undo_payload)?;
         }
         let encoded = record.serialize()
             .map_err(|error| UtxoStoreError::MixedJournal(MixedJournalError::InvalidV2(error)))?;
@@ -612,6 +604,15 @@ impl ChainstateJournal {
             return Err(UtxoStoreError::Journal(JournalError::HeightDiscontinuity));
         }
         let undo = current.decode_undo()?;
+        // Preserve the undo for the parent tip so a later reorg can disconnect
+        // more than one block. The earlier record is the authoritative source.
+        let journal_bytes = fs::read(path)?;
+        let (history, _) = scan_mixed_journal(&journal_bytes)?;
+        let parent_undo_payload = history.iter().rev()
+            .find(|record| record.resulting_tip.height == resulting_parent_height
+                && record.resulting_tip.hash == resulting_parent_hash)
+            .map(|record| record.undo_payload.clone())
+            .unwrap_or_default();
         let mut staged = active_utxos.clone();
         staged.disconnect_transactions(&undo)?;
         let transition = ChainstateTransition {
@@ -633,7 +634,7 @@ impl ChainstateJournal {
         let record = ChainstateV2Record {
             transition,
             snapshot: encode_snapshot(&staged)?,
-            undo_payload: Vec::new(),
+            undo_payload: parent_undo_payload,
         };
         Self::append_v2_record(path, &record)?;
         *active_utxos = staged;
