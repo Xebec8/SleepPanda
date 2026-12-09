@@ -123,6 +123,9 @@ impl ChainstateTransition {
                 if self.sequence != 0 {
                     return Err(TransitionError::SequenceDiscontinuity);
                 }
+                if self.transition_parent_hash != [0; 32] || self.resulting_tip.hash == [0; 32] {
+                    return Err(TransitionError::HashDiscontinuity);
+                }
                 Ok(())
             }
             (None, None, _, _) => Err(TransitionError::InvalidInitialKind),
