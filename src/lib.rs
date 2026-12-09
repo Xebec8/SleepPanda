@@ -18,6 +18,7 @@ pub mod randomx_schedule;
 pub mod reward;
 pub mod signature;
 pub mod signing;
+pub mod spend_validation;
 pub mod transaction;
 pub mod utxo;
 pub mod utxo_store;
@@ -31,7 +32,7 @@ pub const INITIAL_TRANCHE: u128 = 3_000_000 * ATOMIC_UNITS_PER_SPND;
 /// Initial subsidy: 5 SPND per block.
 pub const INITIAL_SUBSIDY: u128 = 5 * ATOMIC_UNITS_PER_SPND;
 /// Later subsidy: 1 SPND per block.
-pub const LATER_SUBSIDY: u128 = ATOMIC_UNITS_PER_SPND;
+pub const LATER_SUBSIDY: u128 = 100_000_000;
 
 /// Maximum newly issued subsidy for the next block, given total subsidy already issued.
 ///
