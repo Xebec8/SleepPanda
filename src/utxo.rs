@@ -64,6 +64,11 @@ impl From<TransactionError> for UtxoError {
 }
 
 impl UtxoSet {
+    /// Iterate over the deterministic snapshot records for the persistence layer.
+    pub(crate) fn snapshot_entries(&self) -> impl Iterator<Item = (&OutPoint, &Utxo)> {
+        self.entries.iter()
+    }
+
     /// Create an empty UTXO set.
     pub fn new() -> Self {
         Self::default()
