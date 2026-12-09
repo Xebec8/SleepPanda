@@ -39,7 +39,14 @@ void* sleeppanda_randomx_create(const void* key, std::size_t key_size) {
     }
 
     randomx_init_cache(context->cache, key, key_size);
-    context->vm = randomx_create_vm(static_cast<randomx_flags>(flags), context->cache, nullptr);
+    const int vm_flags = flags & (
+        static_cast<int>(RANDOMX_FLAG_LARGE_PAGES) |
+        static_cast<int>(RANDOMX_FLAG_HARD_AES) |
+        static_cast<int>(RANDOMX_FLAG_JIT) |
+        static_cast<int>(RANDOMX_FLAG_SECURE) |
+        static_cast<int>(RANDOMX_FLAG_V2)
+    );
+    context->vm = randomx_create_vm(static_cast<randomx_flags>(vm_flags), context->cache, nullptr);
     if (context->vm == nullptr) {
         randomx_release_cache(context->cache);
         delete context;
