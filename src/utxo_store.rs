@@ -833,7 +833,10 @@ mod journal_tests {
             [1; 32],
             500_000_000,
             [1; 32],
-            &[TxOutput { value: 500_000_000, locking_script: vec![0x51] }],
+            &[TxOutput {
+                value: 500_000_000,
+                locking_script: vec![0x51],
+            }],
             &[],
             0,
         )
@@ -859,11 +862,17 @@ mod journal_tests {
             [1; 32],
             500_000_001,
             [1; 32],
-            &[TxOutput { value: 500_000_001, locking_script: vec![0x51] }],
+            &[TxOutput {
+                value: 500_000_001,
+                locking_script: vec![0x51],
+            }],
             &[],
             0,
         );
-        assert!(matches!(result, Err(UtxoStoreError::Utxo(UtxoError::Reward(_)))));
+        assert!(matches!(
+            result,
+            Err(UtxoStoreError::Utxo(UtxoError::Reward(_)))
+        ));
         assert_eq!(active, before);
         assert!(!path.exists());
     }
