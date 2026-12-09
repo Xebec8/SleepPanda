@@ -79,3 +79,10 @@ This transition journal is still a single-writer full-after-image prototype, not
 ## Storage design reference
 
 The design follows the general write-ahead logging principle that durable log records establish recovery order and that rollback itself must be represented durably if recovery can be interrupted. It is intentionally simpler than ARIES and does not claim ARIES guarantees.
+
+
+## Incremental implementation status
+
+The repository now contains `src/chainstate_transition.rs`, a pure metadata validator for the proposed version-2 transition contract. It models checkpoint, connect, and disconnect records; requires a monotonic journal sequence; validates previous-tip identity, parent-hash linkage, one-block height movement, and subsidy direction. Unit tests cover checkpoint initialization, connect, disconnect, sequence gaps, wrong prior tip, wrong parent hash, height mismatch, and subsidy regression.
+
+This validator is deliberately not yet connected to `ChainstateJournal`. The on-disk journal remains version 1 and connect-only. No durable disconnect API or version-2 journal encoding/recovery is claimed by this increment.
