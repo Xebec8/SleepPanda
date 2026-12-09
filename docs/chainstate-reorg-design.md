@@ -86,3 +86,8 @@ The design follows the general write-ahead logging principle that durable log re
 The repository now contains `src/chainstate_transition.rs`, a pure metadata validator for the proposed version-2 transition contract. It models checkpoint, connect, and disconnect records; requires a monotonic journal sequence; validates previous-tip identity, parent-hash linkage, one-block height movement, and subsidy direction. Unit tests cover checkpoint initialization, connect, disconnect, sequence gaps, wrong prior tip, wrong parent hash, height mismatch, and subsidy regression.
 
 This validator is deliberately not yet connected to `ChainstateJournal`. The on-disk journal remains version 1 and connect-only. No durable disconnect API or version-2 journal encoding/recovery is claimed by this increment.
+
+
+The repository also now contains `src/chainstate_journal_reader.rs`, a read-only mixed-format scanner. It recognizes the legacy `SPNDWAL1` frame and the version-2 `SPNDV2R\0` envelope, validates frame checksums and v1/v2 transition metadata, enforces sequence/tip continuity across format boundaries, and returns the byte offset of an incomplete final frame without mutating the file. Tests cover a v1-to-v2 connect sequence, preservation of legacy bytes, an incomplete v2 tail, and complete v1 checksum corruption.
+
+This is not yet the production `ChainstateJournal::recover` path: it does not decode/apply UTXO snapshots or undo payloads, truncate a torn tail, or append v2 records. The existing journal recovery and append methods remain v1-only.
