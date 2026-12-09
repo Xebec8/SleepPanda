@@ -343,6 +343,12 @@ pub enum UndoCodecError {
 }
 
 impl BlockUndo {
+    /// Number of ordinary transactions represented by this undo record.
+    pub fn transaction_count(&self) -> usize { self.transactions.len() }
+
+    /// Number of coinbase outputs created by the connected block.
+    pub fn coinbase_output_count(&self) -> usize { self.coinbase_created.len() }
+
     /// Encode deterministic, versioned undo data for durable chainstate storage.
     pub fn serialize(&self) -> Result<Vec<u8>, UndoCodecError> {
         let tx_count = u32::try_from(self.transactions.len())
