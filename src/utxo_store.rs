@@ -822,6 +822,53 @@ mod journal_tests {
     }
 
     #[test]
+    fn block_commit_journals_before_publishing_memory_state() {
+        let path = journal_path();
+        let mut active = UtxoSet::new();
+        let fees = ChainstateJournal::connect_block_and_commit(
+            &path,
+            &mut active,
+            0,
+            [0; 32],
+            [1; 32],
+            500_000_000,
+            [1; 32],
+            &[TxOutput { value: 500_000_000, locking_script: vec![0x51] }],
+            &[],
+            0,
+        )
+        .unwrap();
+        assert_eq!(fees, 0);
+        assert_eq!(active.len(), 1);
+        let recovered = ChainstateJournal::recover(&path).unwrap().unwrap();
+        assert_eq!(recovered.utxos, active);
+        assert_eq!(recovered.decode_undo(), Ok(BlockUndo::default()));
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn invalid_block_does_not_change_memory_or_create_journal() {
+        let path = journal_path();
+        let mut active = state(25);
+        let before = active.clone();
+        let result = ChainstateJournal::connect_block_and_commit(
+            &path,
+            &mut active,
+            0,
+            [0; 32],
+            [1; 32],
+            500_000_001,
+            [1; 32],
+            &[TxOutput { value: 500_000_001, locking_script: vec![0x51] }],
+            &[],
+            0,
+        );
+        assert!(matches!(result, Err(UtxoStoreError::Utxo(UtxoError::Reward(_)))));
+        assert_eq!(active, before);
+        assert!(!path.exists());
+    }
+
+    #[test]
     fn journal_truncates_incomplete_tail_and_can_append_after_recovery() {
         let path = journal_path();
         let first = state(50);
