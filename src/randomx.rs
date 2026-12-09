@@ -128,9 +128,10 @@ impl RandomXEngine {
 }
 
 impl PowEngine for RandomXEngine {
-    fn hash(&self, key: &[u8], input: &[u8]) -> Hash256 {
+    type Error = RandomXError;
+
+    fn hash(&self, key: &[u8], input: &[u8]) -> Result<Hash256, Self::Error> {
         self.try_hash(key, input)
-            .expect("RandomX hashing failed; refusing to return a fake digest")
     }
 }
 
