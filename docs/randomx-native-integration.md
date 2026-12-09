@@ -22,7 +22,7 @@ This is a source pin, not a Git submodule. A build therefore needs Git and netwo
 
 ## Bounded nonce scanning
 
-The Rust module `miner` exposes `mine_nonce_range`, which scans a bounded sequence of nonces using any `PowEngine`. It returns the first valid header and digest, or `None` when the batch is exhausted. The bound lets a future coordinator refresh work and stop workers between batches. It is not yet a complete node-connected miner: template construction, coinbase/extra-nonce handling, chain updates, worker orchestration, and block submission remain future work.
+The Rust module `miner` exposes `mine_nonce_range`, which scans a bounded sequence of nonces using any `PowEngine`. It returns the first valid header and digest, or `None` when the batch is exhausted. The bound lets a coordinator refresh work between batches. The cancellation-aware `mine_nonce_range_cancellable` variant checks an atomic cancellation flag between hashes and distinguishes a found header, an exhausted batch, and a cancelled batch; it cannot interrupt a RandomX hash already in progress. It is not yet a complete node-connected miner: template construction, coinbase/extra-nonce handling, chain updates, worker orchestration, and block submission remain future work.
 
 ## Tests
 
