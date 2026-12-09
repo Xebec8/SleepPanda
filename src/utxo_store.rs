@@ -1378,6 +1378,9 @@ mod journal_tests {
         let mut active = state(42);
         let undo = BlockUndo { transactions: vec![], coinbase_created: vec![] };
         ChainstateJournal::append_block_commit(
+            &path, 9, [0; 32], [9; 32], 400, &active, &BlockUndo::default(),
+        ).unwrap();
+        ChainstateJournal::append_block_commit(
             &path, 10, [9; 32], [10; 32], 500, &active, &undo,
         ).unwrap();
 
@@ -1386,7 +1389,7 @@ mod journal_tests {
         ).unwrap();
 
         let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
-        assert_eq!(recovered.sequence, 1);
+        assert_eq!(recovered.sequence, 2);
         assert_eq!(recovered.height, 9);
         assert_eq!(recovered.block_hash, [9; 32]);
         assert_eq!(recovered.cumulative_subsidy_issued, 400);
@@ -1403,6 +1406,9 @@ mod journal_tests {
         let path = journal_path();
         let mut active = state(42);
         let undo = BlockUndo { transactions: vec![], coinbase_created: vec![] };
+        ChainstateJournal::append_block_commit(
+            &path, 9, [0; 32], [9; 32], 400, &active, &BlockUndo::default(),
+        ).unwrap();
         ChainstateJournal::append_block_commit(
             &path, 10, [9; 32], [10; 32], 500, &active, &undo,
         ).unwrap();
@@ -1440,6 +1446,9 @@ mod journal_tests {
         let mut active = state(42);
         let before = active.clone();
         let undo = BlockUndo { transactions: vec![], coinbase_created: vec![] };
+        ChainstateJournal::append_block_commit(
+            &path, 9, [0; 32], [9; 32], 400, &active, &BlockUndo::default(),
+        ).unwrap();
         ChainstateJournal::append_block_commit(
             &path, 10, [9; 32], [10; 32], 500, &active, &undo,
         ).unwrap();
