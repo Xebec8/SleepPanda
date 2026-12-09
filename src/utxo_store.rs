@@ -845,7 +845,10 @@ mod journal_tests {
         assert_eq!(active.len(), 1);
         let recovered = ChainstateJournal::recover(&path).unwrap().unwrap();
         assert_eq!(recovered.utxos, active);
-        assert_eq!(recovered.decode_undo(), Ok(BlockUndo::default()));
+        assert_eq!(
+            recovered.decode_undo().unwrap().coinbase_created.len(),
+            1
+        );
         fs::remove_file(path).unwrap();
     }
 
