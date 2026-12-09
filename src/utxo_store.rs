@@ -86,6 +86,24 @@ impl From<SnapshotError> for UtxoStoreError {
 
 /// Acquire a process-wide exclusive lock associated with a journal path.
 /// The separate lock file is stable across journal truncation/replacement.
+/// File-like sink whose successful sync marks the appended frame durable.
+trait JournalSync: Write {
+    fn sync_data(&self) -> io::Result<()>;
+}
+
+impl JournalSync for File {
+    fn sync_data(&self) -> io::Result<()> {
+        File::sync_data(self)
+    }
+}
+
+/// Append a complete frame and acknowledge it only after the sink sync succeeds.
+/// Kept generic so tests can inject short writes and sync failures.
+fn append_synced_frame<W: JournalSync>(writer: &mut W, frame: &[u8]) -> io::Result<()> {
+    writer.write_all(frame)?;
+    writer.sync_data()
+}
+
 fn acquire_journal_lock(path: &Path) -> io::Result<File> {
     let mut lock_name = path.as_os_str().to_os_string();
     lock_name.push(".lock");
@@ -626,8 +644,7 @@ impl ChainstateJournal {
         #[cfg(unix)]
         let existed = path.exists();
         let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-        file.write_all(&encoded)?;
-        file.sync_data()?;
+        append_synced_frame(&mut file, &encoded)?;
         drop(file);
         // Persist the directory entry when this call creates the journal.
         #[cfg(unix)]
@@ -842,11 +859,12 @@ impl ChainstateJournal {
         let checksum = checksum64(&body);
         body.extend_from_slice(&checksum.to_le_bytes());
 
+        let mut frame = Vec::with_capacity(16 + body.len());
+        frame.extend_from_slice(JOURNAL_MAGIC);
+        frame.extend_from_slice(&(body.len() as u64).to_le_bytes());
+        frame.extend_from_slice(&body);
         let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-        file.write_all(JOURNAL_MAGIC)?;
-        file.write_all(&(body.len() as u64).to_le_bytes())?;
-        file.write_all(&body)?;
-        file.sync_data()?;
+        append_synced_frame(&mut file, &frame)?;
         Ok(sequence)
     }
 
