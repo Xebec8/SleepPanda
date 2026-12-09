@@ -15,6 +15,7 @@ pub mod randomx_schedule;
 pub mod reward;
 pub mod transaction;
 pub mod utxo;
+pub mod utxo_store;
 
 /// Number of atomic units in one SPND.
 pub const ATOMIC_UNITS_PER_SPND: u128 = 100_000_000;
