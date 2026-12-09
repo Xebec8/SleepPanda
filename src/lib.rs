@@ -4,6 +4,7 @@
 //! cryptocurrency. Amounts are integer atomic units; floating-point amounts
 //! must never be used in consensus calculations.
 
+pub mod chainstate_transition;
 pub mod difficulty;
 pub mod header;
 pub mod miner;
