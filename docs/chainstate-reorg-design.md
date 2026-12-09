@@ -91,3 +91,12 @@ This validator is deliberately not yet connected to `ChainstateJournal`. The on-
 The repository also now contains `src/chainstate_journal_reader.rs`, a read-only mixed-format scanner. It recognizes the legacy `SPNDWAL1` frame and the version-2 `SPNDV2R\0` envelope, validates frame checksums and v1/v2 transition metadata, enforces sequence/tip continuity across format boundaries, and returns the byte offset of an incomplete final frame without mutating the file. Tests cover a v1-to-v2 connect sequence, preservation of legacy bytes, an incomplete v2 tail, and complete v1 checksum corruption.
 
 This is not yet the production `ChainstateJournal::recover` path: it does not decode/apply UTXO snapshots or undo payloads, truncate a torn tail, or append v2 records. The existing journal recovery and append methods remain v1-only.
+
+
+## Mixed-format recovery API increment
+
+`ChainstateJournal::recover_mixed` now uses the mixed-format scanner to recover the latest v1 or v2 state. The scanner exposes each record's encoded snapshot and undo payload; recovery decodes the final UTXO snapshot and returns the final sequence, tip, subsidy total, and undo payload. It truncates only an incomplete final frame and syncs that truncation. Complete checksum failures, invalid transition metadata, and malformed snapshots fail recovery.
+
+Tests now cover a legacy v1 commit followed by a v2 connect record and recovery of the v2 UTXO state/undo, plus repair of an incomplete final v2 record while retaining the preceding v1 tip.
+
+The older `recover` method remains v1-only for compatibility. The existing append methods still write v1 frames, so they must not be used to append to a journal after v2 transitions. This increment does not yet provide a v2 append API or durable disconnect orchestration.
