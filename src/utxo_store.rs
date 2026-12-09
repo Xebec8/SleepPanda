@@ -583,6 +583,13 @@ impl ChainstateJournal {
     ) -> Result<u64, UtxoStoreError> {
         let path = path.as_ref();
         let _lock = acquire_journal_lock(path)?;
+        Self::append_v2_record_unlocked(path, record)
+    }
+
+    fn append_v2_record_unlocked(
+        path: &Path,
+        record: &ChainstateV2Record,
+    ) -> Result<u64, UtxoStoreError> {
         let previous = Self::recover_mixed_unlocked(path)?;
         let (previous_sequence, previous_tip) = match previous.as_ref() {
             Some(last) => (
@@ -637,7 +644,8 @@ impl ChainstateJournal {
         resulting_cumulative_subsidy_issued: u128,
     ) -> Result<(), UtxoStoreError> {
         let path = path.as_ref();
-        let current = Self::recover_mixed(path)?
+        let _lock = acquire_journal_lock(path)?;
+        let current = Self::recover_mixed_unlocked(path)?
             .ok_or_else(|| UtxoStoreError::Journal(JournalError::CorruptRecord))?;
         if current.block_hash != expected_disconnected_tip || current.utxos != *active_utxos {
             return Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch));
@@ -678,7 +686,7 @@ impl ChainstateJournal {
             snapshot: encode_snapshot(&staged)?,
             undo_payload: parent_undo_payload,
         };
-        Self::append_v2_record(path, &record)?;
+        Self::append_v2_record_unlocked(path, &record)?;
         *active_utxos = staged;
         Ok(())
     }
