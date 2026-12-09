@@ -22,6 +22,10 @@ pub struct JournalRecordSummary {
     pub transition_parent_hash: [u8; 32],
     pub byte_offset: usize,
     pub byte_length: usize,
+    /// Encoded UTXO after-image for this record.
+    pub snapshot: Vec<u8>,
+    /// Undo payload associated with this resulting tip.
+    pub undo_payload: Vec<u8>,
 }
 
 /// Errors from mixed-format journal framing and metadata validation.
@@ -99,6 +103,10 @@ pub fn scan_mixed_journal(bytes: &[u8]) -> Result<(Vec<JournalRecordSummary>, us
                 return Err(MixedJournalError::InvalidLength);
             }
             let tip = ChainTip { height, hash: block_hash, cumulative_subsidy_issued: subsidy };
+            let snapshot_start = 116usize;
+            let snapshot_end = snapshot_start.checked_add(usize::try_from(snapshot_len).map_err(|_| MixedJournalError::InvalidLength)?).ok_or(MixedJournalError::InvalidLength)?;
+            let snapshot = payload[snapshot_start..snapshot_end].to_vec();
+            let undo_payload = payload[snapshot_end..].to_vec();
             if let Some(prev) = previous_tip {
                 if sequence != previous_sequence.unwrap().checked_add(1).ok_or(MixedJournalError::InvalidV1Sequence)? {
                     return Err(MixedJournalError::InvalidV1Sequence);
@@ -113,7 +121,7 @@ pub fn scan_mixed_journal(bytes: &[u8]) -> Result<(Vec<JournalRecordSummary>, us
             records.push(JournalRecordSummary {
                 format_version: 1, sequence, kind: if previous_tip.is_none() { TransitionKind::Checkpoint } else { TransitionKind::Connect },
                 previous_tip, resulting_tip: tip, transition_parent_hash: parent_hash,
-                byte_offset: cursor, byte_length: frame_len,
+                byte_offset: cursor, byte_length: frame_len, snapshot, undo_payload,
             });
             previous_sequence = Some(sequence);
             previous_tip = Some(tip);
@@ -131,7 +139,7 @@ pub fn scan_mixed_journal(bytes: &[u8]) -> Result<(Vec<JournalRecordSummary>, us
                 format_version: 2, sequence: transition.sequence, kind: transition.kind,
                 previous_tip: transition.previous_tip, resulting_tip: transition.resulting_tip,
                 transition_parent_hash: transition.transition_parent_hash,
-                byte_offset: cursor, byte_length: consumed,
+                byte_offset: cursor, byte_length: consumed, snapshot: record.snapshot, undo_payload: record.undo_payload,
             });
             previous_sequence = Some(transition.sequence);
             previous_tip = Some(transition.resulting_tip);
