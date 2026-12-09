@@ -8,6 +8,7 @@ pub mod difficulty;
 pub mod header;
 pub mod pow;
 pub mod pow_engine;
+pub mod randomx;
 pub mod randomx_config;
 pub mod randomx_schedule;
 
