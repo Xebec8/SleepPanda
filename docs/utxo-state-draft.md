@@ -143,3 +143,10 @@ from the exact connected block and must apply it only to the matching active
 tip. The journal still writes full UTXO after-images, is single-writer, and is
 not yet production crash recovery.
 
+
+
+### Durable block-commit boundary
+
+`ChainstateJournal::connect_block_and_commit` now stages block application against a cloned UTXO set, validates the coinbase reward through the existing block transition, serializes the resulting `BlockUndo`, appends the resulting full-state journal record, and waits for `sync_data` before publishing the staged set to the caller's in-memory state. Validation or journal errors leave the caller's set unchanged. Tests cover a successful durable commit and an invalid coinbase that neither changes memory nor creates a journal.
+
+A sync error has an unavoidable uncertain-outcome window: the OS may have persisted a complete valid record even when the caller receives an I/O error. After restart, journal recovery is authoritative. This API still assumes a single writer and caller-supplied validated block metadata; it does not solve concurrent writers, chain selection, or reorganization coordination.
