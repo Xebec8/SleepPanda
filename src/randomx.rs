@@ -15,6 +15,7 @@ const RANDOMX_MAX_KEY_BYTES: usize = 60;
 
 unsafe extern "C" {
     fn sleeppanda_randomx_create(key: *const c_void, key_size: usize) -> *mut c_void;
+    fn sleeppanda_randomx_create_fast(key: *const c_void, key_size: usize) -> *mut c_void;
     fn sleeppanda_randomx_rekey(context: *mut c_void, key: *const c_void, key_size: usize) -> bool;
     fn sleeppanda_randomx_hash(
         context: *mut c_void,
@@ -42,11 +43,25 @@ unsafe impl Send for NativeContext {}
 
 impl NativeContext {
     fn new(key: &[u8]) -> Result<Self, RandomXError> {
+        Self::new_with_mode(key, false)
+    }
+
+    fn new_fast(key: &[u8]) -> Result<Self, RandomXError> {
+        Self::new_with_mode(key, true)
+    }
+
+    fn new_with_mode(key: &[u8], fast: bool) -> Result<Self, RandomXError> {
         if key.is_empty() || key.len() > RANDOMX_MAX_KEY_BYTES {
             return Err(RandomXError::InvalidKeyLength);
         }
 
-        let raw = unsafe { sleeppanda_randomx_create(key.as_ptr().cast(), key.len()) };
+        let raw = unsafe {
+            if fast {
+                sleeppanda_randomx_create_fast(key.as_ptr().cast(), key.len())
+            } else {
+                sleeppanda_randomx_create(key.as_ptr().cast(), key.len())
+            }
+        };
         let raw = NonNull::new(raw).ok_or(RandomXError::InitializationFailed)?;
         Ok(Self { raw })
     }
@@ -89,7 +104,7 @@ impl Drop for NativeContext {
     }
 }
 
-/// A serialized, reusable RandomX light-mode virtual machine.
+/// A serialized, reusable RandomX virtual machine (light or full-memory).
 pub struct RandomXEngine {
     context: Mutex<NativeContext>,
     key: Mutex<Vec<u8>>,
@@ -99,6 +114,16 @@ impl RandomXEngine {
     /// Initialize a light-mode VM with a 1..=60 byte RandomX key.
     pub fn new(key: &[u8]) -> Result<Self, RandomXError> {
         let context = NativeContext::new(key)?;
+        Ok(Self {
+            context: Mutex::new(context),
+            key: Mutex::new(key.to_vec()),
+        })
+    }
+
+    /// Initialize a full-memory mining VM. Requires roughly 2.1 GiB for the dataset.
+    /// Dataset construction is intentionally explicit and may take several minutes.
+    pub fn new_fast(key: &[u8]) -> Result<Self, RandomXError> {
+        let context = NativeContext::new_fast(key)?;
         Ok(Self {
             context: Mutex::new(context),
             key: Mutex::new(key.to_vec()),
@@ -185,6 +210,21 @@ mod tests {
                 .unwrap();
         assert!(check.meets_target);
         assert_ne!(check.digest, [0; 32]);
+    }
+
+    // This allocates and initializes RandomX's ~2.1 GiB full dataset.
+    // Run explicitly on a machine with sufficient RAM; keep it out of default CI.
+    #[test]
+    #[ignore = "requires roughly 2.1 GiB RAM and full dataset initialization"]
+    fn fast_and_light_modes_produce_identical_hashes() {
+        let key = b"test key 000";
+        let input = b"This is a test";
+        let light = RandomXEngine::new(key).unwrap();
+        let fast = RandomXEngine::new_fast(key).unwrap();
+        assert_eq!(
+            light.try_hash(key, input).unwrap(),
+            fast.try_hash(key, input).unwrap()
+        );
     }
 
     #[test]
