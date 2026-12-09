@@ -1029,6 +1029,134 @@ mod journal_tests {
         set
     }
 
+    struct FaultingJournalSink {
+        file: File,
+        bytes_before_error: Option<usize>,
+        fail_sync: bool,
+    }
+
+    impl Write for FaultingJournalSink {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if let Some(remaining) = self.bytes_before_error {
+                if remaining == 0 {
+                    return Err(io::Error::new(io::ErrorKind::Other, "injected write failure"));
+                }
+                let count = remaining.min(bytes.len());
+                let written = self.file.write(&bytes[..count])?;
+                self.bytes_before_error = Some(remaining - written);
+                Ok(written)
+            } else {
+                self.file.write(bytes)
+            }
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.file.flush()
+        }
+    }
+
+    impl JournalSync for FaultingJournalSink {
+        fn sync_data(&self) -> io::Result<()> {
+            if self.fail_sync {
+                Err(io::Error::new(io::ErrorKind::Other, "injected sync failure"))
+            } else {
+                self.file.sync_data()
+            }
+        }
+    }
+
+    fn checkpoint_record() -> ChainstateV2Record {
+        ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence: 0,
+                kind: TransitionKind::Checkpoint,
+                previous_tip: None,
+                transition_parent_hash: [0; 32],
+                resulting_tip: ChainTip {
+                    height: 0,
+                    hash: [1; 32],
+                    cumulative_subsidy_issued: 0,
+                },
+            },
+            snapshot: encode_snapshot(&state(1)).unwrap(),
+            undo_payload: Vec::new(),
+        }
+    }
+
+    fn next_connect_record() -> ChainstateV2Record {
+        ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence: 1,
+                kind: TransitionKind::Connect,
+                previous_tip: Some(ChainTip {
+                    height: 0,
+                    hash: [1; 32],
+                    cumulative_subsidy_issued: 0,
+                }),
+                transition_parent_hash: [1; 32],
+                resulting_tip: ChainTip {
+                    height: 1,
+                    hash: [2; 32],
+                    cumulative_subsidy_issued: 5,
+                },
+            },
+            snapshot: encode_snapshot(&state(2)).unwrap(),
+            undo_payload: BlockUndo::default().serialize().unwrap(),
+        }
+    }
+
+    #[test]
+    fn injected_partial_write_is_repaired_to_previous_durable_tip() {
+        let path = journal_path();
+        ChainstateJournal::append_v2_record(&path, &checkpoint_record()).unwrap();
+        let base_len = fs::metadata(&path).unwrap().len();
+        let frame = next_connect_record().serialize().unwrap();
+        let file = OpenOptions::new().append(true).open(&path).unwrap();
+        let mut sink = FaultingJournalSink {
+            file,
+            bytes_before_error: Some(19),
+            fail_sync: false,
+        };
+
+        assert!(append_synced_frame(&mut sink, &frame).is_err());
+        drop(sink);
+
+        let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+        assert_eq!(recovered.height, 0);
+        assert_eq!(recovered.block_hash, [1; 32]);
+        assert_eq!(fs::metadata(&path).unwrap().len(), base_len);
+        fs::remove_file(&path).unwrap();
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        fs::remove_file(PathBuf::from(lock_path)).unwrap();
+    }
+
+    #[test]
+    fn injected_sync_failure_has_an_uncertain_outcome_resolved_by_recovery() {
+        let path = journal_path();
+        ChainstateJournal::append_v2_record(&path, &checkpoint_record()).unwrap();
+        let frame = next_connect_record().serialize().unwrap();
+        let file = OpenOptions::new().append(true).open(&path).unwrap();
+        let mut sink = FaultingJournalSink {
+            file,
+            bytes_before_error: None,
+            fail_sync: true,
+        };
+
+        assert!(append_synced_frame(&mut sink, &frame).is_err());
+        drop(sink);
+
+        // The bytes are visible in this process, but the failed sync means the
+        // caller cannot assume either outcome. Recovery decides what is valid.
+        let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+        assert_eq!(recovered.height, 1);
+        assert_eq!(recovered.block_hash, [2; 32]);
+        fs::remove_file(&path).unwrap();
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        fs::remove_file(PathBuf::from(lock_path)).unwrap();
+    }
+
     #[test]
     fn journal_roundtrip_persists_state_tip_and_opaque_undo() {
         let path = journal_path();
