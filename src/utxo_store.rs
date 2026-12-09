@@ -1200,8 +1200,14 @@ mod journal_tests {
             let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
             if durable_suffix == frame.len() {
                 assert_eq!(recovered.height, 1);
+                assert_eq!(recovered.block_hash, [2; 32]);
             } else {
                 assert_eq!(recovered.height, 0);
+                assert_eq!(recovered.block_hash, [1; 32]);
+                assert_eq!(
+                    fs::metadata(&path).unwrap().len(),
+                    durable_prefix.len() as u64
+                );
             }
         }
 
