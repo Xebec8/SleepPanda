@@ -1,10 +1,10 @@
-# Transaction signing-message proposal (not consensus)
+# Transaction signing-message format (approved implementation draft; not consensus-active)
 
-**Status:** Review draft only. This document does not activate consensus rules.
-The current `verify_ed25519` function verifies exact bytes and does not build
-this message. Do not use this proposal for real funds or a public network until
-the open decisions are approved, the format is made normative, and test vectors
-are independently reviewed.
+**Status:** The repository owner approved this format for implementation. The
+serializer is implemented in `src/signing.rs` with deterministic encoding tests.
+This does not activate transaction-signature consensus: network identifiers,
+transaction versions, script rules, size limits, and full spend validation
+remain unfinalized. Do not use for real funds or a public network.
 
 ## Objective
 
@@ -92,7 +92,7 @@ unspent; those are chainstate-validation responsibilities.
 These properties depend on the final encoding being unique and on validators
 deriving previous-output context from validated chainstate.
 
-## Open decisions before implementation
+## Remaining protocol decisions before consensus activation
 
 1. Approve or replace the exact tag bytes and network-identifier size/source.
 2. Approve the field order and integer widths.
