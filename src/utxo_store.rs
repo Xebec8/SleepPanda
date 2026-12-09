@@ -1063,12 +1063,17 @@ mod journal_tests {
     }
 
     impl JournalSync for CrashModelSink {
-        fn sync_data(&self) -> io::Result<()> {
+        fn sync_data(&mut self) -> io::Result<()> {
+            if self.fail_sync {
+                return Err(io::Error::new(
+                    io::ErrorKind::Other,
+                    "simulated sync failure",
+                ));
+            }
+            self.durable.extend_from_slice(&self.pending);
+            self.pending.clear();
             Ok(())
         }
-    }
-
-    impl CrashModelSink {
     }
 
     struct FaultingJournalSink {
@@ -1098,7 +1103,7 @@ mod journal_tests {
     }
 
     impl JournalSync for FaultingJournalSink {
-        fn sync_data(&self) -> io::Result<()> {
+        fn sync_data(&mut self) -> io::Result<()> {
             if self.fail_sync {
                 Err(io::Error::new(io::ErrorKind::Other, "injected sync failure"))
             } else {
