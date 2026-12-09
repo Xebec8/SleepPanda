@@ -10,10 +10,10 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::transaction::{OutPoint, Transaction, TxOutput};
 use crate::chainstate_journal_reader::{scan_mixed_journal, MixedJournalError};
 use crate::chainstate_transition::{ChainTip, ChainstateTransition, TransitionKind};
 use crate::chainstate_v2_record::ChainstateV2Record;
+use crate::transaction::{OutPoint, Transaction, TxOutput};
 use crate::utxo::{BlockUndo, UndoCodecError, UtxoError, UtxoSet};
 
 const MAGIC: &[u8; 8] = b"SPNDUTXO";
@@ -1089,7 +1089,10 @@ mod journal_tests {
         fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
             if let Some(remaining) = self.bytes_before_error {
                 if remaining == 0 {
-                    return Err(io::Error::new(io::ErrorKind::Other, "injected write failure"));
+                    return Err(io::Error::new(
+                        io::ErrorKind::Other,
+                        "injected write failure",
+                    ));
                 }
                 let count = remaining.min(bytes.len());
                 let written = self.file.write(&bytes[..count])?;
@@ -1108,7 +1111,10 @@ mod journal_tests {
     impl JournalSync for FaultingJournalSink {
         fn sync_data(&mut self) -> io::Result<()> {
             if self.fail_sync {
-                Err(io::Error::new(io::ErrorKind::Other, "injected sync failure"))
+                Err(io::Error::new(
+                    io::ErrorKind::Other,
+                    "injected sync failure",
+                ))
             } else {
                 self.file.sync_data()
             }
@@ -1212,7 +1218,10 @@ mod journal_tests {
 
         child.kill().unwrap();
         let status = child.wait().unwrap();
-        assert!(!status.success(), "child should have been forcibly terminated");
+        assert!(
+            !status.success(),
+            "child should have been forcibly terminated"
+        );
 
         let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
         assert_eq!(recovered.height, 0);
@@ -1246,8 +1255,14 @@ mod journal_tests {
 
             let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
             assert_eq!(recovered.height, 0, "write boundary {write_boundary}");
-            assert_eq!(recovered.block_hash, [1; 32], "write boundary {write_boundary}");
-            assert_eq!(fs::metadata(&path).unwrap().len(), durable_prefix.len() as u64);
+            assert_eq!(
+                recovered.block_hash, [1; 32],
+                "write boundary {write_boundary}"
+            );
+            assert_eq!(
+                fs::metadata(&path).unwrap().len(),
+                durable_prefix.len() as u64
+            );
         }
 
         // A full frame whose sync fails is still volatile. Enumerate all
@@ -1393,16 +1408,8 @@ mod journal_tests {
     fn typed_block_commit_recovers_decodable_undo() {
         let path = journal_path();
         let undo = BlockUndo::default();
-        ChainstateJournal::append_block_commit(
-            &path,
-            7,
-            [6; 32],
-            [7; 32],
-            35,
-            &state(35),
-            &undo,
-        )
-        .unwrap();
+        ChainstateJournal::append_block_commit(&path, 7, [6; 32], [7; 32], 35, &state(35), &undo)
+            .unwrap();
         let recovered = ChainstateJournal::recover(&path).unwrap().unwrap();
         assert_eq!(recovered.decode_undo(), Ok(undo));
         fs::remove_file(path).unwrap();
@@ -1432,10 +1439,7 @@ mod journal_tests {
         assert_eq!(active.len(), 1);
         let recovered = ChainstateJournal::recover(&path).unwrap().unwrap();
         assert_eq!(recovered.utxos, active);
-        assert_eq!(
-            recovered.decode_undo().unwrap().coinbase_output_count(),
-            1
-        );
+        assert_eq!(recovered.decode_undo().unwrap().coinbase_output_count(), 1);
         fs::remove_file(path).unwrap();
     }
 
@@ -1609,17 +1613,23 @@ mod journal_tests {
                 cumulative_subsidy_issued: 500,
             }),
             transition_parent_hash: [1; 32],
-            resulting_tip: ChainTip { height: 11, hash: [2; 32], cumulative_subsidy_issued: 600 },
+            resulting_tip: ChainTip {
+                height: 11,
+                hash: [2; 32],
+                cumulative_subsidy_issued: 600,
+            },
         };
         let record = ChainstateV2Record {
             transition,
             snapshot: encode_snapshot(&second_state).unwrap(),
-            undo_payload: BlockUndo::default()
-            .serialize()
-            .unwrap(),
+            undo_payload: BlockUndo::default().serialize().unwrap(),
         };
-        OpenOptions::new().append(true).open(&path).unwrap()
-            .write_all(&record.serialize().unwrap()).unwrap();
+        OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(&record.serialize().unwrap())
+            .unwrap();
 
         let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
         assert_eq!(recovered.sequence, 1);
@@ -1627,10 +1637,7 @@ mod journal_tests {
         assert_eq!(recovered.block_hash, [2; 32]);
         assert_eq!(recovered.cumulative_subsidy_issued, 600);
         assert_eq!(recovered.utxos, second_state);
-        assert_eq!(
-            recovered.decode_undo().unwrap(),
-            BlockUndo::default()
-        );
+        assert_eq!(recovered.decode_undo().unwrap(), BlockUndo::default());
         fs::remove_file(path).unwrap();
     }
 
@@ -1645,9 +1652,17 @@ mod journal_tests {
         let transition = ChainstateTransition {
             sequence: 1,
             kind: TransitionKind::Connect,
-            previous_tip: Some(ChainTip { height: 0, hash: [1; 32], cumulative_subsidy_issued: 0 }),
+            previous_tip: Some(ChainTip {
+                height: 0,
+                hash: [1; 32],
+                cumulative_subsidy_issued: 0,
+            }),
             transition_parent_hash: [1; 32],
-            resulting_tip: ChainTip { height: 1, hash: [2; 32], cumulative_subsidy_issued: 5 },
+            resulting_tip: ChainTip {
+                height: 1,
+                hash: [2; 32],
+                cumulative_subsidy_issued: 5,
+            },
         };
         let record = ChainstateV2Record {
             transition,
@@ -1656,8 +1671,12 @@ mod journal_tests {
         }
         .serialize()
         .unwrap();
-        OpenOptions::new().append(true).open(&path).unwrap()
-            .write_all(&record[..record.len() - 3]).unwrap();
+        OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(&record[..record.len() - 3])
+            .unwrap();
 
         let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
         assert_eq!(recovered.height, 0);
@@ -1807,10 +1826,8 @@ mod journal_tests {
             &BlockUndo::default(),
         )
         .unwrap();
-        ChainstateJournal::append_block_commit(
-            &path, 10, [9; 32], [10; 32], 500, &active, &undo,
-        )
-        .unwrap();
+        ChainstateJournal::append_block_commit(&path, 10, [9; 32], [10; 32], 500, &active, &undo)
+            .unwrap();
 
         ChainstateJournal::disconnect_tip_and_commit_v2(
             &path,
@@ -1850,10 +1867,8 @@ mod journal_tests {
             &BlockUndo::default(),
         )
         .unwrap();
-        ChainstateJournal::append_block_commit(
-            &path, 10, [9; 32], [10; 32], 500, &active, &undo,
-        )
-        .unwrap();
+        ChainstateJournal::append_block_commit(&path, 10, [9; 32], [10; 32], 500, &active, &undo)
+            .unwrap();
         let connect = ChainstateV2Record {
             transition: ChainstateTransition {
                 sequence: 2,
@@ -1918,10 +1933,8 @@ mod journal_tests {
             &BlockUndo::default(),
         )
         .unwrap();
-        ChainstateJournal::append_block_commit(
-            &path, 10, [9; 32], [10; 32], 500, &active, &undo,
-        )
-        .unwrap();
+        ChainstateJournal::append_block_commit(&path, 10, [9; 32], [10; 32], 500, &active, &undo)
+            .unwrap();
         let before_len = fs::metadata(&path).unwrap().len();
 
         assert!(ChainstateJournal::disconnect_tip_and_commit_v2(
