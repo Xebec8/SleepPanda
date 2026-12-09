@@ -1,4 +1,4 @@
-//! A small boundary between SleepPanda consensus and a proof-of-work engine.
+//! A boundary between SleepPanda consensus and a proof-of-work engine.
 //!
 //! The trait keeps consensus validation independent of the implementation
 //! language or library used by the hash engine. The native RandomX engine is
@@ -7,13 +7,16 @@
 use crate::header::BlockHeader;
 use crate::pow::{hash_meets_target, Hash256};
 
-/// Calculates the proof-of-work digest for a key and canonical input blob.
+/// Calculates a proof-of-work digest for a key and canonical input blob.
 pub trait PowEngine {
-    /// Return the consensus-defined 32-byte digest.
+    /// Engine-specific error type.
+    type Error;
+
+    /// Return the consensus-defined 32-byte digest, or an explicit failure.
     ///
     /// Implementations must be deterministic across supported platforms.
     /// The key is selected from validated chain history, never miner input.
-    fn hash(&self, key: &[u8], input: &[u8]) -> Hash256;
+    fn hash(&self, key: &[u8], input: &[u8]) -> Result<Hash256, Self::Error>;
 }
 
 /// Result of checking a block header's proof of work.
@@ -35,25 +38,28 @@ pub fn check_header_pow<E: PowEngine>(
     key: &[u8],
     header: &BlockHeader,
     pow_limit: &Hash256,
-) -> PowCheck {
+) -> Result<PowCheck, E::Error> {
     let blob = header.serialize();
-    let digest = engine.hash(key, &blob);
-    PowCheck {
+    let digest = engine.hash(key, &blob)?;
+    Ok(PowCheck {
         digest,
         meets_target: hash_meets_target(&digest, &header.target, pow_limit),
-    }
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::convert::Infallible;
 
     struct FixedDigest(Hash256);
 
     impl PowEngine for FixedDigest {
-        fn hash(&self, _key: &[u8], input: &[u8]) -> Hash256 {
+        type Error = Infallible;
+
+        fn hash(&self, _key: &[u8], input: &[u8]) -> Result<Hash256, Self::Error> {
             assert_eq!(input.len(), crate::header::BLOCK_HEADER_SIZE);
-            self.0
+            Ok(self.0)
         }
     }
 
@@ -76,7 +82,8 @@ mod tests {
             &[7; 32],
             &header(target),
             &[0xff; 32],
-        );
+        )
+        .unwrap();
         assert!(result.meets_target);
         assert_eq!(result.digest, target);
     }
@@ -88,7 +95,8 @@ mod tests {
             &[7; 32],
             &header([0x40; 32]),
             &[0xff; 32],
-        );
+        )
+        .unwrap();
         assert!(!result.meets_target);
     }
 
@@ -99,7 +107,8 @@ mod tests {
             &[7; 32],
             &header([0x80; 32]),
             &[0x7f; 32],
-        );
+        )
+        .unwrap();
         assert!(!result.meets_target);
     }
 }
