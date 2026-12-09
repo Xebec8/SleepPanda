@@ -332,6 +332,22 @@ mod tests {
     }
 
     #[test]
+    fn checkpoint_rejects_zero_tip_hash_and_nonzero_parent_hash() {
+        let mut checkpoint = ChainstateTransition {
+            sequence: 0,
+            kind: TransitionKind::Checkpoint,
+            previous_tip: None,
+            transition_parent_hash: [0; 32],
+            resulting_tip: tip(0, 1, 0),
+        };
+        checkpoint.resulting_tip.hash = [0; 32];
+        assert_eq!(checkpoint.validate_after(None, None), Err(TransitionError::HashDiscontinuity));
+        checkpoint.resulting_tip.hash = [1; 32];
+        checkpoint.transition_parent_hash = [2; 32];
+        assert_eq!(checkpoint.validate_after(None, None), Err(TransitionError::HashDiscontinuity));
+    }
+
+    #[test]
     fn connect_advances_height_and_journal_sequence() {
         let previous = tip(100, 1, 500);
         let connect = ChainstateTransition {
