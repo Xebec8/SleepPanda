@@ -576,7 +576,7 @@ impl ChainstateJournal {
 
     /// Append one validated v2 transition. The record is written as one
     /// encoded frame and acknowledged only after its contents are synced.
-    /// This remains a single-writer API; callers must serialize writers.
+    /// The exclusive sibling lock serializes cooperating writer processes.
     pub fn append_v2_record(
         path: impl AsRef<Path>,
         record: &ChainstateV2Record,
