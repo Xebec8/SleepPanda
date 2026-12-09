@@ -1,0 +1,81 @@
+# Chainstate disconnect and reorganization design
+
+Status: engineering design draft. This document does not claim that reorganization support is implemented.
+
+## Goals
+
+- Make a block disconnect a durable chainstate transition.
+- Preserve an exact, recoverable active tip after every acknowledged transition.
+- Allow the active height to decrease while the journal sequence always increases.
+- Permit a node to resume a reorganization from a valid intermediate tip after restart.
+- Keep block validation and fork-choice decisions outside the storage layer.
+
+## Why the current journal is insufficient
+
+Journal format version 1 accepts only records that extend the previous record by exactly one height and name its block hash as parent. That is correct for a connect-only history but cannot represent a disconnect. Writing an old height into the existing format would be rejected by recovery and must not be attempted.
+
+## Version 2 transition record
+
+A version 2 record will carry:
+
+- monotonically increasing journal sequence;
+- transition kind: CONNECT or DISCONNECT;
+- previous active tip height and hash;
+- resulting active tip height and hash;
+- cumulative subsidy issued at the resulting tip;
+- complete UTXO after-image;
+- typed undo payload for the resulting active tip (empty only at the configured checkpoint/genesis boundary);
+- checksum and explicit length limits.
+
+The previous-tip tuple must match the preceding record's resulting-tip tuple. A CONNECT must advance height by one and identify the previous tip hash as its parent. A DISCONNECT must reduce height by one and identify the resulting tip as the disconnected block's parent. Sequence continuity is independent of chain height.
+
+The journal's first record remains a trusted checkpoint boundary. It must not be confused with a block transition.
+
+## Disconnect procedure
+
+1. Recover the latest complete journal state and the history needed to identify the undo record for the parent tip.
+2. Verify the caller's requested active block hash equals the recovered tip hash.
+3. Decode the active tip's typed undo payload.
+4. Apply the undo to a clone of the active UTXO set. The UTXO implementation validates the inverse operation and must leave the original unchanged on failure.
+5. Construct a DISCONNECT transition with the previous and resulting tip tuples, parent's cumulative subsidy, resulting UTXO after-image, and the undo payload belonging to the resulting parent tip.
+6. Append the complete frame and call `sync_data`.
+7. Only after the durable append succeeds, publish the staged UTXO set and resulting tip to in-memory chainstate.
+
+If sync reports an I/O error, the outcome is uncertain. The caller must stop mutating chainstate and use journal recovery as authoritative after restart.
+
+## Reorganization procedure
+
+A chain manager, not the journal, chooses the winning branch and validates candidate blocks.
+
+- Find the common ancestor.
+- Disconnect one old-branch block at a time, durably recording each transition.
+- Connect one new-branch block at a time, using the normal validation and durable connect path.
+- After a crash, recover the last complete transition. The active tip may be the common ancestor or an intermediate point on the new branch; the chain manager can continue from that exact state.
+
+This design deliberately does not promise all-or-nothing atomicity for an entire multi-block reorganization. It promises durable, individually atomic chainstate transitions and restartable progress.
+
+## Compatibility and migration
+
+Version 2 must not silently reinterpret version 1 records. Implementation must either retain a version 1 reader and start a new version 2 journal at an explicit checkpoint, or provide a tested offline migration. Unknown versions and invalid transition metadata are hard recovery errors. Never truncate a complete frame merely because its transition is invalid.
+
+## Required tests before claiming support
+
+- connect A, connect B, disconnect B; recover exact A state and A's undo;
+- connect A, connect B, disconnect B, disconnect A; recover checkpoint state;
+- disconnect with wrong expected tip hash changes neither memory nor journal;
+- invalid/corrupt undo changes neither memory nor journal;
+- reject disconnect below checkpoint/genesis;
+- reject height/hash mismatch, skipped sequence, and malformed transition kind;
+- connect a competing block after disconnect and recover the new branch;
+- simulate a torn final disconnect frame and verify recovery retains the preceding tip;
+- simulate a complete frame with a bad checksum and verify recovery fails closed;
+- inject failures around append and sync; document the uncertain-sync rule;
+- crash/restart between each disconnect/connect step of a multi-block reorganization.
+
+## Non-goals and remaining production requirements
+
+This transition journal is still a single-writer full-after-image prototype, not a production database. It needs process locking, bounded checkpoints and log compaction, comprehensive crash fault injection, filesystem/platform durability testing, authenticated block/undo association, chain validation and fork-choice integration, and a reviewed migration strategy. A full reorganization must never be treated as validated merely because the storage layer accepted its state transitions.
+
+## Storage design reference
+
+The design follows the general write-ahead logging principle that durable log records establish recovery order and that rollback itself must be represented durably if recovery can be interrupted. It is intentionally simpler than ARIES and does not claim ARIES guarantees.
