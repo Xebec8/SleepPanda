@@ -653,16 +653,25 @@ impl ChainstateJournal {
         if resulting_parent_height.checked_add(1) != Some(current.height) {
             return Err(UtxoStoreError::Journal(JournalError::HeightDiscontinuity));
         }
-        let undo = current.decode_undo()?;
-        // Preserve the undo for the parent tip so a later reorg can disconnect
-        // more than one block. The earlier record is the authoritative source.
+        // A checkpoint is not disconnectable: require the exact parent
+        // tip to exist in retained history and use its recorded subsidy/undo.
         let journal_bytes = fs::read(path)?;
         let (history, _) = scan_mixed_journal(&journal_bytes)?;
-        let parent_undo_payload = history.iter().rev()
-            .find(|record| record.resulting_tip.height == resulting_parent_height
-                && record.resulting_tip.hash == resulting_parent_hash)
-            .map(|record| record.undo_payload.clone())
-            .unwrap_or_default();
+        let parent_record = history
+            .iter()
+            .rev()
+            .find(|record| {
+                record.resulting_tip.height == resulting_parent_height
+                    && record.resulting_tip.hash == resulting_parent_hash
+            })
+            .ok_or(UtxoStoreError::Journal(JournalError::ParentHashMismatch))?;
+        if parent_record.resulting_tip.cumulative_subsidy_issued
+            != resulting_cumulative_subsidy_issued
+        {
+            return Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch));
+        }
+        let parent_undo_payload = parent_record.undo_payload.clone();
+        let undo = current.decode_undo()?;
         let mut staged = active_utxos.clone();
         staged.disconnect_transactions(&undo)?;
         let transition = ChainstateTransition {
