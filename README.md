@@ -36,6 +36,7 @@ At a 60-second target, 600,000 blocks would take about 417 days on average. Actu
 
 - `WHITEPAPER.md` — protocol and monetary-policy draft.
 - `docs/` — technical design and implementation notes.
+- `docs/transaction-authentication-design.md` — proposed signature, spend-validation, and transaction-ID rules (not yet activated consensus).
 - `src/` — future node and consensus implementation.
 - `wallet/` — future wallet software.
 - `miner/` — future mining software.
