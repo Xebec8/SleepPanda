@@ -39,10 +39,15 @@ pub enum SnapshotError {
 pub enum UtxoStoreError {
     Io(io::Error),
     Snapshot(SnapshotError),
+    Journal(JournalError),
 }
 
 impl From<io::Error> for UtxoStoreError {
     fn from(error: io::Error) -> Self { Self::Io(error) }
+}
+
+impl From<JournalError> for UtxoStoreError {
+    fn from(error: JournalError) -> Self { Self::Journal(error) }
 }
 
 impl From<SnapshotError> for UtxoStoreError {
@@ -275,5 +280,186 @@ mod tests {
         UtxoStore::save_atomic(&path, &second).unwrap();
         assert_eq!(UtxoStore::load(&path).unwrap(), second);
         fs::remove_file(path).unwrap();
+    }
+}
+
+
+const JOURNAL_MAGIC: &[u8; 8] = b"SPNDWAL1";
+const JOURNAL_VERSION: u32 = 1;
+const MAX_UNDO_BYTES: u64 = 64 * 1024 * 1024;
+const JOURNAL_FIXED_BODY_BYTES: u64 = 4 + 8 + 8 + 32 + 32 + 16 + 8 + 8 + 8;
+
+/// Metadata and state recovered from the last complete journal commit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecoveredChainstate {
+    pub sequence: u64,
+    pub height: u64,
+    pub block_hash: [u8; 32],
+    pub cumulative_subsidy_issued: u128,
+    pub utxos: UtxoSet,
+    /// Opaque serialized undo data supplied by the block layer.
+    pub undo_payload: Vec<u8>,
+}
+
+/// Errors from the append-only chainstate journal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JournalError {
+    CorruptRecord,
+    UnsupportedVersion(u32),
+    InvalidLength,
+    ChecksumMismatch,
+    SequenceDiscontinuity,
+    HeightDiscontinuity,
+    ParentHashMismatch,
+    UndoTooLarge,
+    SnapshotTooLarge,
+}
+
+/// Append-only, single-writer journal of committed full chainstate after-images.
+///
+/// Each durable record contains chain-tip metadata, a complete UTXO snapshot,
+/// and an opaque caller-serialized undo payload. A record is acknowledged only
+/// after sync_data succeeds. Recovery accepts an incomplete final frame as a
+/// torn tail, but rejects a complete frame with a bad checksum or broken chain.
+/// This is a compact prototype, not an ARIES page-level WAL: it writes full
+/// snapshots, does not replay individual UTXO deltas, and does not itself
+/// serialize or validate BlockUndo.
+pub struct ChainstateJournal;
+
+impl ChainstateJournal {
+    /// Append and durably flush one committed chainstate record.
+    ///
+    /// For the first record, height and parent hash define the chosen starting
+    /// checkpoint. Every later record must extend the previous record by one
+    /// block and name its hash as parent.
+    pub fn append_commit(
+        path: impl AsRef<Path>,
+        height: u64,
+        parent_block_hash: [u8; 32],
+        block_hash: [u8; 32],
+        cumulative_subsidy_issued: u128,
+        utxos: &UtxoSet,
+        undo_payload: &[u8],
+    ) -> Result<u64, UtxoStoreError> {
+        if undo_payload.len() as u64 > MAX_UNDO_BYTES {
+            return Err(UtxoStoreError::Journal(JournalError::UndoTooLarge));
+        }
+        let snapshot = encode_snapshot(utxos)?;
+        if snapshot.len() as u64 > MAX_SNAPSHOT_BYTES {
+            return Err(UtxoStoreError::Journal(JournalError::SnapshotTooLarge));
+        }
+        let path = path.as_ref();
+        let previous = if path.exists() {
+            Self::recover(path)?.map(|record| record)
+        } else {
+            None
+        };
+        let sequence = if let Some(last) = previous.as_ref() {
+            if height != last.height.checked_add(1).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "height overflow"))? {
+                return Err(UtxoStoreError::Journal(JournalError::HeightDiscontinuity));
+            }
+            if parent_block_hash != last.block_hash {
+                return Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch));
+            }
+            last.sequence.checked_add(1).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "journal sequence overflow"))?
+        } else {
+            0
+        };
+
+        let mut body = Vec::new();
+        body.extend_from_slice(&JOURNAL_VERSION.to_le_bytes());
+        body.extend_from_slice(&sequence.to_le_bytes());
+        body.extend_from_slice(&height.to_le_bytes());
+        body.extend_from_slice(&parent_block_hash);
+        body.extend_from_slice(&block_hash);
+        body.extend_from_slice(&cumulative_subsidy_issued.to_le_bytes());
+        body.extend_from_slice(&(snapshot.len() as u64).to_le_bytes());
+        body.extend_from_slice(&(undo_payload.len() as u64).to_le_bytes());
+        body.extend_from_slice(&snapshot);
+        body.extend_from_slice(undo_payload);
+        let checksum = checksum64(&body);
+        body.extend_from_slice(&checksum.to_le_bytes());
+
+        let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+        file.write_all(JOURNAL_MAGIC)?;
+        file.write_all(&(body.len() as u64).to_le_bytes())?;
+        file.write_all(&body)?;
+        file.sync_data()?;
+        Ok(sequence)
+    }
+
+    /// Recover the latest complete record. A truncated final frame is ignored;
+    /// a complete but corrupted frame is a hard error.
+    pub fn recover(path: impl AsRef<Path>) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
+        let path = path.as_ref();
+        if !path.exists() { return Ok(None); }
+        let metadata = fs::metadata(path)?;
+        if metadata.len() > MAX_SNAPSHOT_BYTES.saturating_mul(10) {
+            return Err(UtxoStoreError::Journal(JournalError::InvalidLength));
+        }
+        let bytes = fs::read(path)?;
+        let mut cursor = 0usize;
+        let mut latest: Option<RecoveredChainstate> = None;
+        while cursor < bytes.len() {
+            let remaining = bytes.len() - cursor;
+            if remaining < 16 { break; } // torn final frame prefix
+            if take(&bytes, &mut cursor, 8)? != JOURNAL_MAGIC {
+                return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+            }
+            let frame_len = read_u64(&bytes, &mut cursor)?;
+            if frame_len < JOURNAL_FIXED_BODY_BYTES || frame_len > MAX_SNAPSHOT_BYTES + MAX_UNDO_BYTES + JOURNAL_FIXED_BODY_BYTES {
+                return Err(UtxoStoreError::Journal(JournalError::InvalidLength));
+            }
+            let frame_len = usize::try_from(frame_len).map_err(|_| JournalError::InvalidLength)?;
+            if bytes.len() - cursor < frame_len { break; } // incomplete final frame
+            let body = take(&bytes, &mut cursor, frame_len)?;
+            let payload_len = body.len().checked_sub(8).ok_or(JournalError::InvalidLength)?;
+            let (payload, checksum_bytes) = body.split_at(payload_len);
+            let stored_checksum = u64::from_le_bytes(checksum_bytes.try_into().map_err(|_| JournalError::InvalidLength)?);
+            if checksum64(payload) != stored_checksum {
+                return Err(UtxoStoreError::Journal(JournalError::ChecksumMismatch));
+            }
+            let mut at = 0usize;
+            let version = read_u32(payload, &mut at)?;
+            if version != JOURNAL_VERSION {
+                return Err(UtxoStoreError::Journal(JournalError::UnsupportedVersion(version)));
+            }
+            let sequence = read_u64(payload, &mut at)?;
+            let height = read_u64(payload, &mut at)?;
+            let parent_hash: [u8; 32] = take(payload, &mut at, 32)?.try_into().map_err(|_| JournalError::InvalidLength)?;
+            let block_hash: [u8; 32] = take(payload, &mut at, 32)?.try_into().map_err(|_| JournalError::InvalidLength)?;
+            let cumulative_subsidy_issued = u128::from_le_bytes(take(payload, &mut at, 16)?.try_into().map_err(|_| JournalError::InvalidLength)?);
+            let snapshot_len = read_u64(payload, &mut at)?;
+            let undo_len = read_u64(payload, &mut at)?;
+            if snapshot_len > MAX_SNAPSHOT_BYTES || undo_len > MAX_UNDO_BYTES {
+                return Err(UtxoStoreError::Journal(JournalError::InvalidLength));
+            }
+            let snapshot_len = usize::try_from(snapshot_len).map_err(|_| JournalError::InvalidLength)?;
+            let undo_len = usize::try_from(undo_len).map_err(|_| JournalError::InvalidLength)?;
+            let snapshot_bytes = take(payload, &mut at, snapshot_len)?;
+            let undo_payload = take(payload, &mut at, undo_len)?.to_vec();
+            if at != payload.len() {
+                return Err(UtxoStoreError::Journal(JournalError::InvalidLength));
+            }
+            let utxos = decode_snapshot(snapshot_bytes)?;
+            if let Some(previous) = latest.as_ref() {
+                let previous: &RecoveredChainstate = previous;
+                if sequence != previous.sequence.checked_add(1).ok_or(JournalError::SequenceDiscontinuity)? {
+                    return Err(UtxoStoreError::Journal(JournalError::SequenceDiscontinuity));
+                }
+                if height != previous.height.checked_add(1).ok_or(JournalError::HeightDiscontinuity)? {
+                    return Err(UtxoStoreError::Journal(JournalError::HeightDiscontinuity));
+                }
+                if parent_hash != previous.block_hash {
+                    return Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch));
+                }
+            } else if sequence != 0 {
+                return Err(UtxoStoreError::Journal(JournalError::SequenceDiscontinuity));
+            }
+            latest = Some(RecoveredChainstate {
+                sequence, height, block_hash, cumulative_subsidy_issued, utxos, undo_payload,
+            });
+        }
+        Ok(latest)
     }
 }
