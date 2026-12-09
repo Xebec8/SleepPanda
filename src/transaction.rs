@@ -59,10 +59,10 @@ impl Transaction {
     /// Counts and script lengths are u32. Hashing this byte sequence is
     /// intentionally deferred until SleepPanda's transaction hash is selected.
     pub fn serialize(&self) -> Result<Vec<u8>, TransactionError> {
-        let input_count = u32::try_from(self.inputs.len())
-            .map_err(|_| TransactionError::TooManyInputs)?;
-        let output_count = u32::try_from(self.outputs.len())
-            .map_err(|_| TransactionError::TooManyOutputs)?;
+        let input_count =
+            u32::try_from(self.inputs.len()).map_err(|_| TransactionError::TooManyInputs)?;
+        let output_count =
+            u32::try_from(self.outputs.len()).map_err(|_| TransactionError::TooManyOutputs)?;
 
         let mut bytes = Vec::new();
         bytes.extend_from_slice(&self.version.to_le_bytes());
@@ -101,15 +101,16 @@ impl Transaction {
             return Err(TransactionError::InputCountMismatch);
         }
         let inputs = input_values.iter().try_fold(0u64, |sum, value| {
-            sum.checked_add(*value).ok_or(TransactionError::InputValueOverflow)
+            sum.checked_add(*value)
+                .ok_or(TransactionError::InputValueOverflow)
         })?;
         let outputs = self.outputs.iter().try_fold(0u64, |sum, output| {
-            sum.checked_add(output.value).ok_or(TransactionError::OutputValueOverflow)
+            sum.checked_add(output.value)
+                .ok_or(TransactionError::OutputValueOverflow)
         })?;
-        inputs.checked_sub(outputs).ok_or(TransactionError::OutputsExceedInputs {
-            inputs,
-            outputs,
-        })
+        inputs
+            .checked_sub(outputs)
+            .ok_or(TransactionError::OutputsExceedInputs { inputs, outputs })
     }
 }
 
@@ -187,8 +188,14 @@ mod tests {
     fn detects_output_sum_overflow() {
         let mut tx = sample();
         tx.outputs = vec![
-            TxOutput { value: u64::MAX, locking_script: vec![] },
-            TxOutput { value: 1, locking_script: vec![] },
+            TxOutput {
+                value: u64::MAX,
+                locking_script: vec![],
+            },
+            TxOutput {
+                value: 1,
+                locking_script: vec![],
+            },
         ];
         assert_eq!(
             tx.fee_from_input_values(&[u64::MAX]),
