@@ -509,7 +509,13 @@ impl ChainstateJournal {
         let Some(last) = records.last() else {
             return Ok(None);
         };
-        let utxos = decode_snapshot(&last.snapshot)?;
+        // Validate every after-image, not only the final one, so a malformed
+        // earlier record cannot be hidden by a later valid snapshot.
+        let mut latest_utxos = None;
+        for record in &records {
+            latest_utxos = Some(decode_snapshot(&record.snapshot)?);
+        }
+        let utxos = latest_utxos.expect("non-empty record list has a final snapshot");
         Ok(Some(RecoveredChainstate {
             sequence: last.sequence,
             height: last.resulting_tip.height,
