@@ -7,7 +7,9 @@
 
 use std::collections::BTreeSet;
 
-use crate::signature::{verify_ed25519, SignatureError, ED25519_PUBLIC_KEY_LENGTH, ED25519_SIGNATURE_LENGTH};
+use crate::signature::{
+    verify_ed25519, SignatureError, ED25519_PUBLIC_KEY_LENGTH, ED25519_SIGNATURE_LENGTH,
+};
 use crate::signing::{build_signing_preimage, SigningMessageError, NETWORK_ID_LENGTH};
 use crate::transaction::{OutPoint, Transaction};
 use crate::utxo::{UtxoError, UtxoSet};
@@ -15,7 +17,8 @@ use crate::utxo::{UtxoError, UtxoSet};
 /// Exact 16-byte prefix for the v1 single-key locking condition.
 pub const SINGLE_KEY_LOCK_TAG: &[u8; 16] = b"SPND/Ed25519/v1\0";
 /// Exact locking-condition size: tag followed by a raw Ed25519 public key.
-pub const SINGLE_KEY_LOCKING_SCRIPT_LENGTH: usize = SINGLE_KEY_LOCK_TAG.len() + ED25519_PUBLIC_KEY_LENGTH;
+pub const SINGLE_KEY_LOCKING_SCRIPT_LENGTH: usize =
+    SINGLE_KEY_LOCK_TAG.len() + ED25519_PUBLIC_KEY_LENGTH;
 
 /// Errors while validating input authorizations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,9 +172,11 @@ mod tests {
         utxos: &UtxoSet,
         signing_key: &SigningKey,
     ) {
-        let previous = &utxos.get(&transaction.inputs[0].previous_output).unwrap().output;
-        let preimage =
-            build_signing_preimage(transaction, 0, previous, &NETWORK_ID).unwrap();
+        let previous = &utxos
+            .get(&transaction.inputs[0].previous_output)
+            .unwrap()
+            .output;
+        let preimage = build_signing_preimage(transaction, 0, previous, &NETWORK_ID).unwrap();
         transaction.inputs[0].unlocking_data = signing_key.sign(&preimage).to_bytes().to_vec();
     }
 
@@ -183,17 +188,22 @@ mod tests {
         let previous = transaction.inputs[0].previous_output;
         let txid = [0x77; 32];
 
-        let fee = apply_authorized_transaction(
-            &mut utxos,
-            &transaction,
-            txid,
-            &NETWORK_ID,
-        )
+        let fee =
+            apply_authorized_transaction(&mut utxos, &transaction, txid, &NETWORK_ID)
         .unwrap();
 
         assert_eq!(fee, 1_000);
         assert!(utxos.get(&previous).is_none());
-        assert_eq!(utxos.get(&OutPoint { transaction_id: txid, output_index: 0 }).unwrap().output, transaction.outputs[0]);
+        assert_eq!(
+            utxos
+                .get(&OutPoint {
+                    transaction_id: txid,
+                    output_index: 0,
+                })
+                .unwrap()
+                .output,
+            transaction.outputs[0]
+        );
     }
 
     #[test]
@@ -203,12 +213,8 @@ mod tests {
         transaction.outputs[0].value -= 1;
         let before = utxos.clone();
 
-        let result = apply_authorized_transaction(
-            &mut utxos,
-            &transaction,
-            [0x88; 32],
-            &NETWORK_ID,
-        );
+        let result =
+            apply_authorized_transaction(&mut utxos, &transaction, [0x88; 32], &NETWORK_ID);
 
         assert!(matches!(
             result,
@@ -226,12 +232,8 @@ mod tests {
         sign_transaction(&mut transaction, &utxos, &signing_key);
         let before = utxos.clone();
 
-        let result = apply_authorized_transaction(
-            &mut utxos,
-            &transaction,
-            [0x89; 32],
-            &NETWORK_ID,
-        );
+        let result =
+            apply_authorized_transaction(&mut utxos, &transaction, [0x89; 32], &NETWORK_ID);
 
         assert!(matches!(
             result,
@@ -258,7 +260,9 @@ mod tests {
         sign_transaction(&mut transaction, &utxos, &signing_key);
         assert_eq!(
             validate_input_authorizations(&transaction, &utxos, &[0x43; NETWORK_ID_LENGTH]),
-            Err(SpendAuthorizationError::Signature(SignatureError::InvalidSignature))
+            Err(SpendAuthorizationError::Signature(
+                SignatureError::InvalidSignature
+            ))
         );
     }
 
@@ -288,13 +292,15 @@ mod tests {
         let (mut transaction, mut utxos, signing_key) = setup_transaction();
         let mut malformed = locking_script(&signing_key.verifying_key().to_bytes());
         malformed.push(0);
-        utxos.insert_trusted(
-            outpoint(0x22),
-            TxOutput {
-                value: 10_000,
-                locking_script: malformed,
-            },
-        ).unwrap();
+        utxos
+            .insert_trusted(
+                outpoint(0x22),
+                TxOutput {
+                    value: 10_000,
+                    locking_script: malformed,
+                },
+            )
+            .unwrap();
         transaction.inputs[0].previous_output = outpoint(0x22);
         assert!(matches!(
             validate_input_authorizations(&transaction, &utxos, &NETWORK_ID),
