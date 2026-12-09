@@ -757,6 +757,25 @@ mod journal_tests {
     }
 
     #[test]
+    fn typed_block_commit_recovers_decodable_undo() {
+        let path = journal_path();
+        let undo = BlockUndo::default();
+        ChainstateJournal::append_block_commit(
+            &path,
+            7,
+            [6; 32],
+            [7; 32],
+            35,
+            &state(35),
+            &undo,
+        )
+        .unwrap();
+        let recovered = ChainstateJournal::recover(&path).unwrap().unwrap();
+        assert_eq!(recovered.decode_undo(), Ok(undo));
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn journal_truncates_incomplete_tail_and_can_append_after_recovery() {
         let path = journal_path();
         let first = state(50);
