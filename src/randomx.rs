@@ -176,6 +176,26 @@ mod tests {
             second.as_slice(),
             decode_hex("97024134686ce27d362ea8d86d8ef16483ac272abdabd46ef13359400777fe5e")
         );
+
+        // Exercise the real RandomX engine through SleepPanda's canonical
+        // 116-byte header serialization and proof-of-work validation path.
+        let header = crate::header::BlockHeader {
+            version: 1,
+            previous_block_hash: [1; 32],
+            transaction_merkle_root: [2; 32],
+            timestamp: 1_700_000_000,
+            target: [0xff; 32],
+            nonce: 42,
+        };
+        let check = crate::pow_engine::check_header_pow(
+            &engine,
+            b"test key 001",
+            &header,
+            &[0xff; 32],
+        )
+        .unwrap();
+        assert!(check.meets_target);
+        assert_ne!(check.digest, [0; 32]);
     }
 
     #[test]
