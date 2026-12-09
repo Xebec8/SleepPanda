@@ -64,14 +64,18 @@ impl BlockHeader {
         target.copy_from_slice(&bytes[76..108]);
 
         Ok(Self {
-            version: u32::from_le_bytes(bytes[0..4].try_into().expect("fixed header slice")),
+            version: u32::from_le_bytes(
+                bytes[0..4].try_into().expect("fixed header slice"),
+            ),
             previous_block_hash,
             transaction_merkle_root,
             timestamp: u64::from_le_bytes(
                 bytes[68..76].try_into().expect("fixed header slice"),
             ),
             target,
-            nonce: u64::from_le_bytes(bytes[108..116].try_into().expect("fixed header slice")),
+            nonce: u64::from_le_bytes(
+                bytes[108..116].try_into().expect("fixed header slice"),
+            ),
         })
     }
 }
@@ -103,9 +107,15 @@ mod tests {
         assert_eq!(&bytes[0..4], &[0x78, 0x56, 0x34, 0x12]);
         assert_eq!(&bytes[4..36], &[0x11; 32]);
         assert_eq!(&bytes[36..68], &[0x22; 32]);
-        assert_eq!(&bytes[68..76], &[0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01]);
+        assert_eq!(
+            &bytes[68..76],
+            &[0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01]
+        );
         assert_eq!(&bytes[76..108], &[0x33; 32]);
-        assert_eq!(&bytes[108..116], &[0x18, 0x17, 0x16, 0x15, 0x14, 0x13, 0x12, 0x11]);
+        assert_eq!(
+            &bytes[108..116],
+            &[0x18, 0x17, 0x16, 0x15, 0x14, 0x13, 0x12, 0x11]
+        );
     }
 
     #[test]
