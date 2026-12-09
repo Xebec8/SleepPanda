@@ -64,18 +64,12 @@ impl BlockHeader {
         target.copy_from_slice(&bytes[76..108]);
 
         Ok(Self {
-            version: u32::from_le_bytes(
-                bytes[0..4].try_into().expect("fixed header slice"),
-            ),
+            version: u32::from_le_bytes(bytes[0..4].try_into().expect("fixed header slice")),
             previous_block_hash,
             transaction_merkle_root,
-            timestamp: u64::from_le_bytes(
-                bytes[68..76].try_into().expect("fixed header slice"),
-            ),
+            timestamp: u64::from_le_bytes(bytes[68..76].try_into().expect("fixed header slice")),
             target,
-            nonce: u64::from_le_bytes(
-                bytes[108..116].try_into().expect("fixed header slice"),
-            ),
+            nonce: u64::from_le_bytes(bytes[108..116].try_into().expect("fixed header slice")),
         })
     }
 }
