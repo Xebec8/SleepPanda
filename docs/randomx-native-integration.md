@@ -14,13 +14,15 @@ This is a source pin, not a Git submodule. A build therefore needs Git and netwo
 
 - The bridge explicitly enables `RANDOMX_FLAG_V2`.
 - It creates a light-mode VM (no full dataset), suitable as a prototype validation path.
+- `RandomXEngine::new_fast` explicitly allocates and initializes the full RandomX dataset (about 2.1 GiB) for miner-side hashing. It fails rather than silently falling back to light mode if allocation or VM creation fails.
+- The fast-mode dataset is rebuilt when the key changes. This is correct but expensive; production miners should benchmark and schedule key-epoch transitions carefully.
 - It reuses the cache and VM across hashes and reinitializes the cache when the selected chain key changes.
 - Rust serializes access to each VM with a mutex; do not share a native VM concurrently outside this wrapper.
 - The Rust `PowEngine` implementation hashes the canonical byte input supplied by the caller. The caller remains responsible for selecting the key from validated ancestor-chain state and validating the expected target.
 
 ## Tests
 
-The Rust unit test `matches_upstream_randomx_v2_known_answer` checks the upstream v2 vector for key `test key 000` and input `This is a test`.
+The Rust unit test `matches_upstream_randomx_v2_known_answers_and_rekeys` checks upstream v2 known-answer vectors. The ignored test `fast_and_light_modes_produce_identical_hashes` compares both memory modes and must be run manually on a machine with sufficient RAM (`cargo test fast_and_light_modes_produce_identical_hashes -- --ignored`).
 
 The vector is taken from the upstream RandomX test suite. The project CI must pass the native build, this known-answer test, all existing Rust tests, and `cargo fmt --check` before this integration is considered verified.
 
@@ -32,7 +34,7 @@ This integration is an engineering prototype, not a consensus approval. Before m
 2. Cross-platform validation on x86-64, ARM64, and other supported architectures, including JIT and interpreter paths.
 3. A decision on the supported CPU flags and deterministic behavior across all node implementations.
 4. Resource limits, cache lifecycle and reorganization tests, and denial-of-service review.
-5. Separate benchmarking and implementation of fast-mode mining. This bridge is light-mode only.
+5. Benchmark full-dataset initialization and key changes; add bounded parallel dataset initialization and a miner loop with clean shutdown. The current fast-mode path is a correctness prototype, not an optimized miner.
 6. A finalized consensus specification and independent review.
 
 Do not launch a network or mine valuable assets based on this prototype.
