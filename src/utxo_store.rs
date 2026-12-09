@@ -1199,6 +1199,48 @@ mod journal_tests {
     }
 
     #[test]
+    fn v2_disconnect_is_durable_before_memory_state_changes() {
+        let path = journal_path();
+        let mut active = state(42);
+        let undo = BlockUndo { transactions: vec![], coinbase_created: vec![] };
+        ChainstateJournal::append_block_commit(
+            &path, 10, [9; 32], [10; 32], 500, &active, &undo,
+        ).unwrap();
+
+        ChainstateJournal::disconnect_tip_and_commit_v2(
+            &path, &mut active, [10; 32], 9, [9; 32], 400,
+        ).unwrap();
+
+        let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+        assert_eq!(recovered.sequence, 1);
+        assert_eq!(recovered.height, 9);
+        assert_eq!(recovered.block_hash, [9; 32]);
+        assert_eq!(recovered.cumulative_subsidy_issued, 400);
+        assert_eq!(recovered.utxos, active);
+        assert!(recovered.undo_payload.is_empty());
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn v2_disconnect_rejects_wrong_tip_without_appending_or_mutating() {
+        let path = journal_path();
+        let mut active = state(42);
+        let before = active.clone();
+        let undo = BlockUndo { transactions: vec![], coinbase_created: vec![] };
+        ChainstateJournal::append_block_commit(
+            &path, 10, [9; 32], [10; 32], 500, &active, &undo,
+        ).unwrap();
+        let before_len = fs::metadata(&path).unwrap().len();
+
+        assert!(ChainstateJournal::disconnect_tip_and_commit_v2(
+            &path, &mut active, [77; 32], 9, [9; 32], 400,
+        ).is_err());
+        assert_eq!(active, before);
+        assert_eq!(fs::metadata(&path).unwrap().len(), before_len);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn journal_rejects_non_extending_block_tip() {
         let path = journal_path();
         ChainstateJournal::append_commit(&path, 10, [0; 32], [1; 32], 5, &state(5), b"undo")
