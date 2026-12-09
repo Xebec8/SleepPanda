@@ -1,8 +1,10 @@
 # SleepPanda hash-suite proposal (not consensus)
 
 **Status:** Discussion draft only. Nothing in this document is active consensus.
-No implementation may rely on these choices until they are reviewed, approved,
-and moved into the normative protocol specification with test vectors.
+The owner-review recommendations and explicit approval checklist are now in
+[`hash-suite-decision-brief.md`](hash-suite-decision-brief.md). No implementation
+may rely on these choices until they are reviewed, approved, and moved into the
+normative protocol specification with test vectors.
 
 ## Goals
 
