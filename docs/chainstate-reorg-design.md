@@ -119,3 +119,12 @@ A follow-up correctness fix preserves the undo payload for the *resulting parent
 All v1/v2 append operations and recovery paths now acquire an exclusive OS file lock on a stable sibling `.lock` file before reading, truncating, or appending the journal. The lock file is deliberately separate from the journal: truncating a torn journal tail does not replace the locked inode/file identity. The lock is held through the journal sync and is released automatically when the handle is dropped. A test checks that a second independently opened handle cannot acquire the lock until the first releases it.
 
 This is an advisory OS lock, not a defense against software that deliberately ignores the lock protocol. It also does not provide multi-host coordination on arbitrary network filesystems. The journal directory and lock file must be on a filesystem whose locking and sync semantics meet the node's durability requirements. File locking relies on Rust's standard-library `File::lock` API (Rust 1.89 or newer). Crash-fault injection and end-to-end multi-process contention tests remain outstanding.
+
+
+## Recovery fault-boundary tests and disconnect locking
+
+The recovery tests now cut a valid v2 record at every byte boundary after a known durable v1 prefix. For every incomplete prefix, recovery must return the v1 state and truncate exactly to the prior valid boundary. A separate test corrupts a complete v2 record and verifies recovery reports a checksum error without truncating it.
+
+A concurrency review also found a lock gap in the disconnect path: it previously recovered under one lock, released it, then read history and reacquired a lock to append. That allowed another process to change the journal between validation and commit. The path now holds one exclusive lock across recovery, history lookup, undo application, append, and sync by using an internal already-locked append helper. This closes the check-then-append race for cooperating processes.
+
+These are deterministic byte-boundary tests, not power-loss or storage-device fault injection. They validate recovery's parser/truncation policy, but cannot prove filesystem or hardware durability after sudden power failure.
