@@ -602,8 +602,12 @@ impl ChainstateJournal {
             ),
             None => (None, None),
         };
-        record.transition.validate_after(previous_sequence, previous_tip)
-            .map_err(|error| UtxoStoreError::MixedJournal(MixedJournalError::InvalidTransition(error)))?;
+        record
+            .transition
+            .validate_after(previous_sequence, previous_tip)
+            .map_err(|error| {
+                UtxoStoreError::MixedJournal(MixedJournalError::InvalidTransition(error))
+            })?;
         if record.snapshot.len() as u64 > MAX_SNAPSHOT_BYTES {
             return Err(UtxoStoreError::Journal(JournalError::SnapshotTooLarge));
         }
@@ -614,7 +618,8 @@ impl ChainstateJournal {
         if record.transition.kind == TransitionKind::Connect || !record.undo_payload.is_empty() {
             BlockUndo::deserialize(&record.undo_payload)?;
         }
-        let encoded = record.serialize()
+        let encoded = record
+            .serialize()
             .map_err(|error| UtxoStoreError::MixedJournal(MixedJournalError::InvalidV2(error)))?;
         #[cfg(unix)]
         let existed = path.exists();
@@ -625,7 +630,10 @@ impl ChainstateJournal {
         // Persist the directory entry when this call creates the journal.
         #[cfg(unix)]
         if !existed {
-            let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+            let parent = path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
             File::open(parent)?.sync_all()?;
         }
         Ok(record.transition.sequence)
@@ -684,8 +692,9 @@ impl ChainstateJournal {
         let mut staged = active_utxos.clone();
         staged.disconnect_transactions(&undo)?;
         let transition = ChainstateTransition {
-            sequence: current.sequence.checked_add(1)
-                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "journal sequence overflow"))?,
+            sequence: current.sequence.checked_add(1).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "journal sequence overflow")
+            })?,
             kind: TransitionKind::Disconnect,
             previous_tip: Some(ChainTip {
                 height: current.height,
@@ -1287,7 +1296,9 @@ mod journal_tests {
             transition,
             snapshot: encode_snapshot(&state(2)).unwrap(),
             undo_payload: vec![1, 2, 3],
-        }.serialize().unwrap();
+        }
+        .serialize()
+        .unwrap();
         OpenOptions::new().append(true).open(&path).unwrap()
             .write_all(&record[..record.len() - 3]).unwrap();
 
@@ -1304,20 +1315,37 @@ mod journal_tests {
 
         let seed_path = journal_path();
         ChainstateJournal::append_block_commit(
-            &seed_path, 0, [0; 32], [1; 32], 0, &state(1), &BlockUndo::default(),
-        ).unwrap();
+            &seed_path,
+            0,
+            [0; 32],
+            [1; 32],
+            0,
+            &state(1),
+            &BlockUndo::default(),
+        )
+        .unwrap();
         let base = fs::read(&seed_path).unwrap();
         let record = ChainstateV2Record {
             transition: ChainstateTransition {
                 sequence: 1,
                 kind: TransitionKind::Connect,
-                previous_tip: Some(ChainTip { height: 0, hash: [1; 32], cumulative_subsidy_issued: 0 }),
+                previous_tip: Some(ChainTip {
+                    height: 0,
+                    hash: [1; 32],
+                    cumulative_subsidy_issued: 0,
+                }),
                 transition_parent_hash: [1; 32],
-                resulting_tip: ChainTip { height: 1, hash: [2; 32], cumulative_subsidy_issued: 5 },
+                resulting_tip: ChainTip {
+                    height: 1,
+                    hash: [2; 32],
+                    cumulative_subsidy_issued: 5,
+                },
             },
             snapshot: encode_snapshot(&state(2)).unwrap(),
             undo_payload: BlockUndo::default().serialize().unwrap(),
-        }.serialize().unwrap();
+        }
+        .serialize()
+        .unwrap();
 
         for cut in 1..record.len() {
             let path = journal_path();
@@ -1329,7 +1357,11 @@ mod journal_tests {
             assert_eq!(recovered.height, 0, "cut point {cut}");
             assert_eq!(recovered.block_hash, [1; 32], "cut point {cut}");
             assert_eq!(recovered.utxos, state(1), "cut point {cut}");
-            assert_eq!(fs::metadata(&path).unwrap().len(), base.len() as u64, "cut point {cut}");
+            assert_eq!(
+                fs::metadata(&path).unwrap().len(),
+                base.len() as u64,
+                "cut point {cut}"
+            );
 
             fs::remove_file(&path).unwrap();
             let mut lock_path = path.as_os_str().to_os_string();
@@ -1357,13 +1389,23 @@ mod journal_tests {
             transition: ChainstateTransition {
                 sequence: 1,
                 kind: TransitionKind::Connect,
-                previous_tip: Some(ChainTip { height: 0, hash: [1; 32], cumulative_subsidy_issued: 0 }),
+                previous_tip: Some(ChainTip {
+                    height: 0,
+                    hash: [1; 32],
+                    cumulative_subsidy_issued: 0,
+                }),
                 transition_parent_hash: [1; 32],
-                resulting_tip: ChainTip { height: 1, hash: [2; 32], cumulative_subsidy_issued: 5 },
+                resulting_tip: ChainTip {
+                    height: 1,
+                    hash: [2; 32],
+                    cumulative_subsidy_issued: 5,
+                },
             },
             snapshot: encode_snapshot(&state(2)).unwrap(),
             undo_payload: BlockUndo::default().serialize().unwrap(),
-        }.serialize().unwrap();
+        }
+        .serialize()
+        .unwrap();
         let mut bytes = fs::read(&path).unwrap();
         let mut corrupt = record;
         corrupt[32] ^= 0x40;
@@ -1374,7 +1416,10 @@ mod journal_tests {
             ChainstateJournal::recover_mixed(&path),
             Err(UtxoStoreError::MixedJournal(MixedJournalError::ChecksumMismatch))
         ));
-        assert_eq!(fs::metadata(&path).unwrap().len(), (base_len + corrupt.len()) as u64);
+        assert_eq!(
+            fs::metadata(&path).unwrap().len(),
+            (base_len + corrupt.len()) as u64
+        );
         fs::remove_file(&path).unwrap();
         let mut lock_path = path.as_os_str().to_os_string();
         lock_path.push(".lock");
