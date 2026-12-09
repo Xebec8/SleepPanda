@@ -128,3 +128,6 @@ The recovery tests now cut a valid v2 record at every byte boundary after a know
 A concurrency review also found a lock gap in the disconnect path: it previously recovered under one lock, released it, then read history and reacquired a lock to append. That allowed another process to change the journal between validation and commit. The path now holds one exclusive lock across recovery, history lookup, undo application, append, and sync by using an internal already-locked append helper. This closes the check-then-append race for cooperating processes.
 
 These are deterministic byte-boundary tests, not power-loss or storage-device fault injection. They validate recovery's parser/truncation policy, but cannot prove filesystem or hardware durability after sudden power failure.
+
+
+Additional guard: disconnect now locates the original Connect transition for the active tip and requires its recorded `previous_tip` to match the requested parent height, hash, and cumulative subsidy exactly. It also requires that parent to exist in retained journal history. This prevents disconnecting a checkpoint or supplying fabricated parent metadata. The disconnect operation holds one lock from recovery through append/sync, avoiding a check-then-append race with another cooperating process.
