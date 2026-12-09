@@ -500,7 +500,10 @@ fn write_undo_outpoints_and_spent(
     write_undo_outpoints(bytes, created)
 }
 
-fn write_undo_outpoints(bytes: &mut Vec<u8>, outpoints: &[OutPoint]) -> Result<(), UndoCodecError> {
+fn write_undo_outpoints(
+    bytes: &mut Vec<u8>,
+    outpoints: &[OutPoint],
+) -> Result<(), UndoCodecError> {
     let additional = outpoints
         .len()
         .checked_mul(36)
