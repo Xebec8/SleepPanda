@@ -114,3 +114,17 @@ The `tari-project/randomx-rs` project is a possible Rust integration route, but 
 This does not establish that the v1.2.3 submodule is incorrect; it establishes that SleepPanda must explicitly choose and test one upstream algorithm line. Do not silently substitute v2 for v1 or vice versa: an algorithm-version change would be a consensus change.
 
 Before adding the wrapper to Cargo.toml, build it in CI with its submodule initialized, inspect its API and safety boundary, run upstream known-answer tests, and confirm identical results on x86-64 and ARM64. If the wrapper cannot support the selected upstream revision cleanly, prefer a small audited C ABI boundary around the official implementation rather than carrying an unreviewed fork.
+
+
+## Current upstream version candidate
+
+As of this evaluation, the upstream release list includes RandomX v2.0.1 (commit `aaafe71`) and RandomX v1.2.3 (commit `12f2c2f`). The v2.0.1 release notes identify it as a recommended update and describe fixes for invalid hashes on ARM/RISC-V in earlier releases.
+
+RandomX v2 is an algorithm revision, not merely a maintenance rebuild of v1. A SleepPanda chain must choose exactly one algorithm version before genesis; nodes must never opportunistically select a version based on their CPU or local library. The current engineering candidate for evaluation is v2.0.1, but it is not yet approved for consensus activation.
+
+The `randomx-rs` 1.6.0 crate currently documents a vendored RandomX submodule at v1.2.3's commit `12f2c2f`. Therefore, adding that crate as-is would not implement the v2.0.1 candidate. Before integration, either update and audit the binding to use the exact v2.0.1 upstream commit, or create a narrowly scoped Rust/C ABI wrapper around that pinned upstream source. Do not point Cargo at an unpinned branch.
+
+References:
+- Upstream release notes: https://github.com/tevador/RandomX/releases
+- Rust binding repository: https://github.com/tari-project/randomx-rs
+- Published Rust binding source: https://docs.rs/crate/randomx-rs/1.6.0/source/Cargo.toml.orig
