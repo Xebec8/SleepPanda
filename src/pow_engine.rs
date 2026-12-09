@@ -71,7 +71,12 @@ mod tests {
     #[test]
     fn accepts_digest_at_target() {
         let target = [0x40; 32];
-        let result = check_header_pow(&FixedDigest(target), &[7; 32], &header(target), &[0xff; 32]);
+        let result = check_header_pow(
+            &FixedDigest(target),
+            &[7; 32],
+            &header(target),
+            &[0xff; 32],
+        );
         assert!(result.meets_target);
         assert_eq!(result.digest, target);
     }
