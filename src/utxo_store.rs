@@ -528,7 +528,9 @@ impl ChainstateJournal {
     ///
     /// This is a read/recovery API. The existing append methods still emit v1
     /// records and must not be used to append after a v2 disconnect history.
-    pub fn recover_mixed(path: impl AsRef<Path>) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
+    pub fn recover_mixed(
+        path: impl AsRef<Path>,
+    ) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
         let path = path.as_ref();
         let _lock = acquire_journal_lock(path)?;
         Self::recover_mixed_unlocked(path)
@@ -1249,20 +1251,38 @@ mod journal_tests {
 
         let path = journal_path();
         let first_state = state(50);
-        ChainstateJournal::append_commit(&path, 10, [0; 32], [1; 32], 500, &first_state, b"undo-v1").unwrap();
+        ChainstateJournal::append_commit(
+            &path,
+            10,
+            [0; 32],
+            [1; 32],
+            500,
+            &first_state,
+            b"undo-v1",
+        )
+        .unwrap();
 
         let second_state = state(75);
         let transition = ChainstateTransition {
             sequence: 1,
             kind: TransitionKind::Connect,
-            previous_tip: Some(ChainTip { height: 10, hash: [1; 32], cumulative_subsidy_issued: 500 }),
+            previous_tip: Some(ChainTip {
+                height: 10,
+                hash: [1; 32],
+                cumulative_subsidy_issued: 500,
+            }),
             transition_parent_hash: [1; 32],
             resulting_tip: ChainTip { height: 11, hash: [2; 32], cumulative_subsidy_issued: 600 },
         };
         let record = ChainstateV2Record {
             transition,
             snapshot: encode_snapshot(&second_state).unwrap(),
-            undo_payload: BlockUndo { transactions: vec![], coinbase_created: vec![] }.serialize().unwrap(),
+            undo_payload: BlockUndo {
+                transactions: vec![],
+                coinbase_created: vec![],
+            }
+            .serialize()
+            .unwrap(),
         };
         OpenOptions::new().append(true).open(&path).unwrap()
             .write_all(&record.serialize().unwrap()).unwrap();
@@ -1273,7 +1293,13 @@ mod journal_tests {
         assert_eq!(recovered.block_hash, [2; 32]);
         assert_eq!(recovered.cumulative_subsidy_issued, 600);
         assert_eq!(recovered.utxos, second_state);
-        assert_eq!(recovered.decode_undo().unwrap(), BlockUndo { transactions: vec![], coinbase_created: vec![] });
+        assert_eq!(
+            recovered.decode_undo().unwrap(),
+            BlockUndo {
+                transactions: vec![],
+                coinbase_created: vec![],
+            }
+        );
         fs::remove_file(path).unwrap();
     }
 
