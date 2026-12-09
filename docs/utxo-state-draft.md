@@ -142,3 +142,4 @@ the block-validation/chainstate integration must ensure the undo was generated
 from the exact connected block and must apply it only to the matching active
 tip. The journal still writes full UTXO after-images, is single-writer, and is
 not yet production crash recovery.
+
