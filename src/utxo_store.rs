@@ -12,6 +12,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::transaction::{OutPoint, Transaction, TxOutput};
 use crate::chainstate_journal_reader::{scan_mixed_journal, MixedJournalError};
+use crate::chainstate_transition::{ChainTip, ChainstateTransition, TransitionError, TransitionKind};
+use crate::chainstate_v2_record::{ChainstateV2Record, V2RecordError};
 use crate::utxo::{BlockUndo, UndoCodecError, UtxoError, UtxoSet};
 
 const MAGIC: &[u8; 8] = b"SPNDUTXO";
@@ -524,6 +526,94 @@ impl ChainstateJournal {
             utxos,
             undo_payload: last.undo_payload.clone(),
         }))
+    }
+
+    /// Append one validated v2 transition. The record is written as one
+    /// encoded frame and acknowledged only after its contents are synced.
+    /// This remains a single-writer API; callers must serialize writers.
+    pub fn append_v2_record(
+        path: impl AsRef<Path>,
+        record: &ChainstateV2Record,
+    ) -> Result<u64, UtxoStoreError> {
+        let path = path.as_ref();
+        let previous = Self::recover_mixed(path)?;
+        let (previous_sequence, previous_tip) = match previous.as_ref() {
+            Some(last) => (
+                Some(last.sequence),
+                Some(ChainTip {
+                    height: last.height,
+                    hash: last.block_hash,
+                    cumulative_subsidy_issued: last.cumulative_subsidy_issued,
+                }),
+            ),
+            None => (None, None),
+        };
+        record.transition.validate_after(previous_sequence, previous_tip)
+            .map_err(|error| UtxoStoreError::MixedJournal(MixedJournalError::InvalidTransition(error)))?;
+        let encoded = record.serialize()
+            .map_err(|error| UtxoStoreError::MixedJournal(MixedJournalError::InvalidV2(error)))?;
+        let existed = path.exists();
+        let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+        file.write_all(&encoded)?;
+        file.sync_data()?;
+        drop(file);
+        // Persist the directory entry when this call creates the journal.
+        #[cfg(unix)]
+        if !existed {
+            let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+            File::open(parent)?.sync_all()?;
+        }
+        Ok(record.transition.sequence)
+    }
+
+    /// Disconnect the current tip using its persisted undo payload, then
+    /// durably append the v2 after-image before publishing it in memory.
+    /// The caller supplies the parent tip metadata obtained from validated
+    /// block-chain state; this method checks it against the undo transition.
+    pub fn disconnect_tip_and_commit_v2(
+        path: impl AsRef<Path>,
+        active_utxos: &mut UtxoSet,
+        expected_disconnected_tip: [u8; 32],
+        resulting_parent_height: u64,
+        resulting_parent_hash: [u8; 32],
+        resulting_cumulative_subsidy_issued: u128,
+    ) -> Result<(), UtxoStoreError> {
+        let path = path.as_ref();
+        let current = Self::recover_mixed(path)?
+            .ok_or_else(|| UtxoStoreError::Journal(JournalError::CorruptRecord))?;
+        if current.block_hash != expected_disconnected_tip || current.utxos != *active_utxos {
+            return Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch));
+        }
+        if resulting_parent_height.checked_add(1) != Some(current.height) {
+            return Err(UtxoStoreError::Journal(JournalError::HeightDiscontinuity));
+        }
+        let undo = current.decode_undo()?;
+        let mut staged = active_utxos.clone();
+        staged.disconnect_transactions(&undo)?;
+        let transition = ChainstateTransition {
+            sequence: current.sequence.checked_add(1)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "journal sequence overflow"))?,
+            kind: TransitionKind::Disconnect,
+            previous_tip: Some(ChainTip {
+                height: current.height,
+                hash: current.block_hash,
+                cumulative_subsidy_issued: current.cumulative_subsidy_issued,
+            }),
+            transition_parent_hash: resulting_parent_hash,
+            resulting_tip: ChainTip {
+                height: resulting_parent_height,
+                hash: resulting_parent_hash,
+                cumulative_subsidy_issued: resulting_cumulative_subsidy_issued,
+            },
+        };
+        let record = ChainstateV2Record {
+            transition,
+            snapshot: encode_snapshot(&staged)?,
+            undo_payload: Vec::new(),
+        };
+        Self::append_v2_record(path, &record)?;
+        *active_utxos = staged;
+        Ok(())
     }
 
     /// Apply a block to a staged UTXO copy, durably journal it, then publish it
