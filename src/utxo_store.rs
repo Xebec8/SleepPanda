@@ -460,6 +460,96 @@ impl ChainstateJournal {
                 sequence, height, block_hash, cumulative_subsidy_issued, utxos, undo_payload,
             });
         }
+        if cursor < bytes.len() {
+            // Remove only an incomplete final frame. Complete records with bad
+            // checksums or invalid metadata have already failed above.
+            let file = OpenOptions::new().write(true).open(path)?;
+            file.set_len(cursor as u64)?;
+            file.sync_all()?;
+        }
         Ok(latest)
+    }
+}
+
+#[cfg(test)]
+mod journal_tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn journal_path() -> PathBuf {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        std::env::temp_dir().join(format!("sleeppanda-chainstate-{}-{nonce}.wal", std::process::id()))
+    }
+
+    fn state(value: u64) -> UtxoSet {
+        let mut set = UtxoSet::new();
+        set.insert_trusted(
+            OutPoint { transaction_id: [value as u8; 32], output_index: 0 },
+            TxOutput { value, locking_script: vec![0x51] },
+        ).unwrap();
+        set
+    }
+
+    #[test]
+    fn journal_roundtrip_persists_state_tip_and_opaque_undo() {
+        let path = journal_path();
+        let first = state(50);
+        assert_eq!(
+            ChainstateJournal::append_commit(&path, 100, [0; 32], [1; 32], 500, &first, b"undo-100").unwrap(),
+            0
+        );
+        let second = state(75);
+        assert_eq!(
+            ChainstateJournal::append_commit(&path, 101, [1; 32], [2; 32], 600, &second, b"undo-101").unwrap(),
+            1
+        );
+        let recovered = ChainstateJournal::recover(&path).unwrap().unwrap();
+        assert_eq!(recovered.sequence, 1);
+        assert_eq!(recovered.height, 101);
+        assert_eq!(recovered.block_hash, [2; 32]);
+        assert_eq!(recovered.cumulative_subsidy_issued, 600);
+        assert_eq!(recovered.utxos, second);
+        assert_eq!(recovered.undo_payload, b"undo-101");
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn journal_truncates_incomplete_tail_and_can_append_after_recovery() {
+        let path = journal_path();
+        let first = state(50);
+        ChainstateJournal::append_commit(&path, 100, [0; 32], [1; 32], 500, &first, b"undo").unwrap();
+        let valid_len = fs::metadata(&path).unwrap().len();
+        OpenOptions::new().append(true).open(&path).unwrap().write_all(b"SPNDWAL1\\x20").unwrap();
+        assert_eq!(ChainstateJournal::recover(&path).unwrap().unwrap().height, 100);
+        assert_eq!(fs::metadata(&path).unwrap().len(), valid_len);
+        ChainstateJournal::append_commit(&path, 101, [1; 32], [2; 32], 600, &state(75), b"next").unwrap();
+        assert_eq!(ChainstateJournal::recover(&path).unwrap().unwrap().height, 101);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn journal_rejects_complete_checksum_corruption() {
+        let path = journal_path();
+        ChainstateJournal::append_commit(&path, 1, [0; 32], [1; 32], 5, &state(5), b"undo").unwrap();
+        let mut bytes = fs::read(&path).unwrap();
+        let last = bytes.len() - 9;
+        bytes[last] ^= 0x40;
+        fs::write(&path, bytes).unwrap();
+        assert!(matches!(
+            ChainstateJournal::recover(&path),
+            Err(UtxoStoreError::Journal(JournalError::ChecksumMismatch))
+        ));
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn journal_rejects_non_extending_block_tip() {
+        let path = journal_path();
+        ChainstateJournal::append_commit(&path, 10, [0; 32], [1; 32], 5, &state(5), b"undo").unwrap();
+        assert!(matches!(
+            ChainstateJournal::append_commit(&path, 12, [1; 32], [2; 32], 6, &state(6), b"undo"),
+            Err(UtxoStoreError::Journal(JournalError::HeightDiscontinuity))
+        ));
+        fs::remove_file(path).unwrap();
     }
 }
