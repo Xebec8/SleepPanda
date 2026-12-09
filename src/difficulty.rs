@@ -1,0 +1,116 @@
+//! Bitcoin-inspired periodic difficulty retarget prototype.
+//!
+//! This module isolates target arithmetic from block parsing and proof-of-work
+//! hashing. It is a testable 256-bit integer primitive, not yet a complete
+//! consensus implementation. Timestamp selection, compact target encoding,
+//! median-time-past, and chain/reorg integration remain TODO.
+
+/// Bitcoin-style retarget interval, measured in blocks.
+pub const RETARGET_INTERVAL: u64 = 2_016;
+/// SleepPanda target spacing.
+pub const TARGET_SPACING_SECONDS: u64 = 60;
+/// Desired elapsed time for one retarget interval.
+pub const TARGET_TIMESPAN_SECONDS: u64 = RETARGET_INTERVAL * TARGET_SPACING_SECONDS;
+/// Maximum adjustment factor in either direction.
+pub const MAX_TIMESPAN_FACTOR: u64 = 4;
+
+/// Unsigned 256-bit integer represented as four little-endian 64-bit limbs.
+pub type U256 = [u64; 4];
+
+/// Clamp observed elapsed time to Bitcoin's quarter-to-four-times bounds.
+pub const fn clamp_timespan(actual_seconds: u64) -> u64 {
+    let min = TARGET_TIMESPAN_SECONDS / MAX_TIMESPAN_FACTOR;
+    let max = TARGET_TIMESPAN_SECONDS * MAX_TIMESPAN_FACTOR;
+    if actual_seconds < min { min } else if actual_seconds > max { max } else { actual_seconds }
+}
+
+/// Compute old_target * clamped_elapsed / target_timespan, capped at pow_limit.
+///
+/// Limbs are little-endian. Arithmetic is integer-only and deterministic.
+/// The caller must ensure old_target is a valid nonzero target no greater
+/// than pow_limit.
+pub fn retarget(old_target: U256, actual_seconds: u64, pow_limit: U256) -> U256 {
+    let elapsed = clamp_timespan(actual_seconds);
+    let divisor = TARGET_TIMESPAN_SECONDS as u128;
+
+    // Five limbs preserve the possible 258-bit intermediate (target * 4).
+    let mut product = [0u64; 5];
+    let mut carry = 0u128;
+    for i in 0..4 {
+        let value = (old_target[i] as u128) * (elapsed as u128) + carry;
+        product[i] = value as u64;
+        carry = value >> 64;
+    }
+    product[4] = carry as u64;
+
+    // Long division from most-significant limb to least-significant limb.
+    let mut quotient = [0u64; 5];
+    let mut remainder = 0u128;
+    for i in (0..5).rev() {
+        let value = (remainder << 64) | (product[i] as u128);
+        quotient[i] = (value / divisor) as u64;
+        remainder = value % divisor;
+    }
+
+    if quotient[4] != 0 {
+        return pow_limit;
+    }
+
+    let candidate = [quotient[0], quotient[1], quotient[2], quotient[3]];
+    if greater_than(candidate, pow_limit) { pow_limit } else { candidate }
+}
+
+fn greater_than(a: U256, b: U256) -> bool {
+    for i in (0..4).rev() {
+        if a[i] > b[i] { return true; }
+        if a[i] < b[i] { return false; }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LIMIT: U256 = [u64::MAX; 4];
+
+    #[test]
+    fn constants_match_one_minute_blocks() {
+        assert_eq!(TARGET_TIMESPAN_SECONDS, 120_960);
+        assert_eq!(clamp_timespan(0), 30_240);
+        assert_eq!(clamp_timespan(u64::MAX), 483_840);
+    }
+
+    #[test]
+    fn unchanged_hash_rate_keeps_target() {
+        assert_eq!(retarget([1_000, 0, 0, 0], 120_960, LIMIT), [1_000, 0, 0, 0]);
+    }
+
+    #[test]
+    fn faster_blocks_make_target_harder() {
+        assert_eq!(retarget([1_000, 0, 0, 0], 60_480, LIMIT), [500, 0, 0, 0]);
+    }
+
+    #[test]
+    fn slower_blocks_make_target_easier() {
+        assert_eq!(retarget([1_000, 0, 0, 0], 241_920, LIMIT), [2_000, 0, 0, 0]);
+    }
+
+    #[test]
+    fn adjustment_is_clamped_to_quarter_and_four_times() {
+        assert_eq!(retarget([1_000, 0, 0, 0], 0, LIMIT), [250, 0, 0, 0]);
+        assert_eq!(retarget([1_000, 0, 0, 0], u64::MAX, LIMIT), [4_000, 0, 0, 0]);
+    }
+
+    #[test]
+    fn result_never_exceeds_pow_limit() {
+        let tiny_limit = [1_500, 0, 0, 0];
+        assert_eq!(retarget([1_000, 0, 0, 0], 241_920, tiny_limit), tiny_limit);
+    }
+
+    #[test]
+    fn multiplication_and_division_work_across_limbs() {
+        let target = [0, 1, 0, 0];
+        assert_eq!(retarget(target, 241_920, LIMIT), [0, 2, 0, 0]);
+    }
+}
