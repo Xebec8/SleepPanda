@@ -20,6 +20,10 @@ This is a source pin, not a Git submodule. A build therefore needs Git and netwo
 - Rust serializes access to each VM with a mutex; do not share a native VM concurrently outside this wrapper.
 - The Rust `PowEngine` implementation hashes the canonical byte input supplied by the caller. The caller remains responsible for selecting the key from validated ancestor-chain state and validating the expected target.
 
+## Bounded nonce scanning
+
+The Rust module `miner` exposes `mine_nonce_range`, which scans a bounded sequence of nonces using any `PowEngine`. It returns the first valid header and digest, or `None` when the batch is exhausted. The bound lets a future coordinator refresh work and stop workers between batches. It is not yet a complete node-connected miner: template construction, coinbase/extra-nonce handling, chain updates, worker orchestration, and block submission remain future work.
+
 ## Tests
 
 The Rust unit test `matches_upstream_randomx_v2_known_answers_and_rekeys` checks upstream v2 known-answer vectors. The ignored test `fast_and_light_modes_produce_identical_hashes` compares both memory modes and must be run manually on a machine with sufficient RAM (`cargo test fast_and_light_modes_produce_identical_hashes -- --ignored`).
