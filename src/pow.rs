@@ -21,11 +21,7 @@ pub fn is_valid_target(target: &Hash256, pow_limit: &Hash256) -> bool {
 ///
 /// Lexicographic byte ordering is numeric ordering for fixed-width,
 /// big-endian unsigned integers.
-pub fn hash_meets_target(
-    digest: &Hash256,
-    target: &Hash256,
-    pow_limit: &Hash256,
-) -> bool {
+pub fn hash_meets_target(digest: &Hash256, target: &Hash256, pow_limit: &Hash256) -> bool {
     is_valid_target(target, pow_limit) && digest <= target
 }
 
