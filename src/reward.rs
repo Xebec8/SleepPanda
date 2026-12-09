@@ -25,7 +25,10 @@ pub fn validate_reward_claim(
 ) -> Result<(), RewardError> {
     let maximum = maximum_block_reward(issued_subsidy, valid_fees)?;
     if claimed_reward > maximum {
-        return Err(RewardError::RewardExceedsMaximum { claimed: claimed_reward, maximum });
+        return Err(RewardError::RewardExceedsMaximum {
+            claimed: claimed_reward,
+            maximum,
+        });
     }
     Ok(())
 }
@@ -58,7 +61,10 @@ mod tests {
         let maximum = maximum_block_reward(0, fees).unwrap();
         assert_eq!(
             validate_reward_claim(0, fees, maximum + 1),
-            Err(RewardError::RewardExceedsMaximum { claimed: maximum + 1, maximum })
+            Err(RewardError::RewardExceedsMaximum {
+                claimed: maximum + 1,
+                maximum
+            })
         );
     }
 
