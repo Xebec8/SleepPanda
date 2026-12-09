@@ -1,0 +1,75 @@
+//! Deterministic monetary-policy primitive for SleepPanda.
+//!
+//! This is an early development component, not a complete node or
+//! cryptocurrency. Amounts are integer atomic units; floating-point amounts
+//! must never be used in consensus calculations.
+
+/// Number of atomic units in one SPND.
+pub const ATOMIC_UNITS_PER_SPND: u128 = 100_000_000;
+/// Hard cap on subsidy issuance: 22,000,000 SPND.
+pub const MAX_SUPPLY: u128 = 22_000_000 * ATOMIC_UNITS_PER_SPND;
+/// Initial issuance tranche: 3,000,000 SPND.
+pub const INITIAL_TRANCHE: u128 = 3_000_000 * ATOMIC_UNITS_PER_SPND;
+/// Initial subsidy: 5 SPND per block.
+pub const INITIAL_SUBSIDY: u128 = 5 * ATOMIC_UNITS_PER_SPND;
+/// Later subsidy: 1 SPND per block.
+pub const LATER_SUBSIDY: u128 = ATOMIC_UNITS_PER_SPND;
+
+/// Maximum newly issued subsidy for the next block, given total subsidy already issued.
+///
+/// The returned amount excludes transaction fees. The caller must validate
+/// that the block reward transaction does not exceed this subsidy plus valid
+/// fees. `issued` must come from validated chain state, not user input.
+/// The final reward is truncated to the exact remaining supply; zero is
+/// returned once the hard cap has been reached.
+pub const fn subsidy_for_next_block(issued: u128) -> u128 {
+    if issued >= MAX_SUPPLY {
+        return 0;
+    }
+
+    let scheduled = if issued < INITIAL_TRANCHE {
+        INITIAL_SUBSIDY
+    } else {
+        LATER_SUBSIDY
+    };
+
+    let remaining = MAX_SUPPLY - issued;
+    if scheduled < remaining { scheduled } else { remaining }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_block_has_five_spnd_subsidy() {
+        assert_eq!(subsidy_for_next_block(0), INITIAL_SUBSIDY);
+    }
+
+    #[test]
+    fn initial_phase_boundary_is_exact() {
+        assert_eq!(subsidy_for_next_block(INITIAL_TRANCHE - INITIAL_SUBSIDY), INITIAL_SUBSIDY);
+        assert_eq!(subsidy_for_next_block(INITIAL_TRANCHE), LATER_SUBSIDY);
+    }
+
+    #[test]
+    fn final_reward_is_capped_to_remaining_supply() {
+        assert_eq!(subsidy_for_next_block(MAX_SUPPLY - 1), 1);
+        assert_eq!(subsidy_for_next_block(MAX_SUPPLY - 7), 7);
+    }
+
+    #[test]
+    fn no_subsidy_after_hard_cap() {
+        assert_eq!(subsidy_for_next_block(MAX_SUPPLY), 0);
+        assert_eq!(subsidy_for_next_block(MAX_SUPPLY + 1), 0);
+    }
+
+    #[test]
+    fn schedule_never_exceeds_remaining_supply() {
+        let samples = [0, 1, INITIAL_TRANCHE - 1, INITIAL_TRANCHE, MAX_SUPPLY - 1, MAX_SUPPLY, u128::MAX];
+        for issued in samples {
+            let reward = subsidy_for_next_block(issued);
+            assert!(reward <= MAX_SUPPLY.saturating_sub(issued));
+        }
+    }
+}
