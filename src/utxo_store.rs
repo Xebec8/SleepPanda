@@ -1421,7 +1421,9 @@ mod journal_tests {
 
         assert!(matches!(
             ChainstateJournal::recover_mixed(&path),
-            Err(UtxoStoreError::MixedJournal(MixedJournalError::ChecksumMismatch))
+            Err(UtxoStoreError::MixedJournal(MixedJournalError::InvalidV2(
+                crate::chainstate_v2_record::V2RecordError::ChecksumMismatch
+            )))
         ));
         assert_eq!(
             fs::metadata(&path).unwrap().len(),
