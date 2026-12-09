@@ -323,7 +323,6 @@ impl UtxoSet {
     }
 }
 
-
 const UNDO_MAGIC: &[u8; 8] = b"SPNDUND1";
 const UNDO_VERSION: u32 = 1;
 const MAX_UNDO_RECORDS: usize = 1_000_000;
@@ -344,15 +343,19 @@ pub enum UndoCodecError {
 
 impl BlockUndo {
     /// Number of ordinary transactions represented by this undo record.
-    pub fn transaction_count(&self) -> usize { self.transactions.len() }
+    pub fn transaction_count(&self) -> usize {
+        self.transactions.len()
+    }
 
     /// Number of coinbase outputs created by the connected block.
-    pub fn coinbase_output_count(&self) -> usize { self.coinbase_created.len() }
+    pub fn coinbase_output_count(&self) -> usize {
+        self.coinbase_created.len()
+    }
 
     /// Encode deterministic, versioned undo data for durable chainstate storage.
     pub fn serialize(&self) -> Result<Vec<u8>, UndoCodecError> {
-        let tx_count = u32::try_from(self.transactions.len())
-            .map_err(|_| UndoCodecError::TooManyRecords)?;
+        let tx_count =
+            u32::try_from(self.transactions.len()).map_err(|_| UndoCodecError::TooManyRecords)?;
         let mut bytes = Vec::new();
         bytes.extend_from_slice(UNDO_MAGIC);
         bytes.extend_from_slice(&UNDO_VERSION.to_le_bytes());
@@ -367,11 +370,7 @@ impl BlockUndo {
             if record_count > MAX_UNDO_RECORDS {
                 return Err(UndoCodecError::TooManyRecords);
             }
-            write_undo_outpoints_and_spent(
-                &mut bytes,
-                &transaction.spent,
-                &transaction.created,
-            )?;
+            write_undo_outpoints_and_spent(&mut bytes, &transaction.spent, &transaction.created)?;
             if bytes.len() > MAX_UNDO_SERIALIZED_BYTES {
                 return Err(UndoCodecError::LengthOverflow);
             }
@@ -496,8 +495,7 @@ fn write_undo_outpoints_and_spent(
         if bytes.len().saturating_add(additional) > MAX_UNDO_SERIALIZED_BYTES {
             return Err(UndoCodecError::LengthOverflow);
         }
-        let script_len =
-            u32::try_from(script.len()).map_err(|_| UndoCodecError::ScriptTooLarge)?;
+        let script_len = u32::try_from(script.len()).map_err(|_| UndoCodecError::ScriptTooLarge)?;
         write_undo_outpoint(bytes, *outpoint);
         bytes.extend_from_slice(&utxo.output.value.to_le_bytes());
         bytes.extend_from_slice(&script_len.to_le_bytes());
@@ -506,10 +504,7 @@ fn write_undo_outpoints_and_spent(
     write_undo_outpoints(bytes, created)
 }
 
-fn write_undo_outpoints(
-    bytes: &mut Vec<u8>,
-    outpoints: &[OutPoint],
-) -> Result<(), UndoCodecError> {
+fn write_undo_outpoints(bytes: &mut Vec<u8>, outpoints: &[OutPoint]) -> Result<(), UndoCodecError> {
     let additional = outpoints
         .len()
         .checked_mul(36)
