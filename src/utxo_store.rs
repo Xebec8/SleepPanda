@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::transaction::{OutPoint, Transaction, TxOutput};
+use crate::chainstate_journal_reader::{scan_mixed_journal, MixedJournalError};
 use crate::utxo::{BlockUndo, UndoCodecError, UtxoError, UtxoSet};
 
 const MAGIC: &[u8; 8] = b"SPNDUTXO";
@@ -40,6 +41,7 @@ pub enum UtxoStoreError {
     Io(io::Error),
     Snapshot(SnapshotError),
     Journal(JournalError),
+    MixedJournal(MixedJournalError),
     Undo(UndoCodecError),
     Utxo(UtxoError),
 }
@@ -47,6 +49,12 @@ pub enum UtxoStoreError {
 impl From<io::Error> for UtxoStoreError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
+    }
+}
+
+impl From<MixedJournalError> for UtxoStoreError {
+    fn from(error: MixedJournalError) -> Self {
+        Self::MixedJournal(error)
     }
 }
 
@@ -476,6 +484,42 @@ pub enum JournalError {
 pub struct ChainstateJournal;
 
 impl ChainstateJournal {
+    /// Recover the latest state from a journal containing legacy v1 frames,
+    /// v2 transition records, or a mixture of both. Only an incomplete final
+    /// frame is truncated; complete invalid records are returned as errors.
+    ///
+    /// This is a read/recovery API. The existing append methods still emit v1
+    /// records and must not be used to append after a v2 disconnect history.
+    pub fn recover_mixed(path: impl AsRef<Path>) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
+        let path = path.as_ref();
+        if !path.exists() {
+            return Ok(None);
+        }
+        let metadata = fs::metadata(path)?;
+        if metadata.len() > MAX_SNAPSHOT_BYTES.saturating_mul(10) {
+            return Err(UtxoStoreError::Journal(JournalError::InvalidLength));
+        }
+        let bytes = fs::read(path)?;
+        let (records, valid_end) = scan_mixed_journal(&bytes)?;
+        if valid_end < bytes.len() {
+            let file = OpenOptions::new().write(true).open(path)?;
+            file.set_len(valid_end as u64)?;
+            file.sync_all()?;
+        }
+        let Some(last) = records.last() else {
+            return Ok(None);
+        };
+        let utxos = decode_snapshot(&last.snapshot)?;
+        Ok(Some(RecoveredChainstate {
+            sequence: last.sequence,
+            height: last.resulting_tip.height,
+            block_hash: last.resulting_tip.hash,
+            cumulative_subsidy_issued: last.resulting_tip.cumulative_subsidy_issued,
+            utxos,
+            undo_payload: last.undo_payload.clone(),
+        }))
+    }
+
     /// Apply a block to a staged UTXO copy, durably journal it, then publish it
     /// to the caller's in-memory set. If validation or journaling fails, the
     /// caller's set is left unchanged.
