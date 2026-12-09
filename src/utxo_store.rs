@@ -84,6 +84,20 @@ impl From<SnapshotError> for UtxoStoreError {
     }
 }
 
+/// Acquire a process-wide exclusive lock associated with a journal path.
+/// The separate lock file is stable across journal truncation/replacement.
+fn acquire_journal_lock(path: &Path) -> io::Result<File> {
+    let mut lock_name = path.as_os_str().to_os_string();
+    lock_name.push(".lock");
+    let lock_file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(PathBuf::from(lock_name))?;
+    lock_file.lock()?;
+    Ok(lock_file)
+}
+
 /// Load and atomically replace a single UTXO snapshot file.
 pub struct UtxoStore;
 
@@ -494,6 +508,11 @@ impl ChainstateJournal {
     /// records and must not be used to append after a v2 disconnect history.
     pub fn recover_mixed(path: impl AsRef<Path>) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
         let path = path.as_ref();
+        let _lock = acquire_journal_lock(path)?;
+        Self::recover_mixed_unlocked(path)
+    }
+
+    fn recover_mixed_unlocked(path: &Path) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
         if !path.exists() {
             return Ok(None);
         }
@@ -541,7 +560,8 @@ impl ChainstateJournal {
         record: &ChainstateV2Record,
     ) -> Result<u64, UtxoStoreError> {
         let path = path.as_ref();
-        let previous = Self::recover_mixed(path)?;
+        let _lock = acquire_journal_lock(path)?;
+        let previous = Self::recover_mixed_unlocked(path)?;
         let (previous_sequence, previous_tip) = match previous.as_ref() {
             Some(last) => (
                 Some(last.sequence),
@@ -724,8 +744,9 @@ impl ChainstateJournal {
             return Err(UtxoStoreError::Journal(JournalError::SnapshotTooLarge));
         }
         let path = path.as_ref();
+        let _lock = acquire_journal_lock(path)?;
         let previous = if path.exists() {
-            Self::recover(path)?.map(|record| record)
+            Self::recover_unlocked(path)?
         } else {
             None
         };
@@ -774,6 +795,11 @@ impl ChainstateJournal {
     /// a complete but corrupted frame is a hard error.
     pub fn recover(path: impl AsRef<Path>) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
         let path = path.as_ref();
+        let _lock = acquire_journal_lock(path)?;
+        Self::recover_unlocked(path)
+    }
+
+    fn recover_unlocked(path: &Path) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
         if !path.exists() {
             return Ok(None);
         }
