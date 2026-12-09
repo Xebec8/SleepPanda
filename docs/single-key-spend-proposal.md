@@ -43,9 +43,12 @@ For each input, in transaction order, the validator:
    resolved previous output, and supplied 32-byte network identifier.
 6. Verifies the exact preimage bytes using strict Ed25519.
 
-The function is read-only: it does not mutate UTXO state. The caller must use
-the consensus-assigned network ID, perform all other transaction checks, and
-apply the UTXO transition only after authorization and all other checks pass.
+The read-only function does not mutate UTXO state. The module also exposes
+`apply_authorized_transaction`, which validates every input first and then
+calls the existing atomic UTXO transaction transition. Its tests cover a
+successful spend and prove that failed authorization or a failed value/state
+transition leaves the UTXO set unchanged. The caller must still use the
+consensus-assigned network ID and perform all remaining transaction checks.
 
 ## Current limits
 
@@ -63,5 +66,6 @@ hashes, or address encoding are defined by this v1 template.
 
 The implementation tests a valid spend and rejection of a different network,
 modified transaction effects, wrong unlocking length, non-canonical locking
-condition, missing UTXO, and duplicate inputs. Additional multi-input and
-full state-transition integration tests are still required before activation.
+condition, missing UTXO, and duplicate inputs. Multi-input coverage, consensus-selected network constants, transaction-ID
+hashing, and integration into block/mempool consensus entry points are still
+required before activation.
