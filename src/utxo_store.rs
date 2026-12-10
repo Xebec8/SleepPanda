@@ -233,9 +233,10 @@ fn encode_snapshot(set: &UtxoSet) -> Result<Vec<u8>, SnapshotError> {
         bytes.extend_from_slice(&utxo.output.value.to_le_bytes());
         bytes.extend_from_slice(&script_len.to_le_bytes());
         bytes.extend_from_slice(script);
-        match utxo.coinbase_origin {
-            None => bytes.push(0),
-            Some(origin) => {
+        match (utxo.origin_metadata_known, utxo.coinbase_origin) {
+            (false, _) => bytes.push(2),
+            (true, None) => bytes.push(0),
+            (true, Some(origin)) => {
                 bytes.push(1);
                 bytes.extend_from_slice(&origin.block_hash);
                 bytes.extend_from_slice(&origin.height.to_le_bytes());
@@ -290,25 +291,28 @@ fn decode_snapshot(bytes: &[u8]) -> Result<UtxoSet, SnapshotError> {
             return Err(SnapshotError::ScriptTooLarge);
         }
         let locking_script = take(payload, &mut cursor, script_len)?.to_vec();
-        let origin = if version == 1 {
-            None
+        let (origin, metadata_known) = if version == 1 {
+            (None, false)
         } else {
             match take(payload, &mut cursor, 1)?[0] {
-                0 => None,
+                0 => (None, true),
                 1 => {
                     let block_hash = take(payload, &mut cursor, 32)?
                         .try_into().map_err(|_| SnapshotError::Truncated)?;
                     let height = read_u64(payload, &mut cursor)?;
-                    Some(CoinbaseOrigin { block_hash, height })
+                    (Some(CoinbaseOrigin { block_hash, height }), true)
                 }
+                2 => (None, false),
                 _ => return Err(SnapshotError::InvalidOriginTag),
             }
         };
         let outpoint = OutPoint { transaction_id, output_index };
         let output = TxOutput { value, locking_script };
-        let inserted = match origin {
-            Some(origin) => set.insert_trusted_with_coinbase_origin(outpoint, output, origin),
-            None => set.insert_trusted(outpoint, output),
+        let inserted = match (origin, metadata_known) {
+            (Some(origin), true) => set.insert_trusted_with_coinbase_origin(outpoint, output, origin),
+            (None, true) => set.insert_trusted(outpoint, output),
+            (None, false) => set.insert_legacy_unknown_origin(outpoint, output),
+            (Some(_), false) => return Err(SnapshotError::InvalidOriginTag),
         };
         inserted.map_err(|_| SnapshotError::DuplicateOutPoint)?;
     }
