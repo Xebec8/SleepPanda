@@ -145,3 +145,12 @@ The maturity-aware entry point is `apply_validated_block_transactions_with_conte
 `src/timestamp.rs` adds `median_time_past` and `validate_candidate_timestamp`. The median is calculated from up to eleven ancestors resolved from the exact candidate-parent branch. Candidate height must equal parent height plus one. The candidate timestamp must be strictly greater than the median and must not exceed adjusted node time plus two hours (with saturating arithmetic at the integer boundary).
 
 This is a reusable consensus primitive, not yet wired into a single full-block acceptance function. The caller remains responsible for obtaining a trustworthy adjusted clock and for validating the configured genesis timestamp.
+
+
+## Contextual block validation orchestrator
+
+`src/block_validation.rs` now provides `validate_and_connect_block`, the first end-to-end orchestration function over the existing consensus primitives. It checks the supported header version and parent, derives candidate height, enforces branch median-time-past and future-time bounds, independently derives the expected target, computes canonical TxIds, checks the transaction Merkle root, selects the RandomX key block from the exact parent branch, recomputes the RandomX digest over the serialized header, and finally invokes the maturity-aware atomic transaction transition.
+
+The returned RandomX digest is the candidate block identifier. On success, the function returns the candidate height, verified fees, and undo record. It deliberately does not insert the candidate into `BranchBlockIndex`: the caller must durably commit the chainstate transition and undo data, then index the block as validated. The caller also supplies trusted network parameters, adjusted time, subsidy already issued, and the network identifier.
+
+This is an initial orchestration layer, not launch-ready consensus. Numeric network parameters and transaction resource limits remain unfrozen; persistence and block-index updates are not yet one crash-atomic operation; no complete block serialization/size policy or reorganization manager is included. The RandomX release/key schedule still require independent consensus review and cross-platform validation.
