@@ -64,3 +64,9 @@ The difficulty module now exposes `retarget_start_height(candidate_height, inter
 ## Candidate-boundary integration tests
 
 `retarget_for_candidate_branch` combines the candidate-height check, periodic-boundary decision, exact-parent ancestry lookup, timestamp-span validation, and target arithmetic. Its tests exercise a non-boundary candidate, two competing parent branches with different elapsed times, and a candidate-height/parent mismatch. These are small deterministic fork fixtures; a full-height 2,016-block integration fixture and independent consensus review remain future work.
+
+### Full 2,016-block boundary fixture
+
+A deterministic integration test now constructs two competing histories through parent height 2,015 and calls `retarget_for_candidate_branch` for candidate height 2,016. It verifies that the main branch (60-second timestamp increments) and alternate branch (61-second increments after the fork) produce distinct integer targets, while using the exact same interval and target parameters. This exercises the production proposal interval, branch-local timestamp ancestry, and retarget arithmetic together.
+
+**Consensus nuance requiring owner review:** with this boundary convention, the sampled timestamps are at heights 0 and 2,015, which span 2,015 timestamp gaps—not 2,016. The proposed target timespan remains `2,016 × 60 = 120,960` seconds, matching Bitcoin's historical endpoint convention relative to its nominal interval. Consequently, a perfectly regular 60-second sequence yields 120,900 elapsed seconds and a very small downward target adjustment at the first boundary. This is intentional in the current Bitcoin-style test, but should be explicitly accepted or changed before consensus is frozen.
