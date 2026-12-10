@@ -95,3 +95,7 @@ Do not advertise the chain as RandomX-secured or release a miner until these poi
 ## Launch gate
 
 This proposal must not be treated as launch-ready. Mainnet requires a selected and audited proof-of-work algorithm, a numeric proof-of-work limit, frozen timestamp and retarget boundary rules, canonical serialization test vectors, complete node validation, and independent review.
+
+## Header target validation prototype
+
+`BlockHeader::validate_target` now rejects a zero network limit, a zero header target, and a target above the configured network limit. `BlockHeader::validate_expected_target` additionally compares the header field byte-for-byte with an independently calculated expected target and rejects a miner-selected easier or otherwise different target. The caller must derive that expected target from validated parent-chain history; these methods do not calculate difficulty, validate timestamps, verify proof of work, or establish that the supplied parent is valid. The target remains a full 32-byte big-endian integer as specified above.
