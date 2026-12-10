@@ -316,6 +316,95 @@ mod tests {
     }
 
     #[test]
+    fn production_interval_boundary_uses_exact_2016_block_parent_branch() {
+        use crate::block_index::{BranchBlockIndex, IndexedBlock};
+
+        fn hash_id(id: u64) -> [u8; 32] {
+            let mut hash = [0; 32];
+            hash[..8].copy_from_slice(&id.to_le_bytes());
+            hash
+        }
+        let mut index = BranchBlockIndex::new();
+        index
+            .insert_genesis(IndexedBlock {
+                hash: hash_id(1),
+                parent_hash: [0; 32],
+                height: 0,
+                timestamp: 1_000_000,
+                target: [0x7f; 32],
+                cumulative_subsidy_issued: 0,
+            })
+            .unwrap();
+
+        let mut main_parent = hash_id(1);
+        let mut fork_parent = hash_id(1);
+        let mut main_tip = main_parent;
+        let mut fork_tip = fork_parent;
+        for height in 1..RETARGET_INTERVAL {
+            let main_hash = hash_id(10_000 + height);
+            index
+                .insert_validated_child(IndexedBlock {
+                    hash: main_hash,
+                    parent_hash: main_parent,
+                    height,
+                    timestamp: 1_000_000 + height * 60,
+                    target: [0x7f; 32],
+                    cumulative_subsidy_issued: 0,
+                })
+                .unwrap();
+            main_parent = main_hash;
+            main_tip = main_hash;
+
+            if height >= 1_000 {
+                let fork_hash = hash_id(100_000 + height);
+                index
+                    .insert_validated_child(IndexedBlock {
+                        hash: fork_hash,
+                        parent_hash: fork_parent,
+                        height,
+                        timestamp: 1_000_000 + 1_000 * 60 + (height - 1_000) * 61,
+                        target: [0x7f; 32],
+                        cumulative_subsidy_issued: 0,
+                    })
+                    .unwrap();
+                fork_parent = fork_hash;
+                fork_tip = fork_hash;
+            } else {
+                fork_parent = main_hash;
+                fork_tip = main_hash;
+            }
+        }
+
+        let main_result = retarget_for_candidate_branch(
+            &index,
+            &main_tip,
+            RETARGET_INTERVAL,
+            RETARGET_INTERVAL,
+            [1_000_000, 0, 0, 0],
+            LIMIT,
+            TARGET_TIMESPAN_SECONDS,
+            MAX_TIMESPAN_FACTOR,
+        )
+        .unwrap()
+        .unwrap();
+        let fork_result = retarget_for_candidate_branch(
+            &index,
+            &fork_tip,
+            RETARGET_INTERVAL,
+            RETARGET_INTERVAL,
+            [1_000_000, 0, 0, 0],
+            LIMIT,
+            TARGET_TIMESPAN_SECONDS,
+            MAX_TIMESPAN_FACTOR,
+        )
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(main_result, [999_503, 0, 0, 0]);
+        assert_eq!(fork_result, [1_007_894, 0, 0, 0]);
+    }
+
+    #[test]
     fn parameterized_retarget_uses_explicit_network_parameters() {
         assert_eq!(
             retarget_with_params([1_000, 0, 0, 0], 30, LIMIT, 120, 4),
