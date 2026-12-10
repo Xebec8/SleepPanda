@@ -24,6 +24,7 @@ use crate::block_index::{BlockIndexError, BranchBlockIndex};
 pub enum DifficultyError {
     ZeroTargetTimespan,
     ZeroAdjustmentFactor,
+    ZeroRetargetInterval,
 }
 
 /// Clamp elapsed time using caller-supplied bounds. This keeps arithmetic
@@ -112,6 +113,25 @@ pub fn retarget_with_params(
     }
 }
 
+/// Return the first sampled height for a Bitcoin-style periodic retarget.
+///
+/// A candidate at an exact interval boundary samples its parent and the
+/// ancestor at `candidate_height - interval`; other heights are not retarget
+/// boundaries. For example, interval 2,016 means candidate height 2,016 uses
+/// parent height 2,015 and start height 0.
+pub fn retarget_start_height(
+    candidate_height: u64,
+    interval: u64,
+) -> Result<Option<u64>, DifficultyError> {
+    if interval == 0 {
+        return Err(DifficultyError::ZeroRetargetInterval);
+    }
+    if candidate_height == 0 || candidate_height % interval != 0 {
+        return Ok(None);
+    }
+    Ok(Some(candidate_height - interval))
+}
+
 /// Errors when deriving a retarget from a particular validated branch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BranchRetargetError {
@@ -142,6 +162,43 @@ pub fn retarget_for_branch(
         max_factor,
     )
     .map_err(BranchRetargetError::Difficulty)
+}
+
+/// Derive a retarget only at the configured periodic boundary, using the
+/// candidate's exact parent branch. `Ok(None)` means no retarget is due.
+pub fn retarget_for_candidate_branch(
+    index: &BranchBlockIndex,
+    parent_hash: &[u8; 32],
+    candidate_height: u64,
+    interval: u64,
+    old_target: U256,
+    pow_limit: U256,
+    target_timespan: u64,
+    max_factor: u64,
+) -> Result<Option<U256>, BranchRetargetError> {
+    let parent = index
+        .get(parent_hash)
+        .ok_or(BranchRetargetError::BlockIndex(BlockIndexError::UnknownParent))?;
+    if parent.height.checked_add(1) != Some(candidate_height) {
+        return Err(BranchRetargetError::BlockIndex(
+            BlockIndexError::CandidateHeightMismatch,
+        ));
+    }
+    let Some(start_height) = retarget_start_height(candidate_height, interval)
+        .map_err(BranchRetargetError::Difficulty)?
+    else {
+        return Ok(None);
+    };
+    retarget_for_branch(
+        index,
+        parent_hash,
+        start_height,
+        old_target,
+        pow_limit,
+        target_timespan,
+        max_factor,
+    )
+    .map(Some)
 }
 
 fn greater_than(a: U256, b: U256) -> bool {
@@ -193,6 +250,15 @@ mod tests {
             retarget_for_branch(&index, &[4; 32], 0, [1_000, 0, 0, 0], LIMIT, 120, 4),
             Ok([1_500, 0, 0, 0])
         );
+    }
+
+    #[test]
+    fn bitcoin_style_boundary_heights_are_explicit() {
+        assert_eq!(retarget_start_height(2_015, 2_016), Ok(None));
+        assert_eq!(retarget_start_height(2_016, 2_016), Ok(Some(0)));
+        assert_eq!(retarget_start_height(4_032, 2_016), Ok(Some(2_016)));
+        assert_eq!(retarget_start_height(0, 2_016), Ok(None));
+        assert_eq!(retarget_start_height(2_016, 0), Err(DifficultyError::ZeroRetargetInterval));
     }
 
     #[test]
