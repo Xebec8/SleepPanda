@@ -53,3 +53,21 @@ does not choose a parent, calculate retarget history, or validate a complete
 block. Callers must not pass a target or proof-of-work limit supplied by a
 miner or peer. Tests cover the matching-target path, a miner-selected target,
 and a work snapshot carrying a different proof-of-work limit.
+
+
+## Parent-branch difficulty entry point
+
+The `validate_candidate_for_branch` entry point removes one important caller
+foot-gun: rather than accepting an arbitrary expected target, it derives the
+expected target itself from the candidate header's parent hash and a
+`BranchBlockIndex` of previously validated blocks. It checks the candidate
+height against that exact parent, applies the configured retarget interval,
+timespan, clamp factor, and network proof-of-work limit, then runs the
+consensus-target gate and RandomX candidate checks.
+
+The caller must supply the active consensus parameters from trusted local
+configuration and an index populated only after full block validation. This
+does not make the index a validator, and it does not validate timestamp
+policy, block body, transactions, reward, or UTXO transitions. Tests cover
+successful branch-derived target validation, an unknown parent, and a
+candidate-height mismatch.
