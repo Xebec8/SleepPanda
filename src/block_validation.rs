@@ -170,6 +170,24 @@ pub fn validate_connect_and_commit_block<E: PowEngine>(
     adjusted_time: u64,
     network_id: &[u8; NETWORK_ID_LENGTH],
 ) -> Result<(ConnectedBlock, u64), BlockValidationError> {
+    let parent = index.get(&header.previous_block_hash)
+        .ok_or(BlockValidationError::UnknownParent)?;
+    // The journal represents the active chainstate, not every side branch.
+    // Refuse to connect from a stale or mismatched in-memory parent snapshot.
+    match UtxoStore::recover(&journal_path).map_err(|_| BlockValidationError::ChainstateStore)? {
+        Some(recovered) => {
+            if recovered.block_hash != parent.hash
+                || recovered.height != parent.height
+                || recovered.cumulative_subsidy_issued != parent.cumulative_subsidy_issued
+                || recovered.utxos != *active_utxos
+            {
+                return Err(BlockValidationError::ChainstateStore);
+            }
+        }
+        None if parent.height != 0 => return Err(BlockValidationError::ChainstateStore),
+        None => {}
+    }
+
     let mut staged_utxos = active_utxos.clone();
     let connected = validate_and_connect_block(
         engine, index, &mut staged_utxos, header, transactions, params,
