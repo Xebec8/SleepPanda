@@ -90,7 +90,7 @@ pub fn decode_work(input: &[u8]) -> Result<MiningWork, ProtocolError> {
     if kind != KIND_WORK {
         return Err(ProtocolError::UnknownMessageKind);
     }
-    if payload.len() < 1 {
+    if payload.len() < 9 {
         return Err(ProtocolError::InvalidPayloadLength);
     }
     let key_len = payload[8] as usize;
