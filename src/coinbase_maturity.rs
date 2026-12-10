@@ -12,6 +12,7 @@ pub const COINBASE_MATURITY: u64 = 100;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CoinbaseMaturityError {
     UnknownCandidateParent,
+    OriginMetadataUnknown,
     UnknownOriginBlock,
     OriginNotOnCandidateBranch,
     CandidateHeightMismatch,
