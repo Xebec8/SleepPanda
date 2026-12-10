@@ -327,6 +327,32 @@ mod tests {
     }
 
     #[test]
+    fn contextual_transition_rejects_unclassified_legacy_outputs() {
+        let key = SigningKey::from_bytes(&[0x3a; 32]);
+        let point = OutPoint { transaction_id: [0x23; 32], output_index: 0 };
+        let mut utxos = UtxoSet::new();
+        utxos.insert_legacy_unknown_origin(
+            point,
+            TxOutput { value: 700_000_000, locking_script: lock_for(&key) },
+        ).unwrap();
+        let mut spend = signed_spend(point);
+        sign(&mut spend, &utxos, &key);
+        let index = maturity_index(100);
+
+        let result = apply_validated_block_transactions_with_context(
+            &mut utxos, &[coinbase(), spend], [0x51; 32], &[[0x52; 32]],
+            0, &NETWORK_ID, &index, &[101; 32], [0xca; 32], 101,
+        );
+        assert_eq!(
+            result,
+            Err(BlockTransactionTransitionError::CoinbaseMaturity(
+                CoinbaseMaturityError::OriginMetadataUnknown
+            ))
+        );
+        assert!(utxos.get(&point).is_some());
+    }
+
+    #[test]
     fn rejects_non_coinbase_first_transaction() {
         let key = SigningKey::from_bytes(&[0x2c; 32]);
         let (mut utxos, point) = funded_utxos(&key);
