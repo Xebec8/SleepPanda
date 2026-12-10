@@ -14,10 +14,10 @@ use crate::chainstate_journal_reader::{scan_mixed_journal, MixedJournalError};
 use crate::chainstate_transition::{ChainTip, ChainstateTransition, TransitionKind};
 use crate::chainstate_v2_record::ChainstateV2Record;
 use crate::transaction::{OutPoint, Transaction, TxOutput};
-use crate::utxo::{BlockUndo, UndoCodecError, UtxoError, UtxoSet};
+use crate::utxo::{BlockUndo, CoinbaseOrigin, UndoCodecError, UtxoError, UtxoSet};
 
 const MAGIC: &[u8; 8] = b"SPNDUTXO";
-const FORMAT_VERSION: u32 = 1;
+const FORMAT_VERSION: u32 = 2;
 const CHECKSUM_BYTES: usize = 8;
 const MAX_RECORDS: u64 = 10_000_000;
 const MAX_SCRIPT_BYTES: usize = 1_048_576;
@@ -35,6 +35,7 @@ pub enum SnapshotError {
     ScriptTooLarge,
     DuplicateOutPoint,
     LengthOverflow,
+    InvalidOriginTag,
 }
 
 /// I/O or snapshot-format failure.
@@ -232,6 +233,14 @@ fn encode_snapshot(set: &UtxoSet) -> Result<Vec<u8>, SnapshotError> {
         bytes.extend_from_slice(&utxo.output.value.to_le_bytes());
         bytes.extend_from_slice(&script_len.to_le_bytes());
         bytes.extend_from_slice(script);
+        match utxo.coinbase_origin {
+            None => bytes.push(0),
+            Some(origin) => {
+                bytes.push(1);
+                bytes.extend_from_slice(&origin.block_hash);
+                bytes.extend_from_slice(&origin.height.to_le_bytes());
+            }
+        }
     }
     let checksum = checksum64(&bytes);
     bytes.extend_from_slice(&checksum.to_le_bytes());
@@ -261,7 +270,7 @@ fn decode_snapshot(bytes: &[u8]) -> Result<UtxoSet, SnapshotError> {
         return Err(SnapshotError::InvalidMagic);
     }
     let version = read_u32(payload, &mut cursor)?;
-    if version != FORMAT_VERSION {
+    if version != 1 && version != FORMAT_VERSION {
         return Err(SnapshotError::UnsupportedVersion(version));
     }
     let count = read_u64(payload, &mut cursor)?;
@@ -281,18 +290,27 @@ fn decode_snapshot(bytes: &[u8]) -> Result<UtxoSet, SnapshotError> {
             return Err(SnapshotError::ScriptTooLarge);
         }
         let locking_script = take(payload, &mut cursor, script_len)?.to_vec();
-        let outpoint = OutPoint {
-            transaction_id,
-            output_index,
+        let origin = if version == 1 {
+            None
+        } else {
+            match take(payload, &mut cursor, 1)?[0] {
+                0 => None,
+                1 => {
+                    let block_hash = take(payload, &mut cursor, 32)?
+                        .try_into().map_err(|_| SnapshotError::Truncated)?;
+                    let height = read_u64(payload, &mut cursor)?;
+                    Some(CoinbaseOrigin { block_hash, height })
+                }
+                _ => return Err(SnapshotError::InvalidOriginTag),
+            }
         };
-        set.insert_trusted(
-            outpoint,
-            TxOutput {
-                value,
-                locking_script,
-            },
-        )
-        .map_err(|_| SnapshotError::DuplicateOutPoint)?;
+        let outpoint = OutPoint { transaction_id, output_index };
+        let output = TxOutput { value, locking_script };
+        let inserted = match origin {
+            Some(origin) => set.insert_trusted_with_coinbase_origin(outpoint, output, origin),
+            None => set.insert_trusted(outpoint, output),
+        };
+        inserted.map_err(|_| SnapshotError::DuplicateOutPoint)?;
     }
     if cursor != payload.len() {
         return Err(SnapshotError::TrailingBytes);
@@ -371,6 +389,23 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn snapshot_roundtrips_coinbase_origin_metadata() {
+        let path = test_path();
+        let mut set = UtxoSet::new();
+        let point = OutPoint { transaction_id: [0x71; 32], output_index: 2 };
+        let origin = CoinbaseOrigin { block_hash: [0x72; 32], height: 321 };
+        set.insert_trusted_with_coinbase_origin(
+            point,
+            TxOutput { value: 42, locking_script: vec![0x51] },
+            origin,
+        ).unwrap();
+        UtxoStore::save_atomic(&path, &set).unwrap();
+        let loaded = UtxoStore::load(&path).unwrap();
+        assert_eq!(loaded.get(&point).unwrap().coinbase_origin, Some(origin));
+        let _ = fs::remove_file(path);
+    }
+
     fn snapshot_roundtrip_preserves_deterministic_utxo_state() {
         let path = test_path();
         let mut set = UtxoSet::new();
