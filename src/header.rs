@@ -39,6 +39,7 @@ pub enum HeaderTargetError {
     ZeroNetworkPowLimit,
     ZeroTarget,
     TargetAboveNetworkPowLimit,
+    UnexpectedTarget,
 }
 
 impl BlockHeader {
@@ -54,6 +55,28 @@ impl BlockHeader {
         }
         if self.target > *pow_limit {
             return Err(HeaderTargetError::TargetAboveNetworkPowLimit);
+        }
+        Ok(())
+    }
+
+    /// Validate the encoded target against the independently calculated
+    /// consensus target for this candidate. The expected target must be
+    /// derived from validated parent-chain history by the caller.
+    pub fn validate_expected_target(
+        &self,
+        expected_target: &Hash256,
+        pow_limit: &Hash256,
+    ) -> Result<(), HeaderTargetError> {
+        self.validate_target(pow_limit)?;
+        if !crate::pow::is_valid_target(expected_target, pow_limit) {
+            return Err(if is_zero(expected_target) {
+                HeaderTargetError::ZeroTarget
+            } else {
+                HeaderTargetError::TargetAboveNetworkPowLimit
+            });
+        }
+        if self.target != *expected_target {
+            return Err(HeaderTargetError::UnexpectedTarget);
         }
         Ok(())
     }
@@ -120,6 +143,19 @@ mod tests {
         assert_eq!(
             header.validate_target(&[0x22; 32]),
             Err(HeaderTargetError::TargetAboveNetworkPowLimit)
+        );
+    }
+
+    #[test]
+    fn rejects_miner_selected_target_different_from_expected_target() {
+        let header = sample_header();
+        assert_eq!(
+            header.validate_expected_target(&[0x33; 32], &[0x44; 32]),
+            Ok(())
+        );
+        assert_eq!(
+            header.validate_expected_target(&[0x34; 32], &[0x44; 32]),
+            Err(HeaderTargetError::UnexpectedTarget)
         );
     }
 
