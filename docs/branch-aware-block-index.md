@@ -37,3 +37,12 @@ A future validated chain manager should:
 6. Invalidate all outstanding mining work if the selected parent or its ancestry changes.
 
 The index is currently in-memory only. It has no persistence, pruning, synchronization, concurrency control, or fork-choice policy. It must be rebuilt from validated durable block data after restart.
+
+
+## Branch-specific timestamp observations
+
+The index also exposes `timestamp_span(tip_hash, start_height)`. It resolves the start block by walking back from the exact tip hash, then returns both endpoint heights/timestamps and their checked elapsed seconds. This prevents a caller from accidentally combining a timestamp from one fork with a timestamp from another fork.
+
+The helper rejects an unknown tip, a start height above the tip, a missing ancestor, and a decreasing timestamp span. It does not decide which heights a retarget should sample or whether equal timestamps are permitted by the eventual timestamp rules. Those are consensus choices still requiring explicit specification. In particular, the draft's 2,016-block cadence and 120,960-second target timespan need precise endpoint semantics before this helper is wired into `retarget`.
+
+Tests cover two competing branches whose same-height blocks have different timestamps, plus invalid ranges and decreasing observations.
