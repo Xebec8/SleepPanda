@@ -46,3 +46,5 @@ The index also exposes `timestamp_span(tip_hash, start_height)`. It resolves the
 The helper rejects an unknown tip, a start height above the tip, a missing ancestor, and a decreasing timestamp span. It does not decide which heights a retarget should sample or whether equal timestamps are permitted by the eventual timestamp rules. Those are consensus choices still requiring explicit specification. In particular, the draft's 2,016-block cadence and 120,960-second target timespan need precise endpoint semantics before this helper is wired into `retarget`.
 
 Tests cover two competing branches whose same-height blocks have different timestamps, plus invalid ranges and decreasing observations.
+
+`timestamp_span` also checks each adjacent parent/child timestamp along the selected branch. Endpoint-only subtraction is insufficient because an intermediate block could move backwards while the overall interval remains positive. The helper rejects that history with `NonMonotonicTimestamps`.
