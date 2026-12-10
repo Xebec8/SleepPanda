@@ -316,6 +316,40 @@ mod tests {
     }
 
     #[test]
+    fn journal_commit_publishes_utxos_and_index_only_after_durable_append() {
+        let mut index = index();
+        let mut utxos = UtxoSet::new();
+        let transactions = vec![coinbase()];
+        let txid = transaction_id(&transactions[0], params().transaction_limits).unwrap();
+        let header = BlockHeader {
+            version: 1,
+            previous_block_hash: [1; 32],
+            transaction_merkle_root: transaction_merkle_root(&[txid]).unwrap(),
+            timestamp: 1_001,
+            target: [0xff; 32],
+            nonce: 0,
+        };
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("spnd-chainstate-{}-{nonce}.wal", std::process::id()));
+        let (connected, sequence) = validate_connect_and_commit_block(
+            &AcceptAll, &mut index, &mut utxos, &path, &header, &transactions,
+            &params(), 1_001, &[0x51; NETWORK_ID_LENGTH],
+        ).unwrap();
+        assert_eq!(sequence, 0);
+        assert_eq!(index.get(&connected.block_hash).unwrap().height, 1);
+        assert_eq!(index.get(&connected.block_hash).unwrap().cumulative_subsidy_issued, 500_000_000);
+        let recovered = UtxoStore::recover(&path).unwrap().unwrap();
+        assert_eq!(recovered.block_hash, connected.block_hash);
+        assert_eq!(recovered.utxos, utxos);
+        assert_eq!(recovered.cumulative_subsidy_issued, 500_000_000);
+        let _ = std::fs::remove_file(&path);
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        let _ = std::fs::remove_file(std::path::PathBuf::from(lock_path));
+    }
+
+    #[test]
     fn derives_subsidy_limit_from_validated_parent_history() {
         let index = index_with_issued(crate::MAX_SUPPLY);
         let transactions = vec![coinbase()];
