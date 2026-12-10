@@ -125,6 +125,35 @@ impl BranchBlockIndex {
         Ok(current)
     }
 
+    /// Return the timestamp span between two heights on one exact branch.
+    ///
+    /// This deliberately does not decide which heights a consensus retarget
+    /// should sample. The caller supplies the start height after the network's
+    /// retarget boundary semantics have been frozen.
+    pub fn timestamp_span(
+        &self,
+        tip_hash: &[u8; 32],
+        start_height: u64,
+    ) -> Result<TimestampSpan, BlockIndexError> {
+        let end = self
+            .blocks
+            .get(tip_hash)
+            .ok_or(BlockIndexError::UnknownParent)?;
+        let start = self.ancestor_at_height(tip_hash, start_height)?;
+        let elapsed_seconds = end
+            .timestamp
+            .checked_sub(start.timestamp)
+            .ok_or(BlockIndexError::NonMonotonicTimestamps)?;
+
+        Ok(TimestampSpan {
+            start_height,
+            start_timestamp: start.timestamp,
+            end_height: end.height,
+            end_timestamp: end.timestamp,
+            elapsed_seconds,
+        })
+    }
+
     /// Resolve the RandomX key-block identifier for a candidate extending the
     /// exact supplied parent branch.
     pub fn randomx_key_block_hash_for_candidate(
@@ -260,6 +289,52 @@ mod tests {
         assert_eq!(
             index.ancestor_at_height(&[99; 32], 0),
             Err(BlockIndexError::UnknownParent)
+        );
+    }
+
+    #[test]
+    fn timestamp_span_uses_the_requested_fork_ancestry() {
+        let index = forked_index();
+        assert_eq!(
+            index.timestamp_span(&[5; 32], 2).unwrap(),
+            TimestampSpan {
+                start_height: 2,
+                start_timestamp: 1_120,
+                end_height: 3,
+                end_timestamp: 1_180,
+                elapsed_seconds: 60,
+            }
+        );
+        assert_eq!(
+            index.timestamp_span(&[6; 32], 2).unwrap(),
+            TimestampSpan {
+                start_height: 2,
+                start_timestamp: 1_125,
+                end_height: 3,
+                end_timestamp: 1_185,
+                elapsed_seconds: 60,
+            }
+        );
+    }
+
+    #[test]
+    fn timestamp_span_rejects_start_height_above_tip() {
+        let index = forked_index();
+        assert_eq!(
+            index.timestamp_span(&[5; 32], 4),
+            Err(BlockIndexError::RequestedHeightAboveTip)
+        );
+    }
+
+    #[test]
+    fn timestamp_span_rejects_non_monotonic_observations() {
+        let mut index = forked_index();
+        index
+            .insert_validated_child(block(7, 5, 4, 1_170, 20))
+            .unwrap();
+        assert_eq!(
+            index.timestamp_span(&[7; 32], 2),
+            Err(BlockIndexError::NonMonotonicTimestamps)
         );
     }
 
