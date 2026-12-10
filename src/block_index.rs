@@ -151,6 +151,22 @@ impl BranchBlockIndex {
             .get(tip_hash)
             .ok_or(BlockIndexError::UnknownParent)?;
         let start = self.ancestor_at_height(tip_hash, start_height)?;
+
+        // Validate every adjacent timestamp on the selected branch, not only
+        // the endpoints: an intermediate block may move backwards while the
+        // total span remains positive.
+        let mut child = end;
+        while child.height > start_height {
+            let parent = self
+                .blocks
+                .get(&child.parent_hash)
+                .ok_or(BlockIndexError::MissingAncestor)?;
+            if child.timestamp < parent.timestamp {
+                return Err(BlockIndexError::NonMonotonicTimestamps);
+            }
+            child = parent;
+        }
+
         let elapsed_seconds = end
             .timestamp
             .checked_sub(start.timestamp)
