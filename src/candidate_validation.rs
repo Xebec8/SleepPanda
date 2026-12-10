@@ -6,6 +6,7 @@
 //! not full block validation: a node must still validate the block body,
 //! transactions, timestamps, parent, expected difficulty, and chain state.
 
+use crate::header::HeaderTargetError;
 use crate::pow::Hash256;
 use crate::pow_engine::{check_header_pow, PowEngine};
 use crate::work_protocol::{CandidateBlock, MiningWork};
@@ -19,6 +20,31 @@ pub enum CandidateValidationError {
     DigestMismatch,
     InsufficientProofOfWork,
     ProofOfWorkEngineFailure,
+    HeaderTargetInvalid(HeaderTargetError),
+    WorkPowLimitMismatch,
+}
+
+/// Validate a miner candidate only after checking that the issued header
+/// carries the independently derived consensus target. The expected target
+/// must be calculated by trusted node code from the candidate's exact parent
+/// branch; this function does not derive difficulty history itself.
+pub fn validate_candidate_with_expected_target<E: PowEngine>(
+    engine: &E,
+    issued_work: &MiningWork,
+    candidate: &CandidateBlock,
+    expected_target: &Hash256,
+    network_pow_limit: &Hash256,
+) -> Result<Hash256, CandidateValidationError> {
+    if issued_work.pow_limit != *network_pow_limit {
+        return Err(CandidateValidationError::WorkPowLimitMismatch);
+    }
+
+    issued_work
+        .header
+        .validate_expected_target(expected_target, network_pow_limit)
+        .map_err(CandidateValidationError::HeaderTargetInvalid)?;
+
+    validate_candidate(engine, issued_work, candidate)
 }
 
 /// Independently validate a candidate against the exact work snapshot issued
@@ -111,6 +137,57 @@ mod tests {
             header,
             digest,
         }
+    }
+
+    #[test]
+    fn expected_target_gate_accepts_consensus_target_then_checks_pow() {
+        let issued = work();
+        let digest = [0x10; 32];
+        let submitted = candidate(&issued, 100, digest);
+        assert_eq!(
+            validate_candidate_with_expected_target(
+                &FixedDigest(digest),
+                &issued,
+                &submitted,
+                &[0x20; 32],
+                &[0xff; 32],
+            ),
+            Ok(digest)
+        );
+    }
+
+    #[test]
+    fn expected_target_gate_rejects_miner_selected_target() {
+        let issued = work();
+        let submitted = candidate(&issued, 100, [0x10; 32]);
+        assert_eq!(
+            validate_candidate_with_expected_target(
+                &FixedDigest([0x10; 32]),
+                &issued,
+                &submitted,
+                &[0x21; 32],
+                &[0xff; 32],
+            ),
+            Err(CandidateValidationError::HeaderTargetInvalid(
+                HeaderTargetError::UnexpectedTarget
+            ))
+        );
+    }
+
+    #[test]
+    fn expected_target_gate_rejects_work_with_untrusted_pow_limit() {
+        let issued = work();
+        let submitted = candidate(&issued, 100, [0x10; 32]);
+        assert_eq!(
+            validate_candidate_with_expected_target(
+                &FixedDigest([0x10; 32]),
+                &issued,
+                &submitted,
+                &[0x20; 32],
+                &[0xfe; 32],
+            ),
+            Err(CandidateValidationError::WorkPowLimitMismatch)
+        );
     }
 
     #[test]
