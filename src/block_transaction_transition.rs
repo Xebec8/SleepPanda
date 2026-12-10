@@ -100,16 +100,16 @@ fn apply_validated_block_transactions_inner(
     {
         if let Some((index, parent_hash, _, candidate_height)) = block_context {
             for input in &transaction.inputs {
-                if let Some(origin) = staged.get(&input.previous_output)
-                    .and_then(|utxo| utxo.coinbase_origin)
-                {
-                    validate_coinbase_maturity(
-                        index, &origin.block_hash, parent_hash, candidate_height,
-                    ).map_err(BlockTransactionTransitionError::CoinbaseMaturity)?;
-                    if origin.height > candidate_height {
+                if let Some(utxo) = staged.get(&input.previous_output) {
+                    if !utxo.origin_metadata_known {
                         return Err(BlockTransactionTransitionError::CoinbaseMaturity(
-                            CoinbaseMaturityError::OriginNotOnCandidateBranch,
+                            CoinbaseMaturityError::OriginMetadataUnknown,
                         ));
+                    }
+                    if let Some(origin) = utxo.coinbase_origin {
+                        validate_coinbase_maturity(
+                            index, &origin.block_hash, parent_hash, candidate_height,
+                        ).map_err(BlockTransactionTransitionError::CoinbaseMaturity)?;
                     }
                 }
             }
