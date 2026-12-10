@@ -153,6 +153,7 @@ pub enum BranchRetargetError {
     BlockIndex(BlockIndexError),
     Difficulty(DifficultyError),
     InvalidParentTarget,
+    ParentTargetAbovePowLimit,
     InvalidPowLimit,
     HeaderTarget(HeaderTargetError),
 }
@@ -257,12 +258,14 @@ pub fn expected_target_for_candidate_branch(
     let parent = index
         .get(parent_hash)
         .ok_or(BranchRetargetError::BlockIndex(BlockIndexError::UnknownParent))?;
+    if *pow_limit == [0; 32] {
+        return Err(BranchRetargetError::InvalidPowLimit);
+    }
+    if parent.target == [0; 32] {
+        return Err(BranchRetargetError::InvalidParentTarget);
+    }
     if !is_valid_target(&parent.target, pow_limit) {
-        return Err(if parent.target == [0; 32] {
-            BranchRetargetError::InvalidParentTarget
-        } else {
-            BranchRetargetError::InvalidPowLimit
-        });
+        return Err(BranchRetargetError::ParentTargetAbovePowLimit);
     }
 
     let old_target = target_to_u256(&parent.target);
@@ -324,6 +327,100 @@ mod tests {
     use super::*;
 
     const LIMIT: U256 = [u64::MAX; 4];
+
+    #[test]
+    fn big_endian_target_conversions_round_trip_across_all_limbs() {
+        let target = [
+            0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x10, 0x32, 0x54, 0x76, 0x98,
+            0xba, 0xdc, 0xfe, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa,
+            0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x00,
+        ];
+        assert_eq!(u256_to_target(target_to_u256(&target)), target);
+    }
+
+    #[test]
+    fn expected_candidate_target_uses_parent_target_and_exact_branch() {
+        use crate::block_index::{BranchBlockIndex, IndexedBlock};
+
+        let mut index = BranchBlockIndex::new();
+        let target = [0x20; 32];
+        index
+            .insert_genesis(IndexedBlock {
+                hash: [1; 32],
+                parent_hash: [0; 32],
+                height: 0,
+                timestamp: 1_000,
+                target,
+                cumulative_subsidy_issued: 0,
+            })
+            .unwrap();
+        index
+            .insert_validated_child(IndexedBlock {
+                hash: [2; 32],
+                parent_hash: [1; 32],
+                height: 1,
+                timestamp: 1_060,
+                target,
+                cumulative_subsidy_issued: 0,
+            })
+            .unwrap();
+
+        // Height 2 is not a boundary for interval 3: inherit parent target.
+        assert_eq!(
+            expected_target_for_candidate_branch(
+                &index, &[2; 32], 2, 3, &[0x40; 32], 120, 4
+            ),
+            Ok(target)
+        );
+    }
+
+    #[test]
+    fn candidate_header_target_is_checked_against_parent_branch_result() {
+        use crate::block_index::{BranchBlockIndex, IndexedBlock};
+
+        let mut index = BranchBlockIndex::new();
+        let target = [0x20; 32];
+        index
+            .insert_genesis(IndexedBlock {
+                hash: [1; 32],
+                parent_hash: [0; 32],
+                height: 0,
+                timestamp: 1_000,
+                target,
+                cumulative_subsidy_issued: 0,
+            })
+            .unwrap();
+        index
+            .insert_validated_child(IndexedBlock {
+                hash: [2; 32],
+                parent_hash: [1; 32],
+                height: 1,
+                timestamp: 1_060,
+                target,
+                cumulative_subsidy_issued: 0,
+            })
+            .unwrap();
+
+        let mut header = BlockHeader {
+            version: 1,
+            previous_block_hash: [2; 32],
+            transaction_merkle_root: [3; 32],
+            timestamp: 1_120,
+            target,
+            nonce: 0,
+        };
+        assert_eq!(
+            validate_candidate_header_target(&index, &header, 2, 3, &[0x40; 32], 120, 4),
+            Ok(())
+        );
+        header.target = [0x21; 32];
+        assert_eq!(
+            validate_candidate_header_target(&index, &header, 2, 3, &[0x40; 32], 120, 4),
+            Err(BranchRetargetError::HeaderTarget(
+                HeaderTargetError::UnexpectedTarget
+            ))
+        );
+    }
 
     #[test]
     fn branch_retarget_uses_timestamp_history_from_exact_parent() {
