@@ -17,6 +17,8 @@ pub const MAX_TIMESPAN_FACTOR: u64 = 4;
 /// Unsigned 256-bit integer represented as four little-endian 64-bit limbs.
 pub type U256 = [u64; 4];
 
+use crate::block_index::{BlockIndexError, BranchBlockIndex};
+
 /// Errors returned by parameterized difficulty arithmetic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DifficultyError {
@@ -110,6 +112,38 @@ pub fn retarget_with_params(
     }
 }
 
+/// Errors when deriving a retarget from a particular validated branch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BranchRetargetError {
+    BlockIndex(BlockIndexError),
+    Difficulty(DifficultyError),
+}
+
+/// Resolve the timestamp window from the supplied parent branch and calculate
+/// its next target. The caller supplies start_height explicitly so this helper
+/// does not silently choose network retarget boundary semantics.
+pub fn retarget_for_branch(
+    index: &BranchBlockIndex,
+    parent_hash: &[u8; 32],
+    start_height: u64,
+    old_target: U256,
+    pow_limit: U256,
+    target_timespan: u64,
+    max_factor: u64,
+) -> Result<U256, BranchRetargetError> {
+    let span = index
+        .timestamp_span(parent_hash, start_height)
+        .map_err(BranchRetargetError::BlockIndex)?;
+    retarget_with_params(
+        old_target,
+        span.elapsed_seconds,
+        pow_limit,
+        target_timespan,
+        max_factor,
+    )
+    .map_err(BranchRetargetError::Difficulty)
+}
+
 fn greater_than(a: U256, b: U256) -> bool {
     for i in (0..4).rev() {
         if a[i] > b[i] {
@@ -127,6 +161,39 @@ mod tests {
     use super::*;
 
     const LIMIT: U256 = [u64::MAX; 4];
+
+    #[test]
+    fn branch_retarget_uses_timestamp_history_from_exact_parent() {
+        use crate::block_index::{BranchBlockIndex, IndexedBlock};
+
+        let mut index = BranchBlockIndex::new();
+        let make = |hash, parent, height, timestamp| IndexedBlock {
+            hash: [hash; 32],
+            parent_hash: [parent; 32],
+            height,
+            timestamp,
+            target: [0x7f; 32],
+            cumulative_subsidy_issued: 0,
+        };
+        index
+            .insert_genesis(IndexedBlock {
+                parent_hash: [0; 32],
+                ..make(1, 0, 0, 1_000)
+            })
+            .unwrap();
+        index.insert_validated_child(make(2, 1, 1, 1_060)).unwrap();
+        index.insert_validated_child(make(3, 2, 2, 1_120)).unwrap();
+        index.insert_validated_child(make(4, 2, 2, 1_180)).unwrap();
+
+        assert_eq!(
+            retarget_for_branch(&index, &[3; 32], 0, [1_000, 0, 0, 0], LIMIT, 120, 4),
+            Ok([1_000, 0, 0, 0])
+        );
+        assert_eq!(
+            retarget_for_branch(&index, &[4; 32], 0, [1_000, 0, 0, 0], LIMIT, 120, 4),
+            Ok([1_500, 0, 0, 0])
+        );
+    }
 
     #[test]
     fn parameterized_retarget_uses_explicit_network_parameters() {
