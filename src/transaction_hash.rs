@@ -41,11 +41,7 @@ impl From<TransactionError> for TransactionHashError {
     }
 }
 
-fn append(
-    bytes: &mut Vec<u8>,
-    field: &[u8],
-    max_size: usize,
-) -> Result<(), TransactionHashError> {
+fn append(bytes: &mut Vec<u8>, field: &[u8], max_size: usize) -> Result<(), TransactionHashError> {
     let new_len = bytes
         .len()
         .checked_add(field.len())
@@ -69,43 +65,75 @@ fn canonical_transaction(
         return Err(TransactionHashError::TooManyOutputs);
     }
 
-    let input_count = u32::try_from(transaction.inputs.len())
-        .map_err(|_| TransactionHashError::TooManyInputs)?;
+    let input_count =
+        u32::try_from(transaction.inputs.len()).map_err(|_| TransactionHashError::TooManyInputs)?;
     let output_count = u32::try_from(transaction.outputs.len())
         .map_err(|_| TransactionHashError::TooManyOutputs)?;
 
     let mut bytes = Vec::new();
-    append(&mut bytes, &transaction.version.to_le_bytes(), limits.max_encoded_bytes)?;
-    append(&mut bytes, &input_count.to_le_bytes(), limits.max_encoded_bytes)?;
+    append(
+        &mut bytes,
+        &transaction.version.to_le_bytes(),
+        limits.max_encoded_bytes
+    )?;
+    append(
+        &mut bytes,
+        &input_count.to_le_bytes(),
+        limits.max_encoded_bytes
+    )?;
 
     for input in &transaction.inputs {
         if include_unlocking_data && input.unlocking_data.len() > limits.max_unlocking_data_bytes {
             return Err(TransactionHashError::UnlockingDataTooLarge);
         }
-        append(&mut bytes, &input.previous_output.transaction_id, limits.max_encoded_bytes)?;
-        append(&mut bytes, &input.previous_output.output_index.to_le_bytes(), limits.max_encoded_bytes)?;
+        append(
+        &mut bytes,
+            &input.previous_output.transaction_id,
+            limits.max_encoded_bytes
+    )?;
+        append(
+        &mut bytes,
+            &input.previous_output.output_index.to_le_bytes(),
+            limits.max_encoded_bytes
+    )?;
         if include_unlocking_data {
             let len = u32::try_from(input.unlocking_data.len())
                 .map_err(|_| TransactionHashError::UnlockingDataTooLarge)?;
             append(&mut bytes, &len.to_le_bytes(), limits.max_encoded_bytes)?;
             append(&mut bytes, &input.unlocking_data, limits.max_encoded_bytes)?;
         }
-        append(&mut bytes, &input.sequence.to_le_bytes(), limits.max_encoded_bytes)?;
+        append(
+        &mut bytes,
+            &input.sequence.to_le_bytes(),
+            limits.max_encoded_bytes
+    )?;
     }
 
-    append(&mut bytes, &output_count.to_le_bytes(), limits.max_encoded_bytes)?;
+    append(
+        &mut bytes,
+        &output_count.to_le_bytes(),
+        limits.max_encoded_bytes
+    )?;
     for output in &transaction.outputs {
         if output.locking_script.len() > limits.max_locking_script_bytes {
             return Err(TransactionHashError::ScriptTooLarge);
         }
         let len = u32::try_from(output.locking_script.len())
             .map_err(|_| TransactionHashError::ScriptTooLarge)?;
-        append(&mut bytes, &output.value.to_le_bytes(), limits.max_encoded_bytes)?;
+        append(
+        &mut bytes,
+            &output.value.to_le_bytes(),
+            limits.max_encoded_bytes
+    )?;
         append(&mut bytes, &len.to_le_bytes(), limits.max_encoded_bytes)?;
         append(&mut bytes, &output.locking_script, limits.max_encoded_bytes)?;
     }
 
-    append(&mut bytes, &transaction.lock_time.to_le_bytes(), limits.max_encoded_bytes)?;
+    append(
+        &mut bytes,
+        &transaction.lock_time.to_le_bytes(),
+        limits.max_encoded_bytes
+    )?;
     Ok(bytes)
 }
 
@@ -196,7 +224,10 @@ mod tests {
         let mut tx = sample();
         let expected = serialize_unsigned_transaction(&tx, LIMITS).unwrap();
         tx.inputs[0].unlocking_data = vec![0x01, 0x02, 0x03, 0x04];
-        assert_eq!(serialize_unsigned_transaction(&tx, LIMITS).unwrap(), expected);
+        assert_eq!(
+            serialize_unsigned_transaction(&tx, LIMITS).unwrap(),
+            expected
+        );
         assert_eq!(expected.len(), 88 - TXID_DOMAIN.len());
     }
 
