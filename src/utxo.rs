@@ -18,6 +18,8 @@ pub struct Utxo {
     pub output: TxOutput,
     /// Present only for outputs created by a coinbase transaction in a known block.
     pub coinbase_origin: Option<CoinbaseOrigin>,
+    /// False when legacy state lacks enough information to classify this output safely.
+    pub origin_metadata_known: bool,
 }
 
 /// Trusted creation location for a coinbase output.
@@ -120,7 +122,7 @@ impl UtxoSet {
         if self.entries.contains_key(&outpoint) {
             return Err(UtxoError::OutputAlreadyExists(outpoint));
         }
-        self.entries.insert(outpoint, Utxo { output, coinbase_origin: None });
+        self.entries.insert(outpoint, Utxo { output, coinbase_origin: None, origin_metadata_known: true });
         Ok(())
     }
 
