@@ -157,10 +157,7 @@ mod tests {
                 CandidateValidationError::StaleJob
             ))
         );
-        assert_eq!(
-            registry.active_work().unwrap().job_id,
-            replacement.job_id
-        );
+        assert_eq!(registry.active_work().unwrap().job_id, replacement.job_id);
     }
 
     #[test]
@@ -187,10 +184,7 @@ mod tests {
             registry.validate(&FixedDigest([0x10; 32]), &candidate(&issued)),
             Err(WorkRegistryError::NoActiveJob)
         );
-        assert_eq!(
-            registry.active_work(),
-            Err(WorkRegistryError::NoActiveJob)
-        );
+        assert_eq!(registry.active_work(), Err(WorkRegistryError::NoActiveJob));
         assert_eq!(
             registry.publish(work(1)),
             Err(WorkRegistryError::JobIdNotIncreasing)
