@@ -22,6 +22,7 @@ pub mod pow_engine;
 pub mod randomx;
 pub mod randomx_config;
 pub mod randomx_schedule;
+pub mod reorganization;
 pub mod reward;
 pub mod signature;
 pub mod signing;
