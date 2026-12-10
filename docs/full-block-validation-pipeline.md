@@ -129,3 +129,11 @@ The feature branch now includes:
 - `src/block_transaction_transition.rs`: composes those structural checks with the existing Ed25519 input-authorization primitive and atomic UTXO block transition. It preflights ordinary transactions in block order against a private evolving UTXO copy, allowing later ordinary transactions to spend earlier ordinary outputs while keeping current-block coinbase outputs unavailable. It then applies the existing atomic block transition and returns undo data.
 
 The composition function accepts caller-supplied transaction IDs. The caller remains responsible for deriving those IDs using the approved canonical TxId function. It also does not yet enforce coinbase maturity, block/header/PoW validity, timestamp rules, Merkle-root matching, configured resource limits, or persistent chainstate atomicity. It is a transaction-stage building block, not full block acceptance.
+
+## Coinbase-origin metadata and maturity integration
+
+UTXO entries now carry optional trusted `CoinbaseOrigin { block_hash, height }` metadata. The contextual block-connect API tags newly created coinbase outputs with the candidate block's origin. The contextual transaction transition checks every spent coinbase output against the exact candidate-parent branch and enforces the approved 100-block maturity threshold before signature preflight or state mutation.
+
+The metadata is retained in transaction undo records (undo codec version 2) and UTXO snapshots (snapshot format version 2). Snapshot decoding remains compatible with version 1 files; legacy entries load without coinbase-origin metadata and therefore cannot be mistaken for known coinbase outputs. New snapshots preserve the metadata across restart.
+
+The maturity-aware entry point is `apply_validated_block_transactions_with_context`. Callers must supply a trusted branch index containing only fully validated ancestors, plus the actual candidate hash and height. The older context-free transition remains available for low-level tests/prototyping and does not enforce maturity; production block acceptance must use the contextual entry point. Full block validation and persistent chainstate transaction integration remain incomplete.
