@@ -124,6 +124,23 @@ impl UtxoSet {
         Ok(())
     }
 
+    /// Insert a trusted output while preserving its validated coinbase origin.
+    pub fn insert_trusted_with_coinbase_origin(
+        &mut self,
+        outpoint: OutPoint,
+        output: TxOutput,
+        origin: CoinbaseOrigin,
+    ) -> Result<(), UtxoError> {
+        if self.entries.contains_key(&outpoint) {
+            return Err(UtxoError::OutputAlreadyExists(outpoint));
+        }
+        self.entries.insert(outpoint, Utxo {
+            output,
+            coinbase_origin: Some(origin),
+        });
+        Ok(())
+    }
+
     /// Atomically consume inputs and create outputs for a non-coinbase tx.
     ///
     /// Returns the fee. Use `apply_transaction_with_undo` when a caller needs
