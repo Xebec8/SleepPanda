@@ -74,12 +74,12 @@ fn canonical_transaction(
     append(
         &mut bytes,
         &transaction.version.to_le_bytes(),
-        limits.max_encoded_bytes
+        limits.max_encoded_bytes,
     )?;
     append(
         &mut bytes,
         &input_count.to_le_bytes(),
-        limits.max_encoded_bytes
+        limits.max_encoded_bytes,
     )?;
 
     for input in &transaction.inputs {
@@ -87,15 +87,15 @@ fn canonical_transaction(
             return Err(TransactionHashError::UnlockingDataTooLarge);
         }
         append(
-        &mut bytes,
+            &mut bytes,
             &input.previous_output.transaction_id,
-            limits.max_encoded_bytes
-    )?;
+            limits.max_encoded_bytes,
+        )?;
         append(
-        &mut bytes,
+            &mut bytes,
             &input.previous_output.output_index.to_le_bytes(),
-            limits.max_encoded_bytes
-    )?;
+            limits.max_encoded_bytes,
+        )?;
         if include_unlocking_data {
             let len = u32::try_from(input.unlocking_data.len())
                 .map_err(|_| TransactionHashError::UnlockingDataTooLarge)?;
@@ -103,16 +103,16 @@ fn canonical_transaction(
             append(&mut bytes, &input.unlocking_data, limits.max_encoded_bytes)?;
         }
         append(
-        &mut bytes,
+            &mut bytes,
             &input.sequence.to_le_bytes(),
-            limits.max_encoded_bytes
-    )?;
+            limits.max_encoded_bytes,
+        )?;
     }
 
     append(
         &mut bytes,
         &output_count.to_le_bytes(),
-        limits.max_encoded_bytes
+        limits.max_encoded_bytes,
     )?;
     for output in &transaction.outputs {
         if output.locking_script.len() > limits.max_locking_script_bytes {
@@ -121,10 +121,10 @@ fn canonical_transaction(
         let len = u32::try_from(output.locking_script.len())
             .map_err(|_| TransactionHashError::ScriptTooLarge)?;
         append(
-        &mut bytes,
+            &mut bytes,
             &output.value.to_le_bytes(),
-            limits.max_encoded_bytes
-    )?;
+            limits.max_encoded_bytes,
+        )?;
         append(&mut bytes, &len.to_le_bytes(), limits.max_encoded_bytes)?;
         append(&mut bytes, &output.locking_script, limits.max_encoded_bytes)?;
     }
@@ -132,7 +132,7 @@ fn canonical_transaction(
     append(
         &mut bytes,
         &transaction.lock_time.to_le_bytes(),
-        limits.max_encoded_bytes
+        limits.max_encoded_bytes,
     )?;
     Ok(bytes)
 }
