@@ -26,6 +26,9 @@ pub enum DifficultyError {
     ZeroTargetTimespan,
     ZeroAdjustmentFactor,
     ZeroRetargetInterval,
+    ZeroPreviousTarget,
+    PreviousTargetAbovePowLimit,
+    ZeroPowLimit,
 }
 
 /// Clamp elapsed time using caller-supplied bounds. This keeps arithmetic
@@ -55,8 +58,8 @@ pub fn clamp_timespan(actual_seconds: u64) -> u64 {
 /// Compute old_target * clamped_elapsed / target_timespan, capped at pow_limit.
 ///
 /// Limbs are little-endian. Arithmetic is integer-only and deterministic.
-/// The caller must ensure old_target is a valid nonzero target no greater
-/// than pow_limit.
+/// Rejects zero targets and previous targets above the configured proof-of-work
+/// limit before doing arithmetic.
 pub fn retarget(old_target: U256, actual_seconds: u64, pow_limit: U256) -> U256 {
     retarget_with_params(
         old_target,
@@ -80,6 +83,15 @@ pub fn retarget_with_params(
     target_timespan: u64,
     max_factor: u64,
 ) -> Result<U256, DifficultyError> {
+    if pow_limit == [0; 4] {
+        return Err(DifficultyError::ZeroPowLimit);
+    }
+    if old_target == [0; 4] {
+        return Err(DifficultyError::ZeroPreviousTarget);
+    }
+    if greater_than(old_target, pow_limit) {
+        return Err(DifficultyError::PreviousTargetAbovePowLimit);
+    }
     let elapsed = clamp_timespan_with_params(actual_seconds, target_timespan, max_factor)?;
     let divisor = target_timespan as u128;
 
@@ -425,6 +437,36 @@ mod tests {
         assert_eq!(
             retarget_with_params([1, 0, 0, 0], 60, LIMIT, 120, 0),
             Err(DifficultyError::ZeroAdjustmentFactor)
+        );
+    }
+
+    #[test]
+    fn retarget_rejects_invalid_previous_targets_and_limits() {
+        assert_eq!(
+            retarget_with_params([0; 4], 120, LIMIT, 120, 4),
+            Err(DifficultyError::ZeroPreviousTarget)
+        );
+        assert_eq!(
+            retarget_with_params([1, 0, 0, 0], 120, [0; 4], 120, 4),
+            Err(DifficultyError::ZeroPowLimit)
+        );
+        assert_eq!(
+            retarget_with_params([2, 0, 0, 0], 120, [1, 0, 0, 0], 120, 4),
+            Err(DifficultyError::PreviousTargetAbovePowLimit)
+        );
+    }
+
+    #[test]
+    fn retarget_handles_full_width_values_without_intermediate_overflow() {
+        let previous = [u64::MAX; 4];
+        let limit = [u64::MAX; 4];
+        assert_eq!(
+            retarget_with_params(previous, 480, limit, 120, 4),
+            Ok(limit)
+        );
+        assert_eq!(
+            retarget_with_params(previous, 30, limit, 120, 4),
+            Ok([u64::MAX / 4, u64::MAX / 4, u64::MAX / 4, u64::MAX / 4])
         );
     }
 
