@@ -56,3 +56,7 @@ Tests cover two competing branches whose same-height blocks have different times
 ## Branch-connected retarget helper
 
 `difficulty::retarget_for_branch` now obtains the timestamp span from `BranchBlockIndex` using the exact candidate parent hash, then passes elapsed seconds to the parameterized 256-bit retarget arithmetic. The caller still supplies the start height, target timespan, adjustment factor, prior target, and proof-of-work limit. This is intentional: the helper does not freeze boundary sampling or network constants. A fork-specific test verifies that two candidate parents with different timestamp histories produce independently calculated targets.
+
+## Proposed periodic retarget boundary convention
+
+The difficulty module now exposes `retarget_start_height(candidate_height, interval)` and `retarget_for_candidate_branch(...)`. Under this proposed Bitcoin-style sampling convention, retargeting occurs when the candidate height is an exact multiple of the interval. The candidate's parent is the end observation; the ancestor at `candidate_height - interval` is the start observation. Thus candidate height 2,016 samples parent height 2,015 and ancestor height 0. Non-boundary heights return no retarget. The interval remains an explicit argument, and this helper is not a declaration that the proposed interval or sampling rule is finalized network consensus.
