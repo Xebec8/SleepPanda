@@ -19,19 +19,27 @@ struct Args {
 
 fn decode_hex(value: &str, field: &str) -> Result<Vec<u8>, String> {
     if value.is_empty() || value.len() % 2 != 0 {
-        return Err(format!("{field} must be non-empty, even-length hexadecimal"));
+        return Err(format!(
+            "{field} must be non-empty, even-length hexadecimal"
+        ));
     }
-    value.as_bytes().chunks_exact(2).map(|pair| {
-        let digit = |byte: u8| match byte {
-            b'0'..=b'9' => Some(byte - b'0'),
-            b'a'..=b'f' => Some(byte - b'a' + 10),
-            b'A'..=b'F' => Some(byte - b'A' + 10),
-            _ => None,
-        };
-        let high = digit(pair[0]).ok_or_else(|| format!("{field} contains non-hex characters"))?;
-        let low = digit(pair[1]).ok_or_else(|| format!("{field} contains non-hex characters"))?;
-        Ok((high << 4) | low)
-    }).collect()
+    value
+        .as_bytes()
+        .chunks_exact(2)
+        .map(|pair| {
+            let digit = |byte: u8| match byte {
+                b'0'..=b'9' => Some(byte - b'0'),
+                b'a'..=b'f' => Some(byte - b'a' + 10),
+                b'A'..=b'F' => Some(byte - b'A' + 10),
+                _ => None,
+            };
+            let high =
+                digit(pair[0]).ok_or_else(|| format!("{field} contains non-hex characters"))?;
+            let low =
+                digit(pair[1]).ok_or_else(|| format!("{field} contains non-hex characters"))?;
+            Ok((high << 4) | low)
+        })
+        .collect()
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -44,17 +52,39 @@ fn parse_args() -> Result<Args, String> {
 
     while let Some(flag) = args.next() {
         match flag.as_str() {
-            "--key-hex" => key = Some(decode_hex(&args.next().ok_or("--key-hex needs a value")?, "key")?),
-            "--header-hex" => header = Some(decode_hex(&args.next().ok_or("--header-hex needs a value")?, "header")?),
-            "--pow-limit-hex" => pow_limit = Some(decode_hex(&args.next().ok_or("--pow-limit-hex needs a value")?, "PoW limit")?),
+            "--key-hex" => {
+                key = Some(decode_hex(
+                    &args.next().ok_or("--key-hex needs a value")?,
+                    "key",
+                )?)
+            }
+            "--header-hex" => {
+                header = Some(decode_hex(
+                    &args.next().ok_or("--header-hex needs a value")?,
+                    "header",
+                )?)
+            }
+            "--pow-limit-hex" => {
+                pow_limit = Some(decode_hex(
+                    &args.next().ok_or("--pow-limit-hex needs a value")?,
+                    "PoW limit",
+                )?)
+            }
             "--attempts" => {
                 let value = args.next().ok_or("--attempts needs a value")?;
-                attempts = Some(value.parse::<u64>().map_err(|_| "--attempts must be an unsigned integer")?);
+                attempts = Some(
+                    value
+                        .parse::<u64>()
+                        .map_err(|_| "--attempts must be an unsigned integer")?,
+                );
             }
             "--fast" => fast = true,
-            "--help" | "-h" => return Err(
-                "Usage: spnd-mine --key-hex HEX --header-hex HEX --pow-limit-hex HEX --attempts COUNT [--fast]. Scans a supplied header only; no node connection or block submission. --fast needs roughly 2.1 GiB RAM.".into()
-            ),
+            "--help" | "-h" => {
+                return Err(
+                    "Usage: spnd-mine --key-hex HEX --header-hex HEX --pow-limit-hex HEX --attempts COUNT [--fast]. Scans a supplied header only; no node connection or block submission. --fast needs roughly 2.1 GiB RAM."
+                        .into(),
+                )
+            }
             other => return Err(format!("unknown argument: {other}")),
         }
     }
@@ -65,7 +95,9 @@ fn parse_args() -> Result<Args, String> {
     }
     let header = header.ok_or("missing --header-hex")?;
     if header.len() != BLOCK_HEADER_SIZE {
-        return Err(format!("header must decode to exactly {BLOCK_HEADER_SIZE} bytes"));
+        return Err(format!(
+            "header must decode to exactly {BLOCK_HEADER_SIZE} bytes"
+        ));
     }
     let limit = pow_limit.ok_or("missing --pow-limit-hex")?;
     if limit.len() != 32 {
@@ -74,7 +106,13 @@ fn parse_args() -> Result<Args, String> {
     let mut pow_limit = [0u8; 32];
     pow_limit.copy_from_slice(&limit);
 
-    Ok(Args { key, header, pow_limit, attempts: attempts.ok_or("missing --attempts")?, fast })
+    Ok(Args {
+        key,
+        header,
+        pow_limit,
+        attempts: attempts.ok_or("missing --attempts")?,
+        fast,
+    })
 }
 
 fn run() -> Result<(), String> {
@@ -85,11 +123,23 @@ fn run() -> Result<(), String> {
         RandomXEngine::new_fast(&args.key)
     } else {
         RandomXEngine::new(&args.key)
-    }.map_err(|error| format!("RandomX initialization failed: {error:?}"))?;
+    }
+    .map_err(|error| format!("RandomX initialization failed: {error:?}"))?;
 
-    match mine_nonce_range(&engine, &args.key, &template, &args.pow_limit, args.attempts)
-        .map_err(|error| format!("RandomX hashing failed: {error:?}"))? {
-        Some(MinedHeader { header, digest, hashes_attempted }) => {
+    match mine_nonce_range(
+        &engine,
+        &args.key,
+        &template,
+        &args.pow_limit,
+        args.attempts,
+    )
+    .map_err(|error| format!("RandomX hashing failed: {error:?}"))?
+    {
+        Some(MinedHeader {
+            header,
+            digest,
+            hashes_attempted,
+        }) => {
             println!("status=found");
             println!("nonce={}", header.nonce);
             println!("hashes_attempted={hashes_attempted}");
