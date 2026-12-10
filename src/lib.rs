@@ -6,6 +6,7 @@
 
 pub mod block_index;
 pub mod block_transactions;
+pub mod block_transaction_transition;
 pub mod candidate_validation;
 pub mod chainstate_journal_reader;
 pub mod chainstate_transition;
