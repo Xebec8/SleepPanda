@@ -139,6 +139,24 @@ impl UtxoSet {
         self.entries.insert(outpoint, Utxo {
             output,
             coinbase_origin: Some(origin),
+            origin_metadata_known: true,
+        });
+        Ok(())
+    }
+
+    /// Insert a legacy output whose creation type cannot be determined.
+    pub(crate) fn insert_legacy_unknown_origin(
+        &mut self,
+        outpoint: OutPoint,
+        output: TxOutput,
+    ) -> Result<(), UtxoError> {
+        if self.entries.contains_key(&outpoint) {
+            return Err(UtxoError::OutputAlreadyExists(outpoint));
+        }
+        self.entries.insert(outpoint, Utxo {
+            output,
+            coinbase_origin: None,
+            origin_metadata_known: false,
         });
         Ok(())
     }
@@ -216,6 +234,7 @@ impl UtxoSet {
                 Utxo {
                     output: output.clone(),
                     coinbase_origin: None,
+                    origin_metadata_known: true,
                 },
             );
         }
@@ -302,6 +321,7 @@ impl UtxoSet {
                 Utxo {
                     output: output.clone(),
                     coinbase_origin: None,
+                    origin_metadata_known: false,
                 },
             );
         }
@@ -335,6 +355,7 @@ impl UtxoSet {
             let utxo = self.entries.get_mut(outpoint)
                 .ok_or(UtxoError::UndoMismatch(*outpoint))?;
             utxo.coinbase_origin = Some(CoinbaseOrigin { block_hash, height: block_height });
+            utxo.origin_metadata_known = true;
         }
         Ok((fees, undo))
     }
@@ -486,29 +507,26 @@ impl BlockUndo {
                     return Err(UndoCodecError::ScriptTooLarge);
                 }
                 let script = undo_take(bytes, &mut cursor, script_len)?.to_vec();
-                spent.push((
-                    outpoint,
-                    Utxo {
-                        output: TxOutput {
-                            value,
-                            locking_script: script,
-                        },
-                        coinbase_origin: if version == 1 {
-                            None
-                        } else {
-                            match undo_read_u8(bytes, &mut cursor)? {
-                                0 => None,
-                                1 => {
-                                    let block_hash = undo_take(bytes, &mut cursor, 32)?
-                                        .try_into().map_err(|_| UndoCodecError::Truncated)?;
-                                    let height = undo_read_u64(bytes, &mut cursor)?;
-                                    Some(CoinbaseOrigin { block_hash, height })
-                                }
-                                _ => return Err(UndoCodecError::InvalidOriginTag),
-                            }
-                        },
-                    },
-                ));
+                let (coinbase_origin, origin_metadata_known) = if version == 1 {
+                    (None, false)
+                } else {
+                    match undo_read_u8(bytes, &mut cursor)? {
+                        0 => (None, true),
+                        1 => {
+                            let block_hash = undo_take(bytes, &mut cursor, 32)?
+                                .try_into().map_err(|_| UndoCodecError::Truncated)?;
+                            let height = undo_read_u64(bytes, &mut cursor)?;
+                            (Some(CoinbaseOrigin { block_hash, height }), true)
+                        }
+                        2 => (None, false),
+                        _ => return Err(UndoCodecError::InvalidOriginTag),
+                    }
+                };
+                spent.push((outpoint, Utxo {
+                    output: TxOutput { value, locking_script: script },
+                    coinbase_origin,
+                    origin_metadata_known,
+                }));
             }
             let created_count = undo_read_u32(bytes, &mut cursor)? as usize;
             record_count = record_count
@@ -576,9 +594,10 @@ fn write_undo_outpoints_and_spent(
         bytes.extend_from_slice(&utxo.output.value.to_le_bytes());
         bytes.extend_from_slice(&script_len.to_le_bytes());
         bytes.extend_from_slice(script);
-        match utxo.coinbase_origin {
-            None => bytes.push(0),
-            Some(origin) => {
+        match (utxo.origin_metadata_known, utxo.coinbase_origin) {
+            (false, _) => bytes.push(2),
+            (true, None) => bytes.push(0),
+            (true, Some(origin)) => {
                 bytes.push(1);
                 bytes.extend_from_slice(&origin.block_hash);
                 bytes.extend_from_slice(&origin.height.to_le_bytes());
