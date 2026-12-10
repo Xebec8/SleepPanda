@@ -16,6 +16,15 @@ use crate::transaction::{OutPoint, Transaction, TransactionError, TxOutput};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Utxo {
     pub output: TxOutput,
+    /// Present only for outputs created by a coinbase transaction in a known block.
+    pub coinbase_origin: Option<CoinbaseOrigin>,
+}
+
+/// Trusted creation location for a coinbase output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CoinbaseOrigin {
+    pub block_hash: [u8; 32],
+    pub height: u64,
 }
 
 /// Undo data for one successfully applied transaction.
@@ -111,7 +120,7 @@ impl UtxoSet {
         if self.entries.contains_key(&outpoint) {
             return Err(UtxoError::OutputAlreadyExists(outpoint));
         }
-        self.entries.insert(outpoint, Utxo { output });
+        self.entries.insert(outpoint, Utxo { output, coinbase_origin: None });
         Ok(())
     }
 
@@ -187,6 +196,7 @@ impl UtxoSet {
                 outpoint,
                 Utxo {
                     output: output.clone(),
+                    coinbase_origin: None,
                 },
             );
         }
@@ -272,6 +282,7 @@ impl UtxoSet {
                 outpoint,
                 Utxo {
                     output: output.clone(),
+                    coinbase_origin: None,
                 },
             );
         }
@@ -324,7 +335,7 @@ impl UtxoSet {
 }
 
 const UNDO_MAGIC: &[u8; 8] = b"SPNDUND1";
-const UNDO_VERSION: u32 = 1;
+const UNDO_VERSION: u32 = 2;
 const MAX_UNDO_RECORDS: usize = 1_000_000;
 const MAX_UNDO_SCRIPT_BYTES: usize = 1_048_576;
 const MAX_UNDO_SERIALIZED_BYTES: usize = 64 * 1024 * 1024;
@@ -433,6 +444,16 @@ impl BlockUndo {
                             value,
                             locking_script: script,
                         },
+                        coinbase_origin: match undo_read_u8(bytes, &mut cursor)? {
+                            0 => None,
+                            1 => {
+                                let block_hash = undo_take(bytes, &mut cursor, 32)?
+                                    .try_into().map_err(|_| UndoCodecError::Truncated)?;
+                                let height = undo_read_u64(bytes, &mut cursor)?;
+                                Some(CoinbaseOrigin { block_hash, height })
+                            }
+                            _ => return Err(UndoCodecError::InvalidOriginTag),
+                        },
                     },
                 ));
             }
@@ -500,6 +521,14 @@ fn write_undo_outpoints_and_spent(
         bytes.extend_from_slice(&utxo.output.value.to_le_bytes());
         bytes.extend_from_slice(&script_len.to_le_bytes());
         bytes.extend_from_slice(script);
+        match utxo.coinbase_origin {
+            None => bytes.push(0),
+            Some(origin) => {
+                bytes.push(1);
+                bytes.extend_from_slice(&origin.block_hash);
+                bytes.extend_from_slice(&origin.height.to_le_bytes());
+            }
+        }
     }
     write_undo_outpoints(bytes, created)
 }
@@ -542,7 +571,7 @@ fn undo_take<'a>(
     Ok(value)
 }
 
-fn undo_read_u32(bytes: &[u8], cursor: &mut usize) -> Result<u32, UndoCodecError> {
+fn undo_read_u8(bytes: &[u8], cursor: &mut usize) -> Result<u8, UndoCodecError> {\n    Ok(undo_take(bytes, cursor, 1)?[0])\n}\n\nfn undo_read_u32(bytes: &[u8], cursor: &mut usize) -> Result<u32, UndoCodecError> {
     Ok(u32::from_le_bytes(
         undo_take(bytes, cursor, 4)?
             .try_into()
