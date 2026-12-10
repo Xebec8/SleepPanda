@@ -291,6 +291,35 @@ impl UtxoSet {
         Ok((total_fees, undo))
     }
 
+    /// Connect a block and tag its coinbase outputs with trusted origin metadata.
+    ///
+    /// This wraps the existing atomic block transition. Metadata is attached
+    /// only after the transition succeeds, and is preserved by UTXO cloning
+    /// and undo records. The block hash and height must come from the caller's
+    /// already-validated candidate block context.
+    pub fn apply_block_with_context(
+        &mut self,
+        coinbase_transaction_id: [u8; 32],
+        coinbase_outputs: &[TxOutput],
+        transactions: &[(&Transaction, [u8; 32])],
+        subsidy_issued_before_block: u128,
+        block_hash: [u8; 32],
+        block_height: u64,
+    ) -> Result<(u64, BlockUndo), UtxoError> {
+        let (fees, undo) = self.apply_block(
+            coinbase_transaction_id,
+            coinbase_outputs,
+            transactions,
+            subsidy_issued_before_block,
+        )?;
+        for outpoint in &undo.coinbase_created {
+            let utxo = self.entries.get_mut(outpoint)
+                .ok_or(UtxoError::UndoMismatch(*outpoint))?;
+            utxo.coinbase_origin = Some(CoinbaseOrigin { block_hash, height: block_height });
+        }
+        Ok((fees, undo))
+    }
+
     /// Disconnect a batch in reverse transaction order using its undo data.
     ///
     /// The operation is atomic: inconsistent undo data leaves the live set
@@ -350,6 +379,7 @@ pub enum UndoCodecError {
     TooManyRecords,
     ScriptTooLarge,
     LengthOverflow,
+    InvalidOriginTag,
 }
 
 impl BlockUndo {
@@ -856,6 +886,39 @@ mod tests {
         assert_eq!(decoded, undo);
         set.disconnect_transactions(&decoded).unwrap();
         assert_eq!(set, before);
+    }
+
+    #[test]
+    fn contextual_block_connect_tags_coinbase_outputs() {
+        let (mut set, _) = funded_set();
+        let origin_hash = [0x44; 32];
+        let (_, undo) = set.apply_block_with_context(
+            [4; 32], &[output(500_000_000)], &[], 0, origin_hash, 123,
+        ).unwrap();
+        let origin = set.get(&outpoint(4, 0)).unwrap().coinbase_origin;
+        assert_eq!(origin, Some(CoinbaseOrigin { block_hash: origin_hash, height: 123 }));
+        set.disconnect_transactions(&undo).unwrap();
+        assert!(set.get(&outpoint(4, 0)).is_none());
+    }
+
+    #[test]
+    fn undo_codec_preserves_coinbase_origin_of_spent_outputs() {
+        let (mut set, _) = funded_set();
+        set.apply_block_with_context(
+            [4; 32], &[output(100)], &[], 0, [0x44; 32], 7,
+        ).unwrap();
+        let coinbase_point = outpoint(4, 0);
+        let tx = spend(vec![coinbase_point], vec![output(90)]);
+        let (_, undo) = set.apply_transaction_with_undo(&tx, [5; 32]).unwrap();
+        let decoded = BlockUndo {
+            transactions: vec![undo],
+            coinbase_created: vec![],
+        }.serialize().and_then(|bytes| BlockUndo::deserialize(&bytes)).unwrap();
+        set.disconnect_transactions(&decoded).unwrap();
+        assert_eq!(
+            set.get(&coinbase_point).unwrap().coinbase_origin,
+            Some(CoinbaseOrigin { block_hash: [0x44; 32], height: 7 })
+        );
     }
 
     #[test]
