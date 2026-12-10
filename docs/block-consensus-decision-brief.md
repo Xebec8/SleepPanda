@@ -1,6 +1,6 @@
 # Block Consensus Decision Brief — Draft for Owner Review
 
-**Status: NOT APPROVED.** This brief offers concrete defaults for discussion. None of the values or rules below become SleepPanda consensus merely by being documented. The previously approved transaction hash suite remains unchanged; block-ID and Merkle hashing were explicitly deferred.
+**Status: APPROVED.** The project owner approved all ten recommended choices on 2026-12-10. The authoritative consolidated design baseline is [docs/consensus-v1-spec.md](consensus-v1-spec.md). Items explicitly identified there as launch gates remain unresolved and are not silently frozen by this approval.
 
 ## Decisions requested
 
@@ -119,9 +119,9 @@ This is the conventional Nakamoto-style rule, but it requires careful overflow-s
 
 ---
 
-## Approval format
+## Approval record
 
-Please approve or change the individual items by number. No item is considered approved by silence, by the existence of this draft, or by approval of a different item. Once the choices are approved, they should be moved into a versioned consensus specification with byte-level test vectors before implementation.
+All ten recommendations in this brief were approved by the project owner on 2026-12-10. They have been consolidated into [docs/consensus-v1-spec.md](consensus-v1-spec.md), including byte-level Merkle vectors and explicit launch gates. The approval does not resolve the separately listed difficulty profile, genesis, RandomX key schedule, numeric resource limits, network-ID values, or coinbase extra-nonce encoding.
 
 ## Important scope note
 
