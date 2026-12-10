@@ -350,6 +350,34 @@ mod tests {
     }
 
     #[test]
+    fn failed_journal_append_leaves_live_state_and_index_unchanged() {
+        let mut index = index();
+        let mut utxos = UtxoSet::new();
+        let before = utxos.clone();
+        let transactions = vec![coinbase()];
+        let txid = transaction_id(&transactions[0], params().transaction_limits).unwrap();
+        let header = BlockHeader {
+            version: 1,
+            previous_block_hash: [1; 32],
+            transaction_merkle_root: transaction_merkle_root(&[txid]).unwrap(),
+            timestamp: 1_001,
+            target: [0xff; 32],
+            nonce: 0,
+        };
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let missing_parent = std::env::temp_dir().join(format!("spnd-no-dir-{}-{nonce}", std::process::id()));
+        let path = missing_parent.join("chainstate.wal");
+        let result = validate_connect_and_commit_block(
+            &AcceptAll, &mut index, &mut utxos, &path, &header, &transactions,
+            &params(), 1_001, &[0x51; NETWORK_ID_LENGTH],
+        );
+        assert!(matches!(result, Err(BlockValidationError::ChainstateStore)));
+        assert_eq!(utxos, before);
+        assert!(index.get(&[2; 32]).is_none());
+    }
+
+    #[test]
     fn derives_subsidy_limit_from_validated_parent_history() {
         let index = index_with_issued(crate::MAX_SUPPLY);
         let transactions = vec![coinbase()];
