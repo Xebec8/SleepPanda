@@ -1,0 +1,37 @@
+# Miner candidate validation (prototype)
+
+The node must treat every miner response as untrusted. The helper in
+`src/candidate_validation.rs` implements the first validation boundary for a
+candidate header against the exact `MiningWork` snapshot the node issued.
+
+## Checks performed
+
+1. The candidate job identifier must match the issued job.
+2. The issued nonce-attempt budget must be nonzero.
+3. The submitted nonce must be in the half-open range
+   `[work.header.nonce, work.header.nonce + work.max_attempts)`, without
+   arithmetic wraparound.
+4. Every header field except the nonce must exactly match the issued template.
+5. The node recomputes RandomX using the issued key and canonical serialized
+   candidate header; it does not trust the digest supplied by the miner.
+6. The supplied digest must equal the recomputed digest, and the recomputed
+   digest must meet the issued header target under the issued proof-of-work
+   limit.
+
+The helper distinguishes stale jobs, malformed nonce ranges, changed header
+fields, false digest claims, insufficient work, and PoW-engine failures.
+
+## Important boundary
+
+This is not block acceptance. The helper can only be safe when the node itself
+created the work snapshot from validated chain state. Before accepting a block,
+the node must additionally check the active parent/tip, expected target and
+difficulty history, timestamp rules, RandomX key selection against the
+candidate's parent chain, transaction Merkle root, block structure, coinbase
+subsidy plus fees, every transaction and signature, UTXO state transition,
+duplicate/spent inputs, and chain selection rules. The candidate message
+currently carries only a header, not a complete block body.
+
+There is still no network transport, authenticated miner session, job expiry,
+replay protection, live node work provider, or submission endpoint. This
+prototype must not be exposed as a public mining service.
