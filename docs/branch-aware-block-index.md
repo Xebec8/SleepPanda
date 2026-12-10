@@ -60,3 +60,7 @@ Tests cover two competing branches whose same-height blocks have different times
 ## Proposed periodic retarget boundary convention
 
 The difficulty module now exposes `retarget_start_height(candidate_height, interval)` and `retarget_for_candidate_branch(...)`. Under this proposed Bitcoin-style sampling convention, retargeting occurs when the candidate height is an exact multiple of the interval. The candidate's parent is the end observation; the ancestor at `candidate_height - interval` is the start observation. Thus candidate height 2,016 samples parent height 2,015 and ancestor height 0. Non-boundary heights return no retarget. The interval remains an explicit argument, and this helper is not a declaration that the proposed interval or sampling rule is finalized network consensus.
+
+## Candidate-boundary integration tests
+
+`retarget_for_candidate_branch` combines the candidate-height check, periodic-boundary decision, exact-parent ancestry lookup, timestamp-span validation, and target arithmetic. Its tests exercise a non-boundary candidate, two competing parent branches with different elapsed times, and a candidate-height/parent mismatch. These are small deterministic fork fixtures; a full-height 2,016-block integration fixture and independent consensus review remain future work.
