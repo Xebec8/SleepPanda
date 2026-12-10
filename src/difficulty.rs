@@ -44,12 +44,8 @@ pub fn clamp_timespan_with_params(
 
 /// Clamp using the current one-minute-block proposal constants.
 pub fn clamp_timespan(actual_seconds: u64) -> u64 {
-    clamp_timespan_with_params(
-        actual_seconds,
-        TARGET_TIMESPAN_SECONDS,
-        MAX_TIMESPAN_FACTOR,
-    )
-    .expect("proposal constants are nonzero")
+    clamp_timespan_with_params(actual_seconds, TARGET_TIMESPAN_SECONDS, MAX_TIMESPAN_FACTOR)
+        .expect("proposal constants are nonzero")
 }
 
 /// Compute old_target * clamped_elapsed / target_timespan, capped at pow_limit.
