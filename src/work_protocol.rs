@@ -64,7 +64,8 @@ fn unframe(input: &[u8]) -> Result<(u8, &[u8]), ProtocolError> {
         return Err(ProtocolError::UnsupportedVersion);
     }
     let kind = input[5];
-    let payload_len = u32::from_le_bytes(input[6..10].try_into().expect("fixed frame slice")) as usize;
+    let payload_len =
+        u32::from_le_bytes(input[6..10].try_into().expect("fixed frame slice")) as usize;
     if payload_len > MAX_PAYLOAD_SIZE || input.len() != FRAME_HEADER_SIZE + payload_len {
         return Err(ProtocolError::InvalidPayloadLength);
     }
@@ -109,7 +110,11 @@ pub fn decode_work(input: &[u8]) -> Result<MiningWork, ProtocolError> {
         .map_err(|_| ProtocolError::InvalidHeader)?;
     let mut pow_limit = [0u8; 32];
     pow_limit.copy_from_slice(&payload[header_end..header_end + 32]);
-    let max_attempts = u64::from_le_bytes(payload[header_end + 32..header_end + 40].try_into().expect("fixed attempts"));
+    let max_attempts = u64::from_le_bytes(
+        payload[header_end + 32..header_end + 40]
+            .try_into()
+            .expect("fixed attempts"),
+    );
     Ok(MiningWork {
         job_id,
         key: payload[key_start..header_start].to_vec(),
@@ -140,7 +145,11 @@ pub fn decode_candidate(input: &[u8]) -> Result<CandidateBlock, ProtocolError> {
         .map_err(|_| ProtocolError::InvalidHeader)?;
     let mut digest = [0u8; 32];
     digest.copy_from_slice(&payload[8 + BLOCK_HEADER_SIZE..]);
-    Ok(CandidateBlock { job_id, header, digest })
+    Ok(CandidateBlock {
+        job_id,
+        header,
+        digest,
+    })
 }
 
 #[cfg(test)]
@@ -177,15 +186,22 @@ mod tests {
             header: sample_header(),
             digest: [0x42; 32],
         };
-        assert_eq!(decode_candidate(&encode_candidate(&candidate).unwrap()), Ok(candidate));
+        assert_eq!(
+            decode_candidate(&encode_candidate(&candidate).unwrap()),
+            Ok(candidate)
+        );
     }
 
     #[test]
     fn rejects_unknown_protocol_version() {
         let mut bytes = encode_work(&MiningWork {
-            job_id: 1, key: vec![1], header: sample_header(),
-            pow_limit: [0xff; 32], max_attempts: 1,
-        }).unwrap();
+            job_id: 1,
+            key: vec![1],
+            header: sample_header(),
+            pow_limit: [0xff; 32],
+            max_attempts: 1,
+        })
+        .unwrap();
         bytes[4] = VERSION + 1;
         assert_eq!(decode_work(&bytes), Err(ProtocolError::UnsupportedVersion));
     }
@@ -193,17 +209,26 @@ mod tests {
     #[test]
     fn rejects_trailing_bytes() {
         let mut bytes = encode_candidate(&CandidateBlock {
-            job_id: 1, header: sample_header(), digest: [3; 32],
-        }).unwrap();
+            job_id: 1,
+            header: sample_header(),
+            digest: [3; 32],
+        })
+        .unwrap();
         bytes.push(0);
-        assert_eq!(decode_candidate(&bytes), Err(ProtocolError::InvalidPayloadLength));
+        assert_eq!(
+            decode_candidate(&bytes),
+            Err(ProtocolError::InvalidPayloadLength)
+        );
     }
 
     #[test]
     fn rejects_empty_randomx_key() {
         let work = MiningWork {
-            job_id: 1, key: vec![], header: sample_header(),
-            pow_limit: [0xff; 32], max_attempts: 1,
+            job_id: 1,
+            key: vec![],
+            header: sample_header(),
+            pow_limit: [0xff; 32],
+            max_attempts: 1,
         };
         assert_eq!(encode_work(&work), Err(ProtocolError::InvalidKeyLength));
     }
