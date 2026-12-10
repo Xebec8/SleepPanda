@@ -191,7 +191,9 @@ pub fn retarget_for_candidate_branch(
 ) -> Result<Option<U256>, BranchRetargetError> {
     let parent = index
         .get(parent_hash)
-        .ok_or(BranchRetargetError::BlockIndex(BlockIndexError::UnknownParent))?;
+        .ok_or(BranchRetargetError::BlockIndex(
+            BlockIndexError::UnknownParent,
+        ))?;
     if parent.height.checked_add(1) != Some(candidate_height) {
         return Err(BranchRetargetError::BlockIndex(
             BlockIndexError::CandidateHeightMismatch,
@@ -271,7 +273,10 @@ mod tests {
         assert_eq!(retarget_start_height(2_016, 2_016), Ok(Some(0)));
         assert_eq!(retarget_start_height(4_032, 2_016), Ok(Some(2_016)));
         assert_eq!(retarget_start_height(0, 2_016), Ok(None));
-        assert_eq!(retarget_start_height(2_016, 0), Err(DifficultyError::ZeroRetargetInterval));
+        assert_eq!(
+            retarget_start_height(2_016, 0),
+            Err(DifficultyError::ZeroRetargetInterval)
+        );
     }
 
     #[test]
@@ -299,28 +304,20 @@ mod tests {
 
         // Candidate height 2 is not a boundary for interval 3.
         assert_eq!(
-            retarget_for_candidate_branch(
-                &index, &[2; 32], 2, 3, [1_000, 0, 0, 0], LIMIT, 120, 4
-            ),
+            retarget_for_candidate_branch(&index, &[2; 32], 2, 3, [1_000, 0, 0, 0], LIMIT, 120, 4),
             Ok(None)
         );
         // Candidate height 3 samples genesis through its exact parent.
         assert_eq!(
-            retarget_for_candidate_branch(
-                &index, &[3; 32], 3, 3, [1_000, 0, 0, 0], LIMIT, 120, 4
-            ),
+            retarget_for_candidate_branch(&index, &[3; 32], 3, 3, [1_000, 0, 0, 0], LIMIT, 120, 4),
             Ok(Some([1_000, 0, 0, 0]))
         );
         assert_eq!(
-            retarget_for_candidate_branch(
-                &index, &[4; 32], 3, 3, [1_000, 0, 0, 0], LIMIT, 120, 4
-            ),
+            retarget_for_candidate_branch(&index, &[4; 32], 3, 3, [1_000, 0, 0, 0], LIMIT, 120, 4),
             Ok(Some([1_500, 0, 0, 0]))
         );
         assert_eq!(
-            retarget_for_candidate_branch(
-                &index, &[3; 32], 4, 3, [1_000, 0, 0, 0], LIMIT, 120, 4
-            ),
+            retarget_for_candidate_branch(&index, &[3; 32], 4, 3, [1_000, 0, 0, 0], LIMIT, 120, 4),
             Err(BranchRetargetError::BlockIndex(
                 crate::block_index::BlockIndexError::CandidateHeightMismatch
             ))
