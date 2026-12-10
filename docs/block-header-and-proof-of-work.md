@@ -99,3 +99,9 @@ This proposal must not be treated as launch-ready. Mainnet requires a selected a
 ## Header target validation prototype
 
 `BlockHeader::validate_target` now rejects a zero network limit, a zero header target, and a target above the configured network limit. `BlockHeader::validate_expected_target` additionally compares the header field byte-for-byte with an independently calculated expected target and rejects a miner-selected easier or otherwise different target. The caller must derive that expected target from validated parent-chain history; these methods do not calculate difficulty, validate timestamps, verify proof of work, or establish that the supplied parent is valid. The target remains a full 32-byte big-endian integer as specified above.
+
+## Parent-derived target validation prototype
+
+The difficulty module now converts between the header's canonical 32-byte big-endian target and its internal four-limb arithmetic representation. `expected_target_for_candidate_branch` reads the previous block's committed target from the branch index, checks it against the configured proof-of-work limit, verifies the candidate height, and either inherits that target or computes the boundary retarget from timestamps on the exact parent branch. `validate_candidate_header_target` then requires the candidate header to carry that exact result.
+
+These are integration primitives, not a complete consensus validator. The index must contain only fully validated blocks; the caller must supply the network's frozen retarget parameters and limit. The proposal's retarget boundary convention and timestamp policy remain open, and the helper does not verify proof-of-work hashes, median-time-past, future-time limits, transactions, or fork choice. In particular, it must not be used as a substitute for full block validation.
