@@ -4,7 +4,7 @@
 //! It does not calculate a block hash or validate consensus fields such as
 //! the expected difficulty target, timestamp, or proof of work.
 
-use crate::pow::Hash256;
+use crate::pow::{is_zero, Hash256};
 
 /// Serialized size of the proposed block header.
 pub const BLOCK_HEADER_SIZE: usize = 116;
@@ -33,7 +33,31 @@ pub enum HeaderDecodeError {
     InvalidLength,
 }
 
+/// Errors returned when validating a header's encoded target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeaderTargetError {
+    ZeroNetworkPowLimit,
+    ZeroTarget,
+    TargetAboveNetworkPowLimit,
+}
+
 impl BlockHeader {
+    /// Validate the header's big-endian target against the configured network
+    /// proof-of-work limit. This checks target encoding and range only; it does
+    /// not establish that this is the expected target for the candidate height.
+    pub fn validate_target(&self, pow_limit: &Hash256) -> Result<(), HeaderTargetError> {
+        if is_zero(pow_limit) {
+            return Err(HeaderTargetError::ZeroNetworkPowLimit);
+        }
+        if is_zero(&self.target) {
+            return Err(HeaderTargetError::ZeroTarget);
+        }
+        if self.target > *pow_limit {
+            return Err(HeaderTargetError::TargetAboveNetworkPowLimit);
+        }
+        Ok(())
+    }
+
     /// Serialize this header into the canonical 116-byte representation.
     pub fn serialize(&self) -> [u8; BLOCK_HEADER_SIZE] {
         let mut bytes = [0u8; BLOCK_HEADER_SIZE];
@@ -87,6 +111,31 @@ mod tests {
             target: [0x33; 32],
             nonce: 0x1112_1314_1516_1718,
         }
+    }
+
+    #[test]
+    fn validates_header_target_against_network_limit() {
+        let header = sample_header();
+        assert_eq!(header.validate_target(&[0x44; 32]), Ok(()));
+        assert_eq!(
+            header.validate_target(&[0x22; 32]),
+            Err(HeaderTargetError::TargetAboveNetworkPowLimit)
+        );
+    }
+
+    #[test]
+    fn rejects_zero_header_target_and_zero_network_limit() {
+        let mut header = sample_header();
+        header.target = [0; 32];
+        assert_eq!(
+            header.validate_target(&[0xff; 32]),
+            Err(HeaderTargetError::ZeroTarget)
+        );
+        header.target = [1; 32];
+        assert_eq!(
+            header.validate_target(&[0; 32]),
+            Err(HeaderTargetError::ZeroNetworkPowLimit)
+        );
     }
 
     #[test]
