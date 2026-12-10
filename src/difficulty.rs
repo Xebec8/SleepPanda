@@ -19,6 +19,8 @@ pub const MAX_TIMESPAN_FACTOR: u64 = 4;
 pub type U256 = [u64; 4];
 
 use crate::block_index::{BlockIndexError, BranchBlockIndex};
+use crate::header::{BlockHeader, HeaderTargetError};
+use crate::pow::{is_valid_target, Hash256};
 
 /// Errors returned by parameterized difficulty arithmetic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,6 +152,9 @@ pub fn retarget_start_height(
 pub enum BranchRetargetError {
     BlockIndex(BlockIndexError),
     Difficulty(DifficultyError),
+    InvalidParentTarget,
+    InvalidPowLimit,
+    HeaderTarget(HeaderTargetError),
 }
 
 /// Resolve the timestamp window from the supplied parent branch and calculate
@@ -214,6 +219,92 @@ pub fn retarget_for_candidate_branch(
         max_factor,
     )
     .map(Some)
+}
+
+/// Convert a fixed-width big-endian target into the little-endian limb
+/// representation used by the arithmetic in this module.
+pub fn target_to_u256(target: &Hash256) -> U256 {
+    [
+        u64::from_be_bytes(target[24..32].try_into().expect("fixed target slice")),
+        u64::from_be_bytes(target[16..24].try_into().expect("fixed target slice")),
+        u64::from_be_bytes(target[8..16].try_into().expect("fixed target slice")),
+        u64::from_be_bytes(target[0..8].try_into().expect("fixed target slice")),
+    ]
+}
+
+/// Convert the arithmetic representation into canonical 32-byte big-endian.
+pub fn u256_to_target(value: U256) -> Hash256 {
+    let mut target = [0u8; 32];
+    target[0..8].copy_from_slice(&value[3].to_be_bytes());
+    target[8..16].copy_from_slice(&value[2].to_be_bytes());
+    target[16..24].copy_from_slice(&value[1].to_be_bytes());
+    target[24..32].copy_from_slice(&value[0].to_be_bytes());
+    target
+}
+
+/// Calculate the target a candidate must carry, using the target stored in
+/// its exact parent block and the timestamp history on that same branch.
+/// The block index must contain only blocks accepted by the full validator.
+pub fn expected_target_for_candidate_branch(
+    index: &BranchBlockIndex,
+    parent_hash: &[u8; 32],
+    candidate_height: u64,
+    interval: u64,
+    pow_limit: &Hash256,
+    target_timespan: u64,
+    max_factor: u64,
+) -> Result<Hash256, BranchRetargetError> {
+    let parent = index
+        .get(parent_hash)
+        .ok_or(BranchRetargetError::BlockIndex(BlockIndexError::UnknownParent))?;
+    if !is_valid_target(&parent.target, pow_limit) {
+        return Err(if parent.target == [0; 32] {
+            BranchRetargetError::InvalidParentTarget
+        } else {
+            BranchRetargetError::InvalidPowLimit
+        });
+    }
+
+    let old_target = target_to_u256(&parent.target);
+    let pow_limit_value = target_to_u256(pow_limit);
+    let next = retarget_for_candidate_branch(
+        index,
+        parent_hash,
+        candidate_height,
+        interval,
+        old_target,
+        pow_limit_value,
+        target_timespan,
+        max_factor,
+    )
+    .map_err(|error| error)?;
+    Ok(next.map(u256_to_target).unwrap_or(parent.target))
+}
+
+/// Enforce that a candidate header carries exactly the target derived from
+/// its validated parent branch. This does not validate the remaining header
+/// fields, timestamp policy, transactions, or proof-of-work digest.
+pub fn validate_candidate_header_target(
+    index: &BranchBlockIndex,
+    header: &BlockHeader,
+    candidate_height: u64,
+    interval: u64,
+    pow_limit: &Hash256,
+    target_timespan: u64,
+    max_factor: u64,
+) -> Result<(), BranchRetargetError> {
+    let expected = expected_target_for_candidate_branch(
+        index,
+        &header.previous_block_hash,
+        candidate_height,
+        interval,
+        pow_limit,
+        target_timespan,
+        max_factor,
+    )?;
+    header
+        .validate_expected_target(&expected, pow_limit)
+        .map_err(BranchRetargetError::HeaderTarget)
 }
 
 fn greater_than(a: U256, b: U256) -> bool {
