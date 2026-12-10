@@ -21,6 +21,7 @@ pub mod signing;
 pub mod spend_validation;
 pub mod transaction;
 pub mod transaction_hash;
+pub mod work_protocol;
 pub mod utxo;
 pub mod utxo_store;
 
