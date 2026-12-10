@@ -34,6 +34,17 @@ pub enum BlockIndexError {
     CandidateHeightMismatch,
     RequestedHeightAboveTip,
     MissingAncestor,
+    NonMonotonicTimestamps,
+}
+
+/// Timestamp observations taken from one exact parent branch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TimestampSpan {
+    pub start_height: u64,
+    pub start_timestamp: u64,
+    pub end_height: u64,
+    pub end_timestamp: u64,
+    pub elapsed_seconds: u64,
 }
 
 /// In-memory metadata index retaining competing validated branches.
