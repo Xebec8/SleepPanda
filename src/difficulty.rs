@@ -17,17 +17,39 @@ pub const MAX_TIMESPAN_FACTOR: u64 = 4;
 /// Unsigned 256-bit integer represented as four little-endian 64-bit limbs.
 pub type U256 = [u64; 4];
 
-/// Clamp observed elapsed time to Bitcoin's quarter-to-four-times bounds.
-pub const fn clamp_timespan(actual_seconds: u64) -> u64 {
-    let min = TARGET_TIMESPAN_SECONDS / MAX_TIMESPAN_FACTOR;
-    let max = TARGET_TIMESPAN_SECONDS * MAX_TIMESPAN_FACTOR;
-    if actual_seconds < min {
-        min
-    } else if actual_seconds > max {
-        max
-    } else {
-        actual_seconds
+/// Errors returned by parameterized difficulty arithmetic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DifficultyError {
+    ZeroTargetTimespan,
+    ZeroAdjustmentFactor,
+}
+
+/// Clamp elapsed time using caller-supplied bounds. This keeps arithmetic
+/// reusable without silently freezing network-specific consensus parameters.
+pub fn clamp_timespan_with_params(
+    actual_seconds: u64,
+    target_timespan: u64,
+    max_factor: u64,
+) -> Result<u64, DifficultyError> {
+    if target_timespan == 0 {
+        return Err(DifficultyError::ZeroTargetTimespan);
     }
+    if max_factor == 0 {
+        return Err(DifficultyError::ZeroAdjustmentFactor);
+    }
+    let min = target_timespan / max_factor;
+    let max = target_timespan.saturating_mul(max_factor);
+    Ok(actual_seconds.clamp(min, max))
+}
+
+/// Clamp using the current one-minute-block proposal constants.
+pub fn clamp_timespan(actual_seconds: u64) -> u64 {
+    clamp_timespan_with_params(
+        actual_seconds,
+        TARGET_TIMESPAN_SECONDS,
+        MAX_TIMESPAN_FACTOR,
+    )
+    .expect("proposal constants are nonzero")
 }
 
 /// Compute old_target * clamped_elapsed / target_timespan, capped at pow_limit.
@@ -36,8 +58,30 @@ pub const fn clamp_timespan(actual_seconds: u64) -> u64 {
 /// The caller must ensure old_target is a valid nonzero target no greater
 /// than pow_limit.
 pub fn retarget(old_target: U256, actual_seconds: u64, pow_limit: U256) -> U256 {
-    let elapsed = clamp_timespan(actual_seconds);
-    let divisor = TARGET_TIMESPAN_SECONDS as u128;
+    retarget_with_params(
+        old_target,
+        actual_seconds,
+        pow_limit,
+        TARGET_TIMESPAN_SECONDS,
+        MAX_TIMESPAN_FACTOR,
+    )
+    .expect("proposal constants are nonzero")
+}
+
+/// Calculate a target using explicit timespan and adjustment parameters.
+///
+/// This function does not select timestamps or define when retargets occur.
+/// Those decisions remain with the consensus layer. The caller must supply a
+/// nonzero target timespan and adjustment factor.
+pub fn retarget_with_params(
+    old_target: U256,
+    actual_seconds: u64,
+    pow_limit: U256,
+    target_timespan: u64,
+    max_factor: u64,
+) -> Result<U256, DifficultyError> {
+    let elapsed = clamp_timespan_with_params(actual_seconds, target_timespan, max_factor)?;
+    let divisor = target_timespan as u128;
 
     // Five limbs preserve the possible 258-bit intermediate (target * 4).
     let mut product = [0u64; 5];
@@ -59,14 +103,14 @@ pub fn retarget(old_target: U256, actual_seconds: u64, pow_limit: U256) -> U256 
     }
 
     if quotient[4] != 0 {
-        return pow_limit;
+        return Ok(pow_limit);
     }
 
     let candidate = [quotient[0], quotient[1], quotient[2], quotient[3]];
     if greater_than(candidate, pow_limit) {
-        pow_limit
+        Ok(pow_limit)
     } else {
-        candidate
+        Ok(candidate)
     }
 }
 
@@ -87,6 +131,30 @@ mod tests {
     use super::*;
 
     const LIMIT: U256 = [u64::MAX; 4];
+
+    #[test]
+    fn parameterized_retarget_uses_explicit_network_parameters() {
+        assert_eq!(
+            retarget_with_params([1_000, 0, 0, 0], 30, LIMIT, 120, 4),
+            Ok([250, 0, 0, 0])
+        );
+        assert_eq!(
+            retarget_with_params([1_000, 0, 0, 0], 240, LIMIT, 120, 4),
+            Ok([2_000, 0, 0, 0])
+        );
+    }
+
+    #[test]
+    fn parameterized_retarget_rejects_zero_parameters() {
+        assert_eq!(
+            retarget_with_params([1, 0, 0, 0], 60, LIMIT, 0, 4),
+            Err(DifficultyError::ZeroTargetTimespan)
+        );
+        assert_eq!(
+            retarget_with_params([1, 0, 0, 0], 60, LIMIT, 120, 0),
+            Err(DifficultyError::ZeroAdjustmentFactor)
+        );
+    }
 
     #[test]
     fn constants_match_one_minute_blocks() {
