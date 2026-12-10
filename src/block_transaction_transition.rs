@@ -7,6 +7,8 @@
 //! and canonical TxId derivation remain caller responsibilities.
 
 use crate::block_transactions::{validate_block_transactions, BlockTransactionError};
+use crate::block_index::BranchBlockIndex;
+use crate::coinbase_maturity::{validate_coinbase_maturity, CoinbaseMaturityError};
 use crate::signing::NETWORK_ID_LENGTH;
 use crate::spend_validation::{validate_input_authorizations, SpendAuthorizationError};
 use crate::transaction::Transaction;
@@ -20,6 +22,7 @@ pub enum BlockTransactionTransitionError {
     TransactionIdCountMismatch,
     FeeOverflow,
     StateTransition(UtxoError),
+    CoinbaseMaturity(CoinbaseMaturityError),
 }
 
 /// Validate and atomically apply a block's ordered transaction list.
@@ -41,6 +44,44 @@ pub fn apply_validated_block_transactions(
     subsidy_issued_before_block: u128,
     network_id: &[u8; NETWORK_ID_LENGTH],
 ) -> Result<(u64, BlockUndo), BlockTransactionTransitionError> {
+    apply_validated_block_transactions_inner(
+        utxos, transactions, coinbase_txid, ordinary_txids,
+        subsidy_issued_before_block, network_id, None,
+    )
+}
+
+/// Apply a block with exact-branch coinbase maturity enforcement and origin tagging.
+///
+/// The block index must contain only fully validated ancestors. The supplied
+/// block hash and height must identify the candidate being connected.
+pub fn apply_validated_block_transactions_with_context(
+    utxos: &mut UtxoSet,
+    transactions: &[Transaction],
+    coinbase_txid: [u8; 32],
+    ordinary_txids: &[[u8; 32]],
+    subsidy_issued_before_block: u128,
+    network_id: &[u8; NETWORK_ID_LENGTH],
+    branch_index: &BranchBlockIndex,
+    parent_hash: &[u8; 32],
+    candidate_hash: [u8; 32],
+    candidate_height: u64,
+) -> Result<(u64, BlockUndo), BlockTransactionTransitionError> {
+    apply_validated_block_transactions_inner(
+        utxos, transactions, coinbase_txid, ordinary_txids,
+        subsidy_issued_before_block, network_id,
+        Some((branch_index, parent_hash, candidate_hash, candidate_height)),
+    )
+}
+
+fn apply_validated_block_transactions_inner(
+    utxos: &mut UtxoSet,
+    transactions: &[Transaction],
+    coinbase_txid: [u8; 32],
+    ordinary_txids: &[[u8; 32]],
+    subsidy_issued_before_block: u128,
+    network_id: &[u8; NETWORK_ID_LENGTH],
+    block_context: Option<(&BranchBlockIndex, &[u8; 32], [u8; 32], u64)>,
+) -> Result<(u64, BlockUndo), BlockTransactionTransitionError> {
     let validated = validate_block_transactions(transactions)
         .map_err(BlockTransactionTransitionError::Structure)?;
 
@@ -57,6 +98,22 @@ pub fn apply_validated_block_transactions(
         .zip(ordinary_txids.iter())
         .enumerate()
     {
+        if let Some((index, parent_hash, _, candidate_height)) = block_context {
+            for input in &transaction.inputs {
+                if let Some(origin) = staged.get(&input.previous_output)
+                    .and_then(|utxo| utxo.coinbase_origin)
+                {
+                    validate_coinbase_maturity(
+                        index, &origin.block_hash, parent_hash, candidate_height,
+                    ).map_err(BlockTransactionTransitionError::CoinbaseMaturity)?;
+                    if origin.height > candidate_height {
+                        return Err(BlockTransactionTransitionError::CoinbaseMaturity(
+                            CoinbaseMaturityError::OriginNotOnCandidateBranch,
+                        ));
+                    }
+                }
+            }
+        }
         validate_input_authorizations(transaction, &staged, network_id).map_err(|error| {
             BlockTransactionTransitionError::Authorization {
                 transaction_index: offset + 1,
@@ -78,14 +135,16 @@ pub fn apply_validated_block_transactions(
         .iter()
         .zip(ordinary_txids.iter().copied())
         .collect();
-    let (applied_fees, undo) = utxos
-        .apply_block(
-            coinbase_txid,
-            &validated.coinbase.outputs,
-            &ordinary,
+    let (applied_fees, undo) = match block_context {
+        Some((_, _, candidate_hash, candidate_height)) => utxos.apply_block_with_context(
+            coinbase_txid, &validated.coinbase.outputs, &ordinary,
+            subsidy_issued_before_block, candidate_hash, candidate_height,
+        ),
+        None => utxos.apply_block(
+            coinbase_txid, &validated.coinbase.outputs, &ordinary,
             subsidy_issued_before_block,
-        )
-        .map_err(BlockTransactionTransitionError::StateTransition)?;
+        ),
+    }.map_err(BlockTransactionTransitionError::StateTransition)?;
 
     debug_assert_eq!(applied_fees, total_fees);
     Ok((applied_fees, undo))
