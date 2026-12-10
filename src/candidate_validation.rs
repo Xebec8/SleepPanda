@@ -6,6 +6,8 @@
 //! not full block validation: a node must still validate the block body,
 //! transactions, timestamps, parent, expected difficulty, and chain state.
 
+use crate::block_index::BranchBlockIndex;
+use crate::difficulty::{expected_target_for_candidate_branch, BranchRetargetError};
 use crate::header::HeaderTargetError;
 use crate::pow::Hash256;
 use crate::pow_engine::{check_header_pow, PowEngine};
@@ -22,6 +24,7 @@ pub enum CandidateValidationError {
     ProofOfWorkEngineFailure,
     HeaderTargetInvalid(HeaderTargetError),
     WorkPowLimitMismatch,
+    BranchDifficulty(BranchRetargetError),
 }
 
 /// Validate a miner candidate only after checking that the issued header
@@ -45,6 +48,44 @@ pub fn validate_candidate_with_expected_target<E: PowEngine>(
         .map_err(CandidateValidationError::HeaderTargetInvalid)?;
 
     validate_candidate(engine, issued_work, candidate)
+}
+
+/// Derive the expected target from the exact parent branch, then validate
+/// the miner candidate against that target and the node's network PoW limit.
+/// The index must contain only blocks already accepted by full validation.
+pub fn validate_candidate_for_branch<E: PowEngine>(
+    engine: &E,
+    issued_work: &MiningWork,
+    candidate: &CandidateBlock,
+    index: &BranchBlockIndex,
+    candidate_height: u64,
+    retarget_interval: u64,
+    network_pow_limit: &Hash256,
+    target_timespan: u64,
+    max_timespan_factor: u64,
+) -> Result<Hash256, CandidateValidationError> {
+    if issued_work.pow_limit != *network_pow_limit {
+        return Err(CandidateValidationError::WorkPowLimitMismatch);
+    }
+
+    let expected_target = expected_target_for_candidate_branch(
+        index,
+        &candidate.header.previous_block_hash,
+        candidate_height,
+        retarget_interval,
+        network_pow_limit,
+        target_timespan,
+        max_timespan_factor,
+    )
+    .map_err(CandidateValidationError::BranchDifficulty)?;
+
+    validate_candidate_with_expected_target(
+        engine,
+        issued_work,
+        candidate,
+        &expected_target,
+        network_pow_limit,
+    )
 }
 
 /// Independently validate a candidate against the exact work snapshot issued
@@ -188,6 +229,89 @@ mod tests {
             ),
             Err(CandidateValidationError::WorkPowLimitMismatch)
         );
+    }
+
+    fn parent_index() -> BranchBlockIndex {
+        use crate::block_index::IndexedBlock;
+
+        let mut index = BranchBlockIndex::new();
+        index
+            .insert_genesis(IndexedBlock {
+                hash: [1; 32],
+                parent_hash: [0; 32],
+                height: 0,
+                timestamp: 1_700_000_000,
+                target: [0x20; 32],
+                cumulative_subsidy_issued: 0,
+            })
+            .unwrap();
+        index
+    }
+
+    #[test]
+    fn branch_entry_point_derives_target_from_parent_index() {
+        let issued = work();
+        let digest = [0x10; 32];
+        let submitted = candidate(&issued, 100, digest);
+        assert_eq!(
+            validate_candidate_for_branch(
+                &FixedDigest(digest),
+                &issued,
+                &submitted,
+                &parent_index(),
+                1,
+                2_016,
+                &[0xff; 32],
+                120_960,
+                4,
+            ),
+            Ok(digest)
+        );
+    }
+
+    #[test]
+    fn branch_entry_point_rejects_unknown_parent() {
+        let issued = work();
+        let mut submitted = candidate(&issued, 100, [0x10; 32]);
+        submitted.header.previous_block_hash = [9; 32];
+        assert_eq!(
+            validate_candidate_for_branch(
+                &FixedDigest([0x10; 32]),
+                &issued,
+                &submitted,
+                &parent_index(),
+                1,
+                2_016,
+                &[0xff; 32],
+                120_960,
+                4,
+            ),
+            Err(CandidateValidationError::BranchDifficulty(
+                BranchRetargetError::BlockIndex(
+                    crate::block_index::BlockIndexError::UnknownParent
+                )
+            ))
+        );
+    }
+
+    #[test]
+    fn branch_entry_point_rejects_wrong_candidate_height() {
+        let issued = work();
+        let submitted = candidate(&issued, 100, [0x10; 32]);
+        assert!(matches!(
+            validate_candidate_for_branch(
+                &FixedDigest([0x10; 32]),
+                &issued,
+                &submitted,
+                &parent_index(),
+                2,
+                2_016,
+                &[0xff; 32],
+                120_960,
+                4,
+            ),
+            Err(CandidateValidationError::BranchDifficulty(_))
+        ));
     }
 
     #[test]
