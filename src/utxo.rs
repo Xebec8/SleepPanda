@@ -645,7 +645,11 @@ fn undo_take<'a>(
     Ok(value)
 }
 
-fn undo_read_u8(bytes: &[u8], cursor: &mut usize) -> Result<u8, UndoCodecError> {\n    Ok(undo_take(bytes, cursor, 1)?[0])\n}\n\nfn undo_read_u32(bytes: &[u8], cursor: &mut usize) -> Result<u32, UndoCodecError> {
+fn undo_read_u8(bytes: &[u8], cursor: &mut usize) -> Result<u8, UndoCodecError> {
+    Ok(undo_take(bytes, cursor, 1)?[0])
+}
+
+fn undo_read_u32(bytes: &[u8], cursor: &mut usize) -> Result<u32, UndoCodecError> {
     Ok(u32::from_le_bytes(
         undo_take(bytes, cursor, 4)?
             .try_into()
