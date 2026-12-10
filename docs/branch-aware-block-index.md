@@ -52,3 +52,7 @@ Tests cover two competing branches whose same-height blocks have different times
 ## Parameterized retarget arithmetic
 
 `src/difficulty.rs` now exposes `retarget_with_params` and `clamp_timespan_with_params`. They accept the target timespan and maximum adjustment factor explicitly and reject zero parameters. The legacy proposal wrapper retains the current 2,016-block/60-second constants for arithmetic tests, but the new API allows a future network configuration to supply values without embedding them in the arithmetic primitive. This still does not choose retarget boundary heights, enforce retarget cadence, decode compact targets, or validate median-time-past.
+
+## Branch-connected retarget helper
+
+`difficulty::retarget_for_branch` now obtains the timestamp span from `BranchBlockIndex` using the exact candidate parent hash, then passes elapsed seconds to the parameterized 256-bit retarget arithmetic. The caller still supplies the start height, target timespan, adjustment factor, prior target, and proof-of-work limit. This is intentional: the helper does not freeze boundary sampling or network constants. A fork-specific test verifies that two candidate parents with different timestamp histories produce independently calculated targets.
