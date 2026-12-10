@@ -1,0 +1,221 @@
+# SleepPanda v1 block-consensus specification
+
+**Status: Approved design baseline; not yet launch-ready.** This document records the ten recommendations approved by the project owner on 2026-12-10. It is the authoritative design baseline for v1 block-validation work. It does not activate a network or resolve the separately listed launch parameters.
+
+## 1. Scope and terminology
+
+- Amounts are integer atomic units: 1 SPND = 100,000,000 atomic units.
+- Subsidy issuance follows the existing monetary schedule: 5 SPND per block until 3,000,000 SPND of cumulative subsidy has been issued, then 1 SPND per block, with the final subsidy truncated to the exact remaining amount and no subsidy after the 22,000,000 SPND cap.
+- Transaction fees transfer existing value and do not count as newly issued subsidy.
+- Heights are zero-based: genesis is height 0; its first child is height 1.
+- A candidate block at height H extends exactly one parent at height H-1.
+- Hashes and identifiers are represented as 32 raw bytes. For proof-of-work comparison, digest and target bytes are unsigned big-endian integers.
+- Consensus validation is performed against the exact parent branch, never a global height-only view.
+
+The words MUST, MUST NOT, and SHOULD describe requirements for a conforming v1 implementation.
+
+## 2. Block header, identifier, and proof of work
+
+### 2.1 Header encoding
+
+The v1 header is exactly 116 bytes:
+
+| Offset | Length | Field | Encoding |
+|---:|---:|---|---|
+| 0 | 4 | version | unsigned 32-bit little-endian |
+| 4 | 32 | previous block identifier | raw bytes |
+| 36 | 32 | transaction Merkle root | raw bytes |
+| 68 | 8 | timestamp | unsigned Unix seconds, 64-bit little-endian |
+| 76 | 32 | target | unsigned 256-bit big-endian |
+| 108 | 8 | nonce | unsigned 64-bit little-endian |
+
+No padding, optional fields, alternate encodings, or trailing bytes are permitted. A decoder MUST reject any header whose length is not exactly 116 bytes.
+
+### 2.2 Block identifier
+
+The canonical block identifier is the 32-byte RandomX proof-of-work digest of the exact serialized 116-byte header. There is no second SHA-256 block-ID hash in v1.
+
+A validator MUST recompute the digest. It MUST interpret the digest and target as unsigned big-endian integers and accept proof of work only if the digest integer is less than or equal to the target integer.
+
+The digest bytes are stored and transmitted unchanged; they are not reversed for display, parent references, or index keys.
+
+This identifies the block-ID rule, not the complete RandomX consensus profile. The exact RandomX release/build profile, initialization parameters, key schedule, seed selection, and cross-platform known-answer vectors remain launch-gate items and MUST be frozen together before mainnet activation. The repository's pinned RandomX integration is a prototype, not by itself proof of a finalized profile.
+
+### 2.3 Target validation
+
+A header target MUST be nonzero, MUST NOT exceed the network proof-of-work limit, and MUST equal the independently calculated expected target for the candidate height and exact parent branch. A miner-supplied target is never authoritative.
+
+The initial target is intended to equal the network proof-of-work limit (normalized launch difficulty 1). The numeric limit and complete retarget-boundary semantics remain separately unresolved; see Section 11. Until those are frozen, this document does not define a complete launchable difficulty algorithm.
+
+## 3. Transaction identifiers and Merkle commitment
+
+### 3.1 Transaction identifiers
+
+The previously approved transaction hash suite remains in force:
+
+- TxId = SHA256(SleepPanda/TxId/v1 followed by a NUL byte, then canonical unsigned transaction encoding). Unlocking-data lengths and bytes are excluded.
+- AuthId = SHA256(SleepPanda/AuthId/v1 followed by a NUL byte, then canonical full transaction encoding). Unlocking data is included.
+- Public-key hash = SHA256(SleepPanda/PubKeyHash/v1 followed by a NUL byte, then raw 32-byte Ed25519 public key).
+- Each digest is 32 bytes, stored in natural byte order. No byte reversal is applied.
+
+The canonical transaction encodings and caller-supplied resource limits are defined by the approved hash-suite implementation and its tests. Consensus network limits still need to be selected and supplied by network configuration.
+
+### 3.2 Merkle tree
+
+Every block MUST contain at least one transaction. Every transaction, including the coinbase, appears exactly once in the Merkle leaves and in block order.
+
+- Each leaf is the raw 32-byte TxId. Leaves are not pre-hashed.
+- For each parent node, calculate SHA256 over the exact byte sequence: SleepPanda/MerkleNode/v1, one NUL byte, the 32-byte left child, then the 32-byte right child.
+- If a level has an odd number of nodes, duplicate its final node as its right sibling.
+- If there is exactly one transaction, the Merkle root is that transaction's raw TxId, unchanged.
+- The header's Merkle-root field MUST equal the resulting 32-byte root.
+
+### 3.3 Merkle known-answer vectors
+
+The following vectors use these raw 32-byte TxId leaves:
+
+- A = 0000000000000000000000000000000000000000000000000000000000000001
+- B = 0000000000000000000000000000000000000000000000000000000000000002
+- C = 0000000000000000000000000000000000000000000000000000000000000003
+
+Expected results:
+
+| Input leaves | Expected Merkle root |
+|---|---|
+| A | 0000000000000000000000000000000000000000000000000000000000000001 |
+| A, B | 840fee9199d11e6ce08a3cf84993af065309b4e466ea278d1d7e608283f0603c |
+| A, B, C | d9326916006b022e5dc65e4b4b710aab4f21fd9e7afbe638b6148378b8e7b1c0 |
+
+For three leaves, the first level is H(A,B) and H(C,C); the root is H(H(A,B),H(C,C)). Here H(L,R) is the domain-separated internal-node function defined in Section 3.2. These vectors MUST be embedded in independent implementations before consensus activation.
+
+## 4. Coinbase and block reward
+
+### 4.1 Coinbase structure
+
+A v1 block MUST contain exactly one coinbase transaction at transaction index zero. The coinbase reuses the existing transaction structure and MUST have exactly one input whose previous outpoint is reserved:
+
+- previous transaction ID: 32 zero bytes;
+- previous output index: 0xffffffff.
+
+No ordinary transaction may use this reserved null outpoint. The coinbase input is not signature-authorized. Coinbase unlocking data is bounded by the final network transaction/block limits. The coinbase may create one or more ordinary outputs.
+
+The coinbase TxId is calculated with the approved unsigned transaction encoding; its unlocking data is therefore excluded from TxId and from the Merkle commitment. AuthId is not used as the block's transaction commitment.
+
+**Important nonce constraint:** changing only coinbase unlocking data does not change TxId or the Merkle root. Therefore a miner MUST NOT assume that changing unlocking data alone provides a new Merkle root after nonce exhaustion. A consensus-defined committed coinbase extra-nonce field/encoding or another explicitly committed template mutation is still required before a production miner can safely roll over its nonce space. This sub-format is intentionally left as a launch-gate item rather than silently changing the approved TxId definition.
+
+### 4.2 Reward limit
+
+The sum of coinbase output values MUST NOT exceed:
+
+subsidy_for_next_block(cumulative_subsidy_issued_before_candidate) + fees_from_valid_ordinary_transactions
+
+The subsidy component is newly issued value and is capped by the 22,000,000 SPND lifetime issuance limit. Fees are existing value transferred to the miner and do not increase cumulative subsidy issuance.
+
+Cumulative subsidy state MUST be derived from the validated parent branch. A block MUST NOT be accepted using a miner-declared subsidy total.
+
+## 5. Coinbase maturity
+
+A coinbase output created in block height H is spendable in a candidate block only if:
+
+candidate_height >= H + 100
+
+The height addition MUST be checked for integer overflow. The maturity check is applied to every coinbase output spent by an ordinary transaction. Non-coinbase outputs are not subject to this maturity rule.
+
+## 6. Timestamp validity
+
+For a candidate extending a parent at height H-1:
+
+1. Collect timestamps from up to the 11 most recent ancestors on that exact parent branch, starting at the parent and walking backward. Use all available ancestors if fewer than 11 exist.
+2. Calculate the median of those timestamps.
+3. The candidate timestamp MUST be strictly greater than that median.
+4. The candidate timestamp MUST NOT be more than 7,200 seconds (2 hours) ahead of the validating node's adjusted wall clock.
+
+The genesis timestamp is fixed by the network's genesis definition. Timestamp validation for a candidate uses the candidate's parent branch, including during fork validation.
+
+The future-time check affects initial relay/acceptance and is node-clock-sensitive. Implementations SHOULD use documented adjusted-time handling. A node MUST NOT permanently invalidate an already stored block solely because its local wall clock later changes. The retarget sampling convention is separate from median-time-past and remains subject to Section 11.
+
+## 7. Same-block transaction dependencies
+
+Ordinary transactions are processed sequentially in block order after the coinbase has been structurally checked:
+
+- An ordinary transaction MAY spend an output created by an earlier ordinary transaction in the same block.
+- It MUST NOT spend an output created by a later transaction.
+- It MUST NOT spend an output created by the current block's coinbase.
+- Duplicate inputs and double spends are invalid.
+
+Validation MUST use a staged, evolving UTXO view so that earlier ordinary transactions' outputs become available to later ordinary transactions. If any transaction or block-level check fails, no partial chainstate changes may be committed.
+
+## 8. Transaction finality
+
+For v1, every ordinary transaction MUST have lock_time == 0. Every input of every ordinary transaction MUST have sequence == 0xffffffff.
+
+Nonzero lock times and non-final sequences are invalid in v1. Absolute and relative timelocks are not supported. Coinbase fields are governed by the coinbase-specific rules and are not treated as ordinary transaction finality fields.
+
+## 9. Resource limits
+
+Numeric resource limits are deliberately **not** selected by intuition. Before mainnet activation, the project MUST benchmark serialization/decoding, signature verification, RandomX validation, peak memory, and block propagation on documented modest reference hardware, then publish explicit values in a versioned network configuration.
+
+At minimum, the configuration MUST define:
+
+- maximum serialized block bytes;
+- maximum serialized transaction bytes;
+- maximum transactions per block;
+- maximum inputs and outputs per transaction;
+- maximum locking-script bytes;
+- maximum unlocking-data bytes;
+- maximum coinbase data bytes.
+
+Parsers MUST enforce per-field and aggregate limits before allocating large buffers. The same values MUST be applied consistently by block validation, transaction relay, wallet construction, and mining-template creation. A node MUST reject a block exceeding any configured limit.
+
+## 10. Network identity
+
+Mainnet, testnet, and regtest MUST use distinct, fixed 16-byte network identifiers. The mainnet identifier MUST be explicitly selected and recorded before public-network signing or transaction validation is enabled. Testnet and regtest identifiers MUST also be fixed and distinct.
+
+Network identity is selected from trusted local configuration or an explicitly selected network profile. A peer-supplied identifier MUST NOT override local network configuration. Exact identifier byte strings remain unselected and are a launch-gate item.
+
+## 11. Fork choice, difficulty, and other launch-gate parameters
+
+### 11.1 Fork choice
+
+Among fully valid candidate chains, the preferred chain is the one with the greatest cumulative work. For a block with target T, per-block work is:
+
+floor(2^256 / (T + 1))
+
+where T is the unsigned integer represented by the 32-byte big-endian target. Cumulative work is the exact mathematical sum of per-block work for every block from genesis through the tip; implementations MUST use overflow-safe arithmetic and MUST NOT silently wrap or saturate.
+
+Equal-work tips may be selected using a deterministic local tie-break, such as lexicographic ordering of the raw 32-byte block identifiers. The tie-break is a local selection policy, not a validity rule, and peers cannot dictate it.
+
+A reorganization MUST disconnect the old branch and connect the new branch using validated undo data. Chainstate changes and the active-tip update MUST be committed atomically and be recoverable after a crash. A block may contribute work only after full contextual validation.
+
+### 11.2 Parameters not settled by the ten approvals
+
+The following remain separate decisions or engineering launch gates and are not invented by this document:
+
+- numeric network proof-of-work limit and complete retarget boundary/sample-height convention;
+- confirmation of target spacing/retarget interval and all difficulty parameters as a single frozen profile;
+- exact RandomX release/build profile, key schedule, seed schedule, and cross-platform vectors;
+- genesis header, genesis transaction set, genesis timestamp, and fixed network-specific genesis identifiers;
+- 16-byte network identifier values;
+- numeric resource limits resulting from benchmark evidence;
+- committed coinbase extra-nonce representation compatible with the approved TxId rule;
+- activation/versioning rules and network upgrade policy;
+- persistent full-block validation, atomic reorganization, and crash-recovery implementation.
+
+These items MUST be resolved and independently tested before mainnet activation. This document is an approved design baseline, not a claim that a complete node or launch-ready consensus implementation exists.
+
+## 12. Required implementation and review gates
+
+Before a block can be accepted by a production node, the implementation must compose, in a deterministic order:
+
+1. bounded canonical block decoding;
+2. parent lookup and exact branch/height checks;
+3. expected-target calculation and target-field equality;
+4. RandomX digest recomputation and proof-of-work comparison;
+5. timestamp checks;
+6. transaction count/order and Merkle-root validation;
+7. coinbase structure, reserved-outpoint, and maturity rules;
+8. ordinary transaction finality, signature/script, duplicate-input, UTXO, and same-block dependency checks;
+9. fee calculation and coinbase reward cap;
+10. staged UTXO/undo construction, cumulative-work update, and atomic persistence/fork-choice update.
+
+Each stage needs positive and negative tests, malformed-input/resource-exhaustion tests, fork-specific tests, and independent known-answer vectors. Existing modules are prototypes and must not be mistaken for a complete block acceptance pipeline.
