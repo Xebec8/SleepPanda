@@ -305,7 +305,7 @@ mod tests {
         let before = utxos.clone();
         let rejected = apply_validated_block_transactions_with_context(
             &mut utxos, &[coinbase(), spend.clone()], [0x31; 32], &[[0x32; 32]],
-            0, &NETWORK_ID, &short_index, &[100; 32], [0x64; 32], 100,
+            0, &NETWORK_ID, &short_index, &[100; 32], [0xc8; 32], 100,
         );
         assert!(matches!(rejected, Err(BlockTransactionTransitionError::CoinbaseMaturity(
             CoinbaseMaturityError::Immature { creation_height: 1, candidate_height: 100, .. }
@@ -317,12 +317,12 @@ mod tests {
         let mature_index = maturity_index(100);
         let (_, _) = apply_validated_block_transactions_with_context(
             &mut utxos, &[coinbase(), spend], [0x41; 32], &[[0x42; 32]],
-            0, &NETWORK_ID, &mature_index, &[101; 32], [0x65; 32], 101,
+            0, &NETWORK_ID, &mature_index, &[101; 32], [0xc9; 32], 101,
         ).unwrap();
         assert_eq!(
             utxos.get(&OutPoint { transaction_id: [0x41; 32], output_index: 0 })
                 .unwrap().coinbase_origin,
-            Some(CoinbaseOrigin { block_hash: [0x65; 32], height: 101 })
+            Some(CoinbaseOrigin { block_hash: [0xc9; 32], height: 101 })
         );
     }
 
