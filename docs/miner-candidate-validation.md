@@ -35,3 +35,21 @@ currently carries only a header, not a complete block body.
 There is still no network transport, authenticated miner session, job expiry,
 replay protection, live node work provider, or submission endpoint. This
 prototype must not be exposed as a public mining service.
+
+
+## Consensus-target gate
+
+The additional `validate_candidate_with_expected_target` entry point accepts
+an expected target and network proof-of-work limit supplied by trusted node
+code. It first requires the issued work's proof-of-work limit to equal the
+configured network limit, then checks that the work header's target exactly
+matches the independently derived expected target and lies within the network
+limit. Only after those checks does it run the existing nonce/template/RandomX
+candidate validation.
+
+The expected target must be calculated from the candidate's exact parent
+branch using the branch-aware difficulty helpers. This function deliberately
+does not choose a parent, calculate retarget history, or validate a complete
+block. Callers must not pass a target or proof-of-work limit supplied by a
+miner or peer. Tests cover the matching-target path, a miner-selected target,
+and a work snapshot carrying a different proof-of-work limit.
