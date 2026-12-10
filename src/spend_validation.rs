@@ -76,7 +76,9 @@ pub fn validate_input_authorizations(
         }
 
         if input.unlocking_data.len() != ED25519_SIGNATURE_LENGTH {
-            return Err(SpendAuthorizationError::InvalidUnlockingDataLength(outpoint));
+            return Err(SpendAuthorizationError::InvalidUnlockingDataLength(
+                outpoint,
+            ));
         }
 
         let public_key = &locking_script[SINGLE_KEY_LOCK_TAG.len()..];
@@ -89,7 +91,6 @@ pub fn validate_input_authorizations(
 
     Ok(())
 }
-
 
 /// Errors returned by the guarded authorization-plus-UTXO application path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -237,7 +238,6 @@ mod tests {
         ));
         assert_eq!(utxos, before);
     }
-
 
     #[test]
     fn validates_every_input_in_a_multi_input_spend() {
