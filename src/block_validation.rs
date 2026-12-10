@@ -5,7 +5,7 @@
 //! applying the transaction transition. The supplied branch index must contain
 //! only previously accepted blocks, and its network parameters must be trusted.
 
-use crate::block_index::{BlockIndexError, BranchBlockIndex};
+use crate::block_index::BranchBlockIndex;
 use crate::block_transaction_transition::{
     apply_validated_block_transactions_with_context, BlockTransactionTransitionError,
 };
@@ -14,7 +14,6 @@ use crate::header::{BlockHeader, HeaderTargetError};
 use crate::merkle::{transaction_merkle_root, MerkleError};
 use crate::pow::Hash256;
 use crate::pow_engine::{check_header_pow, PowEngine};
-use crate::randomx_schedule::RANDOMX_KEY_EPOCH_BLOCKS;
 use crate::timestamp::{validate_candidate_timestamp, TimestampValidationError};
 use crate::transaction::Transaction;
 use crate::transaction_hash::{transaction_id, TransactionEncodingLimits, TransactionHashError};
@@ -152,9 +151,6 @@ pub fn validate_and_connect_block<E: PowEngine>(
     Ok(ConnectedBlock { block_hash: pow.digest, height, fees, undo })
 }
 
-/// Expose the candidate key epoch length for callers building test fixtures.
-pub const BLOCK_VALIDATION_RANDOMX_KEY_EPOCH_BLOCKS: u64 = RANDOMX_KEY_EPOCH_BLOCKS;
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,7 +164,7 @@ mod tests {
     impl PowEngine for AcceptAll {
         type Error = Infallible;
         fn hash(&self, _key: &[u8], _input: &[u8]) -> Result<Hash256, Self::Error> {
-            Ok([0; 32])
+            Ok([2; 32])
         }
     }
 
@@ -228,7 +224,7 @@ mod tests {
             &AcceptAll, &index, &mut utxos, &header, &transactions, &params(),
             1_001, &[0x51; NETWORK_ID_LENGTH], 0,
         ).unwrap();
-        assert_eq!(connected.block_hash, [0; 32]);
+        assert_eq!(connected.block_hash, [2; 32]);
         assert_eq!(connected.height, 1);
         assert_eq!(connected.fees, 0);
         assert!(utxos.get(&OutPoint { transaction_id: txid, output_index: 0 }).is_some());
@@ -245,13 +241,13 @@ mod tests {
         };
         let mut utxos = UtxoSet::new();
         let before = utxos.clone();
-        assert_eq!(
+        assert!(matches!(
             validate_and_connect_block(
                 &AcceptAll, &index, &mut utxos, &header, &transactions, &params(),
                 1_001, &[0x51; NETWORK_ID_LENGTH], 0,
             ),
             Err(BlockValidationError::MerkleRootMismatch)
-        );
+        ));
         assert_eq!(utxos, before);
     }
 }
