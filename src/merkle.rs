@@ -1,13 +1,13 @@
 //! Transaction Merkle-root calculation for the approved SleepPanda v1 rules.
 //!
 //! Leaves are raw 32-byte TxIds in block order. Internal nodes are
-//! SHA256("SleepPanda/MerkleNode/v1\\0" || left || right). An odd final
+//! SHA256("SleepPanda/MerkleNode/v1\0" || left || right). An odd final
 //! node is duplicated. A one-transaction block uses its TxId directly.
 
 use sha2::{Digest, Sha256};
 
 /// Domain separator for v1 internal Merkle nodes, including the terminating NUL.
-pub const MERKLE_NODE_DOMAIN: &[u8] = b"SleepPanda/MerkleNode/v1\\0";
+pub const MERKLE_NODE_DOMAIN: &[u8] = b"SleepPanda/MerkleNode/v1\0";
 
 /// Errors returned while calculating a transaction Merkle root.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
