@@ -1,0 +1,39 @@
+# Branch-aware validated block index
+
+Status: metadata-index prototype. This is not a block validator, chain selector, or production block database.
+
+## Purpose
+
+Consensus-derived mining work must use one coherent candidate-parent branch. A global height-to-hash lookup is unsafe when competing branches contain different blocks at the same height: difficulty history and RandomX key ancestors must be resolved from the candidate parent's own ancestry.
+
+`src/block_index.rs` adds `BranchBlockIndex`, an in-memory map keyed by exact 32-byte block identifiers. It retains competing validated children and resolves ancestors by repeatedly following parent hashes.
+
+## Trust boundary
+
+The only child insertion method is named `insert_validated_child` to make its precondition explicit: the caller must first complete full contextual block validation. The index itself checks only:
+- nonzero and unique block identifiers;
+- that the parent identifier already exists;
+- that child height is exactly parent height plus one;
+- that a single genesis record is established.
+
+It does not verify header serialization, proof of work, target, timestamps, transaction signatures, UTXO spends, reward limits, or fork choice. A caller that inserts unvalidated metadata can poison all later ancestry lookups. Do not expose this insertion method to untrusted network or miner input.
+
+## Branch-specific lookup
+
+`ancestor_at_height(tip_hash, requested_height)` starts from the exact supplied tip and walks parent links. It never consults a global active-chain height map.
+
+`randomx_key_block_hash_for_candidate(parent_hash, candidate_height)` first checks that the candidate extends the supplied parent by exactly one height, calculates the key-block height using the current proposed RandomX schedule, and resolves that ancestor on the same parent branch.
+
+The current key schedule remains a proposal. The block index does not freeze it as consensus.
+
+## Intended next integration
+
+A future validated chain manager should:
+1. Fully validate a block against its exact parent and applicable consensus history.
+2. Persist the accepted block and chainstate transition durably.
+3. Only then insert its metadata into this index.
+4. Select the candidate parent through the separately implemented fork-choice policy.
+5. Use this index to resolve difficulty samples and RandomX key ancestors for that parent.
+6. Invalidate all outstanding mining work if the selected parent or its ancestry changes.
+
+The index is currently in-memory only. It has no persistence, pruning, synchronization, concurrency control, or fork-choice policy. It must be rebuilt from validated durable block data after restart.
