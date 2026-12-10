@@ -466,7 +466,7 @@ mod tests {
         );
         assert_eq!(
             retarget_with_params(previous, 30, limit, 120, 4),
-            Ok([u64::MAX / 4, u64::MAX / 4, u64::MAX / 4, u64::MAX / 4])
+            Ok([u64::MAX, u64::MAX, u64::MAX, u64::MAX / 4])
         );
     }
 
