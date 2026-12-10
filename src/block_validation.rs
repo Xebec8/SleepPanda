@@ -1,0 +1,257 @@
+//! Contextual v1 block validation and atomic UTXO connection.
+//!
+//! This is the first orchestration layer joining the existing consensus
+//! primitives. It validates all header commitments and branch context before
+//! applying the transaction transition. The supplied branch index must contain
+//! only previously accepted blocks, and its network parameters must be trusted.
+
+use crate::block_index::{BlockIndexError, BranchBlockIndex};
+use crate::block_transaction_transition::{
+    apply_validated_block_transactions_with_context, BlockTransactionTransitionError,
+};
+use crate::difficulty::{expected_target_for_candidate_branch, BranchRetargetError};
+use crate::header::{BlockHeader, HeaderTargetError};
+use crate::merkle::{transaction_merkle_root, MerkleError};
+use crate::pow::Hash256;
+use crate::pow_engine::{check_header_pow, PowEngine};
+use crate::randomx_schedule::RANDOMX_KEY_EPOCH_BLOCKS;
+use crate::timestamp::{validate_candidate_timestamp, TimestampValidationError};
+use crate::transaction::Transaction;
+use crate::transaction_hash::{transaction_id, TransactionEncodingLimits, TransactionHashError};
+use crate::utxo::{BlockUndo, UtxoSet};
+use crate::signing::NETWORK_ID_LENGTH;
+
+/// Trusted network-specific parameters required for contextual validation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockValidationParams {
+    pub network_pow_limit: Hash256,
+    pub retarget_interval: u64,
+    pub target_timespan_seconds: u64,
+    pub max_timespan_factor: u64,
+    pub transaction_limits: TransactionEncodingLimits,
+}
+
+/// Result of successfully validating and connecting a block.
+#[derive(Debug)]
+pub struct ConnectedBlock {
+    /// RandomX digest; also the v1 block identifier.
+    pub block_hash: Hash256,
+    pub height: u64,
+    pub fees: u64,
+    pub undo: BlockUndo,
+}
+
+/// Failure while validating or connecting a block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockValidationError {
+    UnsupportedHeaderVersion(u32),
+    UnknownParent,
+    CandidateHeightOverflow,
+    DuplicateBlockHash,
+    HeaderTarget(HeaderTargetError),
+    Difficulty(BranchRetargetError),
+    Timestamp(TimestampValidationError),
+    TransactionHash(TransactionHashError),
+    Merkle(MerkleError),
+    MerkleRootMismatch,
+    ProofOfWorkEngineFailure,
+    InsufficientProofOfWork,
+    BlockTransaction(BlockTransactionTransitionError),
+}
+
+impl From<TransactionHashError> for BlockValidationError {
+    fn from(error: TransactionHashError) -> Self { Self::TransactionHash(error) }
+}
+
+/// Validate a candidate block against its exact parent branch, then connect its
+/// transactions atomically to the supplied UTXO set.
+///
+/// The RandomX key is selected from the candidate parent's ancestry. The
+/// candidate block identifier is the recomputed RandomX digest over the exact
+/// 116-byte serialized header. No block-index insertion occurs here: the
+/// caller must persist/connect the returned undo record and only then index
+/// the accepted block as validated.
+#[allow(clippy::too_many_arguments)]
+pub fn validate_and_connect_block<E: PowEngine>(
+    engine: &E,
+    index: &BranchBlockIndex,
+    utxos: &mut UtxoSet,
+    header: &BlockHeader,
+    transactions: &[Transaction],
+    params: &BlockValidationParams,
+    adjusted_time: u64,
+    network_id: &[u8; NETWORK_ID_LENGTH],
+    subsidy_issued_before_block: u128,
+) -> Result<ConnectedBlock, BlockValidationError> {
+    if header.version != 1 {
+        return Err(BlockValidationError::UnsupportedHeaderVersion(header.version));
+    }
+    let parent = index.get(&header.previous_block_hash)
+        .ok_or(BlockValidationError::UnknownParent)?;
+    let height = parent.height.checked_add(1)
+        .ok_or(BlockValidationError::CandidateHeightOverflow)?;
+
+    validate_candidate_timestamp(
+        index, &header.previous_block_hash, height, header.timestamp, adjusted_time,
+    ).map_err(BlockValidationError::Timestamp)?;
+
+    let expected_target = expected_target_for_candidate_branch(
+        index,
+        &header.previous_block_hash,
+        height,
+        params.retarget_interval,
+        &params.network_pow_limit,
+        params.target_timespan_seconds,
+        params.max_timespan_factor,
+    ).map_err(BlockValidationError::Difficulty)?;
+    header.validate_expected_target(&expected_target, &params.network_pow_limit)
+        .map_err(BlockValidationError::HeaderTarget)?;
+
+    // Derive every TxId from canonical transaction data. Coinbase unlocking
+    // data is deliberately excluded by the approved TxId suite.
+    let mut txids = Vec::with_capacity(transactions.len());
+    for transaction in transactions {
+        txids.push(transaction_id(transaction, params.transaction_limits)?);
+    }
+    let merkle_root = transaction_merkle_root(&txids).map_err(BlockValidationError::Merkle)?;
+    if merkle_root != header.transaction_merkle_root {
+        return Err(BlockValidationError::MerkleRootMismatch);
+    }
+
+    let key_block_hash = index.randomx_key_block_hash_for_candidate(
+        &header.previous_block_hash, height,
+    ).map_err(|error| BlockValidationError::Difficulty(
+        BranchRetargetError::BlockIndex(error),
+    ))?;
+    let pow = check_header_pow(engine, &key_block_hash, header, &params.network_pow_limit)
+        .map_err(|_| BlockValidationError::ProofOfWorkEngineFailure)?;
+    if !pow.meets_target {
+        return Err(BlockValidationError::InsufficientProofOfWork);
+    }
+    if index.get(&pow.digest).is_some() {
+        return Err(BlockValidationError::DuplicateBlockHash);
+    }
+
+    let coinbase_txid = *txids.first().ok_or(BlockValidationError::Merkle(
+        MerkleError::EmptyTransactionList,
+    ))?;
+    let ordinary_txids = &txids[1..];
+    let (fees, undo) = apply_validated_block_transactions_with_context(
+        utxos,
+        transactions,
+        coinbase_txid,
+        ordinary_txids,
+        subsidy_issued_before_block,
+        network_id,
+        index,
+        &header.previous_block_hash,
+        pow.digest,
+        height,
+    ).map_err(BlockValidationError::BlockTransaction)?;
+
+    Ok(ConnectedBlock { block_hash: pow.digest, height, fees, undo })
+}
+
+/// Expose the candidate key epoch length for callers building test fixtures.
+pub const BLOCK_VALIDATION_RANDOMX_KEY_EPOCH_BLOCKS: u64 = RANDOMX_KEY_EPOCH_BLOCKS;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::block_index::IndexedBlock;
+    use crate::pow_engine::PowEngine;
+    use crate::transaction::{OutPoint, TxInput, TxOutput};
+    use crate::block_transactions::COINBASE_NULL_OUTPOINT;
+    use std::convert::Infallible;
+
+    struct AcceptAll;
+    impl PowEngine for AcceptAll {
+        type Error = Infallible;
+        fn hash(&self, _key: &[u8], _input: &[u8]) -> Result<Hash256, Self::Error> {
+            Ok([0; 32])
+        }
+    }
+
+    fn index() -> BranchBlockIndex {
+        let mut index = BranchBlockIndex::new();
+        index.insert_genesis(IndexedBlock {
+            hash: [1; 32], parent_hash: [0; 32], height: 0,
+            timestamp: 1_000, target: [0xff; 32], cumulative_subsidy_issued: 0,
+        }).unwrap();
+        index
+    }
+
+    fn coinbase() -> Transaction {
+        Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: COINBASE_NULL_OUTPOINT,
+                unlocking_data: vec![],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput { value: 500_000_000, locking_script: vec![0x51] }],
+            lock_time: 0,
+        }
+    }
+
+    fn params() -> BlockValidationParams {
+        BlockValidationParams {
+            network_pow_limit: [0xff; 32],
+            retarget_interval: 2_016,
+            target_timespan_seconds: 120_960,
+            max_timespan_factor: 4,
+            transaction_limits: TransactionEncodingLimits {
+                max_encoded_bytes: 1_000_000,
+                max_inputs: 10_000,
+                max_outputs: 10_000,
+                max_locking_script_bytes: 10_000,
+                max_unlocking_data_bytes: 10_000,
+            },
+        }
+    }
+
+    #[test]
+    fn validates_commitments_and_connects_valid_coinbase_only_block() {
+        let index = index();
+        let transactions = vec![coinbase()];
+        let txid = transaction_id(&transactions[0], params().transaction_limits).unwrap();
+        let header = BlockHeader {
+            version: 1,
+            previous_block_hash: [1; 32],
+            transaction_merkle_root: transaction_merkle_root(&[txid]).unwrap(),
+            timestamp: 1_001,
+            target: [0xff; 32],
+            nonce: 0,
+        };
+        let mut utxos = UtxoSet::new();
+        let connected = validate_and_connect_block(
+            &AcceptAll, &index, &mut utxos, &header, &transactions, &params(),
+            1_001, &[0x51; NETWORK_ID_LENGTH], 0,
+        ).unwrap();
+        assert_eq!(connected.block_hash, [0; 32]);
+        assert_eq!(connected.height, 1);
+        assert_eq!(connected.fees, 0);
+        assert!(utxos.get(&OutPoint { transaction_id: txid, output_index: 0 }).is_some());
+    }
+
+    #[test]
+    fn rejects_wrong_merkle_root_without_mutating_utxos() {
+        let index = index();
+        let transactions = vec![coinbase()];
+        let header = BlockHeader {
+            version: 1, previous_block_hash: [1; 32],
+            transaction_merkle_root: [9; 32], timestamp: 1_001,
+            target: [0xff; 32], nonce: 0,
+        };
+        let mut utxos = UtxoSet::new();
+        let before = utxos.clone();
+        assert_eq!(
+            validate_and_connect_block(
+                &AcceptAll, &index, &mut utxos, &header, &transactions, &params(),
+                1_001, &[0x51; NETWORK_ID_LENGTH], 0,
+            ),
+            Err(BlockValidationError::MerkleRootMismatch)
+        );
+        assert_eq!(utxos, before);
+    }
+}
