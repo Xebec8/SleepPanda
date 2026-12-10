@@ -120,3 +120,12 @@ The existing draft's 2,016-block retarget cadence, 60-second target spacing, and
 No peer-provided target, RandomX key, network ID, transaction ID, fee total, cumulative subsidy, or validation result is authoritative. These values must be recomputed from canonical bytes, trusted local network configuration, and the exact validated parent branch.
 
 Until this pipeline exists and is independently reviewed, SleepPanda remains a prototype. The current mining CLI and work protocol must not be presented as a production-ready network miner or node.
+
+## Implemented transaction-stage composition
+
+The feature branch now includes:
+
+- `src/block_transactions.rs`: checks nonempty transaction lists, exactly one first-position coinbase with the reserved null outpoint, and v1 ordinary-transaction input/output, lock-time, and sequence rules.
+- `src/block_transaction_transition.rs`: composes those structural checks with the existing Ed25519 input-authorization primitive and atomic UTXO block transition. It preflights ordinary transactions in block order against a private evolving UTXO copy, allowing later ordinary transactions to spend earlier ordinary outputs while keeping current-block coinbase outputs unavailable. It then applies the existing atomic block transition and returns undo data.
+
+The composition function accepts caller-supplied transaction IDs. The caller remains responsible for deriving those IDs using the approved canonical TxId function. It also does not yet enforce coinbase maturity, block/header/PoW validity, timestamp rules, Merkle-root matching, configured resource limits, or persistent chainstate atomicity. It is a transaction-stage building block, not full block acceptance.
