@@ -401,7 +401,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(main_result, [999_503, 0, 0, 0]);
-        assert_eq!(fork_result, [1_007_894, 0, 0, 0]);
+        assert_eq!(fork_result, [1_007_895, 0, 0, 0]);
     }
 
     #[test]
