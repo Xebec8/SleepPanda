@@ -168,14 +168,16 @@ mod tests {
         }
     }
 
-    fn index() -> BranchBlockIndex {
+    fn index_with_issued(issued: u128) -> BranchBlockIndex {
         let mut index = BranchBlockIndex::new();
         index.insert_genesis(IndexedBlock {
             hash: [1; 32], parent_hash: [0; 32], height: 0,
-            timestamp: 1_000, target: [0xff; 32], cumulative_subsidy_issued: 0,
+            timestamp: 1_000, target: [0xff; 32], cumulative_subsidy_issued: issued,
         }).unwrap();
         index
     }
+
+    fn index() -> BranchBlockIndex { index_with_issued(0) }
 
     fn coinbase() -> Transaction {
         Transaction {
@@ -228,6 +230,38 @@ mod tests {
         assert_eq!(connected.height, 1);
         assert_eq!(connected.fees, 0);
         assert!(utxos.get(&OutPoint { transaction_id: txid, output_index: 0 }).is_some());
+    }
+
+    #[test]
+    fn derives_subsidy_limit_from_validated_parent_history() {
+        let index = index_with_issued(crate::MAX_SUPPLY);
+        let transactions = vec![coinbase()];
+        let txid = transaction_id(&transactions[0], params().transaction_limits).unwrap();
+        let header = BlockHeader {
+            version: 1,
+            previous_block_hash: [1; 32],
+            transaction_merkle_root: transaction_merkle_root(&[txid]).unwrap(),
+            timestamp: 1_001,
+            target: [0xff; 32],
+            nonce: 0,
+        };
+        let mut utxos = UtxoSet::new();
+        let before = utxos.clone();
+        let result = validate_and_connect_block(
+            &AcceptAll, &index, &mut utxos, &header, &transactions, &params(),
+            1_001, &[0x51; NETWORK_ID_LENGTH],
+        );
+        assert!(matches!(
+            result,
+            Err(BlockValidationError::BlockTransaction(
+                BlockTransactionTransitionError::StateTransition(
+                    crate::utxo::UtxoError::Reward(
+                        crate::reward::RewardError::RewardExceedsMaximum { .. }
+                    )
+                )
+            ))
+        ));
+        assert_eq!(utxos, before);
     }
 
     #[test]
