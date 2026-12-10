@@ -80,7 +80,6 @@ pub fn validate_and_connect_block<E: PowEngine>(
     params: &BlockValidationParams,
     adjusted_time: u64,
     network_id: &[u8; NETWORK_ID_LENGTH],
-    subsidy_issued_before_block: u128,
 ) -> Result<ConnectedBlock, BlockValidationError> {
     if header.version != 1 {
         return Err(BlockValidationError::UnsupportedHeaderVersion(header.version));
@@ -89,6 +88,7 @@ pub fn validate_and_connect_block<E: PowEngine>(
         .ok_or(BlockValidationError::UnknownParent)?;
     let height = parent.height.checked_add(1)
         .ok_or(BlockValidationError::CandidateHeightOverflow)?;
+    let subsidy_issued_before_block = parent.cumulative_subsidy_issued;
 
     validate_candidate_timestamp(
         index, &header.previous_block_hash, height, header.timestamp, adjusted_time,
@@ -222,7 +222,7 @@ mod tests {
         let mut utxos = UtxoSet::new();
         let connected = validate_and_connect_block(
             &AcceptAll, &index, &mut utxos, &header, &transactions, &params(),
-            1_001, &[0x51; NETWORK_ID_LENGTH], 0,
+            1_001, &[0x51; NETWORK_ID_LENGTH],
         ).unwrap();
         assert_eq!(connected.block_hash, [2; 32]);
         assert_eq!(connected.height, 1);
@@ -244,7 +244,7 @@ mod tests {
         assert!(matches!(
             validate_and_connect_block(
                 &AcceptAll, &index, &mut utxos, &header, &transactions, &params(),
-                1_001, &[0x51; NETWORK_ID_LENGTH], 0,
+                1_001, &[0x51; NETWORK_ID_LENGTH],
             ),
             Err(BlockValidationError::MerkleRootMismatch)
         ));
