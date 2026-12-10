@@ -18,6 +18,7 @@ pub enum CandidateValidationError {
     HeaderTemplateMismatch,
     DigestMismatch,
     InsufficientProofOfWork,
+    ProofOfWorkEngineFailure,
 }
 
 /// Independently validate a candidate against the exact work snapshot issued
@@ -56,7 +57,7 @@ pub fn validate_candidate<E: PowEngine>(
         &candidate.header,
         &issued_work.pow_limit,
     )
-    .map_err(|_| CandidateValidationError::InsufficientProofOfWork)?;
+    .map_err(|_| CandidateValidationError::ProofOfWorkEngineFailure)?;
 
     if check.digest != candidate.digest {
         return Err(CandidateValidationError::DigestMismatch);
