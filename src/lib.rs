@@ -22,9 +22,9 @@ pub mod signing;
 pub mod spend_validation;
 pub mod transaction;
 pub mod transaction_hash;
-pub mod work_protocol;
 pub mod utxo;
 pub mod utxo_store;
+pub mod work_protocol;
 
 /// Number of atomic units in one SPND.
 pub const ATOMIC_UNITS_PER_SPND: u128 = 100_000_000;
