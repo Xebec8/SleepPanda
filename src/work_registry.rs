@@ -24,8 +24,14 @@ pub enum WorkRegistryError {
 /// The node's consensus/template builder must be the only authority that calls
 /// publish after deriving the parent, key, expected target, and header fields.
 #[derive(Default)]
+struct RegistryState {
+    active: Option<MiningWork>,
+    last_job_id: Option<u64>,
+}
+
+#[derive(Default)]
 pub struct NodeWorkRegistry {
-    active: Mutex<Option<MiningWork>>,
+    state: Mutex<RegistryState>,
 }
 
 impl NodeWorkRegistry {
@@ -35,34 +41,37 @@ impl NodeWorkRegistry {
     /// process restart must therefore restore the sequence or use a fresh
     /// session namespace before accepting remote candidates.
     pub fn publish(&self, work: MiningWork) -> Result<(), WorkRegistryError> {
-        let mut active = self
-            .active
+        let mut state = self
+            .state
             .lock()
             .map_err(|_| WorkRegistryError::LockPoisoned)?;
-        if let Some(current) = active.as_ref() {
-            if work.job_id <= current.job_id {
-                return Err(WorkRegistryError::JobIdNotIncreasing);
-            }
+        if state
+            .last_job_id
+            .is_some_and(|last_job_id| work.job_id <= last_job_id)
+        {
+            return Err(WorkRegistryError::JobIdNotIncreasing);
         }
-        *active = Some(work);
+        state.last_job_id = Some(work.job_id);
+        state.active = Some(work);
         Ok(())
     }
 
     /// Invalidate active work when its parent tip changes or the node shuts down.
     pub fn invalidate(&self) -> Result<(), WorkRegistryError> {
-        let mut active = self
-            .active
+        let mut state = self
+            .state
             .lock()
             .map_err(|_| WorkRegistryError::LockPoisoned)?;
-        *active = None;
+        state.active = None;
         Ok(())
     }
 
     /// Return a clone of the active work snapshot for protocol delivery.
     pub fn active_work(&self) -> Result<MiningWork, WorkRegistryError> {
-        self.active
+        self.state
             .lock()
             .map_err(|_| WorkRegistryError::LockPoisoned)?
+            .active
             .clone()
             .ok_or(WorkRegistryError::NoActiveJob)
     }
@@ -76,11 +85,14 @@ impl NodeWorkRegistry {
         engine: &E,
         candidate: &CandidateBlock,
     ) -> Result<Hash256, WorkRegistryError> {
-        let active = self
-            .active
+        let state = self
+            .state
             .lock()
             .map_err(|_| WorkRegistryError::LockPoisoned)?;
-        let work = active.as_ref().ok_or(WorkRegistryError::NoActiveJob)?;
+        let work = state
+            .active
+            .as_ref()
+            .ok_or(WorkRegistryError::NoActiveJob)?;
         validate_candidate(engine, work, candidate).map_err(WorkRegistryError::Candidate)
     }
 }
@@ -178,6 +190,10 @@ mod tests {
         assert_eq!(
             registry.active_work(),
             Err(WorkRegistryError::NoActiveJob)
+        );
+        assert_eq!(
+            registry.publish(work(1)),
+            Err(WorkRegistryError::JobIdNotIncreasing)
         );
     }
 
