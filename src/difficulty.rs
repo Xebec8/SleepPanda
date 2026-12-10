@@ -367,9 +367,7 @@ mod tests {
 
         // Height 2 is not a boundary for interval 3: inherit parent target.
         assert_eq!(
-            expected_target_for_candidate_branch(
-                &index, &[2; 32], 2, 3, &[0x40; 32], 120, 4
-            ),
+            expected_target_for_candidate_branch(&index, &[2; 32], 2, 3, &[0x40; 32], 120, 4),
             Ok(target)
         );
     }
