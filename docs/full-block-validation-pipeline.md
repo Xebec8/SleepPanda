@@ -10,6 +10,7 @@ The feature branch currently contains:
 
 - `BlockHeader` and its canonical 116-byte encoding in `src/header.rs`.
 - Branch-specific expected-target calculation in `src/difficulty.rs`, backed by `BranchBlockIndex` in `src/block_index.rs`.
+- Branch-aware median-time-past and future-time validation in `src/timestamp.rs`.
 - RandomX key-block ancestor selection in `src/block_index.rs` / `src/randomx_schedule.rs`.
 - Node-side candidate PoW recomputation in `src/candidate_validation.rs`.
 - Canonical transaction data in `src/transaction.rs`, and the approved TxId/AuthId/public-key-hash primitives in `src/transaction_hash.rs`.
@@ -42,7 +43,7 @@ A future `validate_block` entry point should execute the following stages agains
 4. Check header version and timestamp rules.
 5. Resolve the RandomX key block from the candidate's parent branch using the configured key schedule.
 
-**Not implemented/frozen:** the complete timestamp consensus policy (including median-time-past window, future-time allowance, and genesis timestamp constraints). The existing timestamp-span helper is for difficulty sampling and is not a substitute for header timestamp validation.
+The timestamp primitive now enforces the approved draft policy: candidate time must be strictly greater than the median of up to the previous eleven timestamps on the exact parent branch, and no more than two hours ahead of the caller-supplied adjusted node clock. The adjusted clock must be local trusted time, not peer input. Genesis timestamp validation remains a separate network-configuration check.
 
 ### C. Proof of work
 
@@ -137,3 +138,10 @@ UTXO entries now carry optional trusted `CoinbaseOrigin { block_hash, height }` 
 The metadata is retained in transaction undo records (undo codec version 2) and UTXO snapshots (snapshot format version 2). Both undo and snapshot decoders remain compatible with version 1 records/files. Legacy entries load with an explicit unknown-origin status; the contextual block transition refuses to spend them until the chainstate is rebuilt or otherwise supplied with trusted origin classification. This avoids accidentally treating an old coinbase output as an ordinary mature output. New snapshots preserve both known and unknown status across restart.
 
 The maturity-aware entry point is `apply_validated_block_transactions_with_context`. Callers must supply a trusted branch index containing only fully validated ancestors, plus the actual candidate hash and height. The older context-free transition remains available for low-level tests/prototyping and does not enforce maturity; production block acceptance must use the contextual entry point. Full block validation and persistent chainstate transaction integration remain incomplete.
+
+
+## Implemented timestamp validation primitive
+
+`src/timestamp.rs` adds `median_time_past` and `validate_candidate_timestamp`. The median is calculated from up to eleven ancestors resolved from the exact candidate-parent branch. Candidate height must equal parent height plus one. The candidate timestamp must be strictly greater than the median and must not exceed adjusted node time plus two hours (with saturating arithmetic at the integer boundary).
+
+This is a reusable consensus primitive, not yet wired into a single full-block acceptance function. The caller remains responsible for obtaining a trustworthy adjusted clock and for validating the configured genesis timestamp.
