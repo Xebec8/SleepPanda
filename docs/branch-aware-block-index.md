@@ -48,3 +48,7 @@ The helper rejects an unknown tip, a start height above the tip, a missing ances
 Tests cover two competing branches whose same-height blocks have different timestamps, plus invalid ranges and decreasing observations.
 
 `timestamp_span` also checks each adjacent parent/child timestamp along the selected branch. Endpoint-only subtraction is insufficient because an intermediate block could move backwards while the overall interval remains positive. The helper rejects that history with `NonMonotonicTimestamps`.
+
+## Parameterized retarget arithmetic
+
+`src/difficulty.rs` now exposes `retarget_with_params` and `clamp_timespan_with_params`. They accept the target timespan and maximum adjustment factor explicitly and reject zero parameters. The legacy proposal wrapper retains the current 2,016-block/60-second constants for arithmetic tests, but the new API allows a future network configuration to supply values without embedding them in the arithmetic primitive. This still does not choose retarget boundary heights, enforce retarget cadence, decode compact targets, or validate median-time-past.
