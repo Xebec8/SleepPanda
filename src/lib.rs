@@ -6,6 +6,7 @@
 
 pub mod block_index;
 pub mod block_transactions;
+pub mod block_validation;
 pub mod block_transaction_transition;
 pub mod coinbase_maturity;
 pub mod candidate_validation;
