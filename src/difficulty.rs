@@ -1,9 +1,10 @@
 //! Bitcoin-inspired periodic difficulty retarget prototype.
 //!
 //! This module isolates target arithmetic from block parsing and proof-of-work
-//! hashing. It is a testable 256-bit integer primitive, not yet a complete
-//! consensus implementation. Timestamp selection, compact target encoding,
-//! median-time-past, and chain/reorg integration remain TODO.
+//! hashing. It is a testable 256-bit integer primitive with branch-aware
+//! timestamp selection helpers, not yet a complete consensus implementation.
+//! Compact target encoding, median-time-past, and validated chain/reorg
+//! integration remain TODO.
 
 /// Bitcoin-style retarget interval, measured in blocks.
 pub const RETARGET_INTERVAL: u64 = 2_016;
@@ -259,6 +260,59 @@ mod tests {
         assert_eq!(retarget_start_height(4_032, 2_016), Ok(Some(2_016)));
         assert_eq!(retarget_start_height(0, 2_016), Ok(None));
         assert_eq!(retarget_start_height(2_016, 0), Err(DifficultyError::ZeroRetargetInterval));
+    }
+
+    #[test]
+    fn candidate_retarget_runs_only_at_boundary_and_uses_parent_fork() {
+        use crate::block_index::{BranchBlockIndex, IndexedBlock};
+
+        let mut index = BranchBlockIndex::new();
+        let make = |hash, parent, height, timestamp| IndexedBlock {
+            hash: [hash; 32],
+            parent_hash: [parent; 32],
+            height,
+            timestamp,
+            target: [0x7f; 32],
+            cumulative_subsidy_issued: 0,
+        };
+        index
+            .insert_genesis(IndexedBlock {
+                parent_hash: [0; 32],
+                ..make(1, 0, 0, 1_000)
+            })
+            .unwrap();
+        index.insert_validated_child(make(2, 1, 1, 1_060)).unwrap();
+        index.insert_validated_child(make(3, 2, 2, 1_120)).unwrap();
+        index.insert_validated_child(make(4, 2, 2, 1_180)).unwrap();
+
+        // Candidate height 2 is not a boundary for interval 3.
+        assert_eq!(
+            retarget_for_candidate_branch(
+                &index, &[2; 32], 2, 3, [1_000, 0, 0, 0], LIMIT, 120, 4
+            ),
+            Ok(None)
+        );
+        // Candidate height 3 samples genesis through its exact parent.
+        assert_eq!(
+            retarget_for_candidate_branch(
+                &index, &[3; 32], 3, 3, [1_000, 0, 0, 0], LIMIT, 120, 4
+            ),
+            Ok(Some([1_000, 0, 0, 0]))
+        );
+        assert_eq!(
+            retarget_for_candidate_branch(
+                &index, &[4; 32], 3, 3, [1_000, 0, 0, 0], LIMIT, 120, 4
+            ),
+            Ok(Some([1_500, 0, 0, 0]))
+        );
+        assert_eq!(
+            retarget_for_candidate_branch(
+                &index, &[3; 32], 4, 3, [1_000, 0, 0, 0], LIMIT, 120, 4
+            ),
+            Err(BranchRetargetError::BlockIndex(
+                crate::block_index::BlockIndexError::CandidateHeightMismatch
+            ))
+        );
     }
 
     #[test]
