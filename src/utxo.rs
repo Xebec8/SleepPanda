@@ -456,7 +456,7 @@ impl BlockUndo {
             return Err(UndoCodecError::InvalidMagic);
         }
         let version = undo_read_u32(bytes, &mut cursor)?;
-        if version != UNDO_VERSION {
+        if version != 1 && version != UNDO_VERSION {
             return Err(UndoCodecError::UnsupportedVersion(version));
         }
         let tx_count = undo_read_u32(bytes, &mut cursor)? as usize;
@@ -491,15 +491,19 @@ impl BlockUndo {
                             value,
                             locking_script: script,
                         },
-                        coinbase_origin: match undo_read_u8(bytes, &mut cursor)? {
-                            0 => None,
-                            1 => {
-                                let block_hash = undo_take(bytes, &mut cursor, 32)?
-                                    .try_into().map_err(|_| UndoCodecError::Truncated)?;
-                                let height = undo_read_u64(bytes, &mut cursor)?;
-                                Some(CoinbaseOrigin { block_hash, height })
+                        coinbase_origin: if version == 1 {
+                            None
+                        } else {
+                            match undo_read_u8(bytes, &mut cursor)? {
+                                0 => None,
+                                1 => {
+                                    let block_hash = undo_take(bytes, &mut cursor, 32)?
+                                        .try_into().map_err(|_| UndoCodecError::Truncated)?;
+                                    let height = undo_read_u64(bytes, &mut cursor)?;
+                                    Some(CoinbaseOrigin { block_hash, height })
+                                }
+                                _ => return Err(UndoCodecError::InvalidOriginTag),
                             }
-                            _ => return Err(UndoCodecError::InvalidOriginTag),
                         },
                     },
                 ));
@@ -557,8 +561,10 @@ fn write_undo_outpoints_and_spent(
         if script.len() > MAX_UNDO_SCRIPT_BYTES {
             return Err(UndoCodecError::ScriptTooLarge);
         }
+        let origin_bytes = if utxo.coinbase_origin.is_some() { 41usize } else { 1usize };
         let additional = 48usize
             .checked_add(script.len())
+            .and_then(|length| length.checked_add(origin_bytes))
             .ok_or(UndoCodecError::LengthOverflow)?;
         if bytes.len().saturating_add(additional) > MAX_UNDO_SERIALIZED_BYTES {
             return Err(UndoCodecError::LengthOverflow);
