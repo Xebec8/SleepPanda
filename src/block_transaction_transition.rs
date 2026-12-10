@@ -154,6 +154,8 @@ fn apply_validated_block_transactions_inner(
 mod tests {
     use super::*;
     use crate::block_transactions::COINBASE_NULL_OUTPOINT;
+    use crate::block_index::{BranchBlockIndex, IndexedBlock};
+    use crate::utxo::CoinbaseOrigin;
     use crate::spend_validation::SINGLE_KEY_LOCK_TAG;
     use crate::transaction::{OutPoint, TxInput, TxOutput};
     use ed25519_dalek::{Signer, SigningKey};
@@ -264,6 +266,64 @@ mod tests {
             Err(BlockTransactionTransitionError::TransactionIdCountMismatch)
         );
         assert_eq!(utxos, before);
+    }
+
+    fn maturity_index(tip_height: u64) -> BranchBlockIndex {
+        let mut index = BranchBlockIndex::new();
+        index.insert_genesis(IndexedBlock {
+            hash: [1; 32], parent_hash: [0; 32], height: 0,
+            timestamp: 0, target: [0x7f; 32], cumulative_subsidy_issued: 0,
+        }).unwrap();
+        for height in 1..=tip_height {
+            index.insert_validated_child(IndexedBlock {
+                hash: [(height as u8).wrapping_add(1); 32],
+                parent_hash: [height as u8; 32],
+                height,
+                timestamp: height * 60,
+                target: [0x7f; 32],
+                cumulative_subsidy_issued: 0,
+            }).unwrap();
+        }
+        index
+    }
+
+    #[test]
+    fn contextual_block_application_enforces_coinbase_maturity_and_tags_new_outputs() {
+        let key = SigningKey::from_bytes(&[0x39; 32]);
+        let point = OutPoint { transaction_id: [0x22; 32], output_index: 0 };
+        let mut utxos = UtxoSet::new();
+        utxos.insert_trusted_with_coinbase_origin(
+            point,
+            TxOutput { value: 700_000_000, locking_script: lock_for(&key) },
+            CoinbaseOrigin { block_hash: [2; 32], height: 1 },
+        ).unwrap();
+        let mut spend = signed_spend(point);
+        sign(&mut spend, &utxos, &key);
+
+        // At candidate height 100 the height-1 coinbase is still immature.
+        let short_index = maturity_index(99);
+        let before = utxos.clone();
+        let rejected = apply_validated_block_transactions_with_context(
+            &mut utxos, &[coinbase(), spend.clone()], [0x31; 32], &[[0x32; 32]],
+            0, &NETWORK_ID, &short_index, &[100; 32], [0x64; 32], 100,
+        );
+        assert!(matches!(rejected, Err(BlockTransactionTransitionError::CoinbaseMaturity(
+            CoinbaseMaturityError::Immature { creation_height: 1, candidate_height: 100, .. }
+        ))));
+        assert_eq!(utxos, before);
+
+        // At candidate height 101 the same output is mature and the new
+        // coinbase output records its creating block for future checks.
+        let mature_index = maturity_index(100);
+        let (_, _) = apply_validated_block_transactions_with_context(
+            &mut utxos, &[coinbase(), spend], [0x41; 32], &[[0x42; 32]],
+            0, &NETWORK_ID, &mature_index, &[101; 32], [0x65; 32], 101,
+        ).unwrap();
+        assert_eq!(
+            utxos.get(&OutPoint { transaction_id: [0x41; 32], output_index: 0 })
+                .unwrap().coinbase_origin,
+            Some(CoinbaseOrigin { block_hash: [0x65; 32], height: 101 })
+        );
     }
 
     #[test]
