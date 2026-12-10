@@ -1,0 +1,196 @@
+//! Minimal node-owned registry for the currently active miner work snapshot.
+//!
+//! The caller is responsible for constructing each snapshot from validated
+//! consensus state. This registry enforces monotonic job IDs, replacement,
+//! invalidation, and validation against only the active snapshot.
+
+use crate::candidate_validation::{validate_candidate, CandidateValidationError};
+use crate::pow::Hash256;
+use crate::pow_engine::PowEngine;
+use crate::work_protocol::{CandidateBlock, MiningWork};
+use std::sync::Mutex;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkRegistryError {
+    LockPoisoned,
+    JobIdNotIncreasing,
+    NoActiveJob,
+    Candidate(CandidateValidationError),
+}
+
+/// Owns the single active work snapshot used for miner candidate checks.
+///
+/// Do not expose arbitrary snapshot publication to untrusted network peers.
+/// The node's consensus/template builder must be the only authority that calls
+/// publish after deriving the parent, key, expected target, and header fields.
+#[derive(Default)]
+pub struct NodeWorkRegistry {
+    active: Mutex<Option<MiningWork>>,
+}
+
+impl NodeWorkRegistry {
+    /// Publish a new node-built work snapshot, replacing the previous job.
+    ///
+    /// Job IDs must increase strictly for the lifetime of this registry. A
+    /// process restart must therefore restore the sequence or use a fresh
+    /// session namespace before accepting remote candidates.
+    pub fn publish(&self, work: MiningWork) -> Result<(), WorkRegistryError> {
+        let mut active = self
+            .active
+            .lock()
+            .map_err(|_| WorkRegistryError::LockPoisoned)?;
+        if let Some(current) = active.as_ref() {
+            if work.job_id <= current.job_id {
+                return Err(WorkRegistryError::JobIdNotIncreasing);
+            }
+        }
+        *active = Some(work);
+        Ok(())
+    }
+
+    /// Invalidate active work when its parent tip changes or the node shuts down.
+    pub fn invalidate(&self) -> Result<(), WorkRegistryError> {
+        let mut active = self
+            .active
+            .lock()
+            .map_err(|_| WorkRegistryError::LockPoisoned)?;
+        *active = None;
+        Ok(())
+    }
+
+    /// Return a clone of the active work snapshot for protocol delivery.
+    pub fn active_work(&self) -> Result<MiningWork, WorkRegistryError> {
+        self.active
+            .lock()
+            .map_err(|_| WorkRegistryError::LockPoisoned)?
+            .clone()
+            .ok_or(WorkRegistryError::NoActiveJob)
+    }
+
+    /// Validate a miner response only against the node's current snapshot.
+    ///
+    /// The PoW digest is recomputed locally. This does not validate the block
+    /// body or authorize block acceptance.
+    pub fn validate<E: PowEngine>(
+        &self,
+        engine: &E,
+        candidate: &CandidateBlock,
+    ) -> Result<Hash256, WorkRegistryError> {
+        let active = self
+            .active
+            .lock()
+            .map_err(|_| WorkRegistryError::LockPoisoned)?;
+        let work = active.as_ref().ok_or(WorkRegistryError::NoActiveJob)?;
+        validate_candidate(engine, work, candidate).map_err(WorkRegistryError::Candidate)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::header::BlockHeader;
+    use std::convert::Infallible;
+
+    struct FixedDigest(Hash256);
+
+    impl PowEngine for FixedDigest {
+        type Error = Infallible;
+
+        fn hash(&self, _key: &[u8], input: &[u8]) -> Result<Hash256, Self::Error> {
+            assert_eq!(input.len(), crate::header::BLOCK_HEADER_SIZE);
+            Ok(self.0)
+        }
+    }
+
+    fn work(job_id: u64) -> MiningWork {
+        MiningWork {
+            job_id,
+            key: b"test-key".to_vec(),
+            header: BlockHeader {
+                version: 1,
+                previous_block_hash: [1; 32],
+                transaction_merkle_root: [2; 32],
+                timestamp: 1_700_000_000,
+                target: [0x20; 32],
+                nonce: 50,
+            },
+            pow_limit: [0xff; 32],
+            max_attempts: 4,
+        }
+    }
+
+    fn candidate(work: &MiningWork) -> CandidateBlock {
+        CandidateBlock {
+            job_id: work.job_id,
+            header: work.header.clone(),
+            digest: [0x10; 32],
+        }
+    }
+
+    #[test]
+    fn publishes_and_validates_only_active_snapshot() {
+        let registry = NodeWorkRegistry::default();
+        let issued = work(1);
+        registry.publish(issued.clone()).unwrap();
+        assert_eq!(
+            registry.validate(&FixedDigest([0x10; 32]), &candidate(&issued)),
+            Ok([0x10; 32])
+        );
+
+        let replacement = work(2);
+        registry.publish(replacement.clone()).unwrap();
+        assert_eq!(
+            registry.validate(&FixedDigest([0x10; 32]), &candidate(&issued)),
+            Err(WorkRegistryError::Candidate(
+                CandidateValidationError::StaleJob
+            ))
+        );
+        assert_eq!(
+            registry.active_work().unwrap().job_id,
+            replacement.job_id
+        );
+    }
+
+    #[test]
+    fn rejects_non_increasing_job_ids() {
+        let registry = NodeWorkRegistry::default();
+        registry.publish(work(10)).unwrap();
+        assert_eq!(
+            registry.publish(work(10)),
+            Err(WorkRegistryError::JobIdNotIncreasing)
+        );
+        assert_eq!(
+            registry.publish(work(9)),
+            Err(WorkRegistryError::JobIdNotIncreasing)
+        );
+    }
+
+    #[test]
+    fn invalidation_rejects_all_candidates_until_new_work() {
+        let registry = NodeWorkRegistry::default();
+        let issued = work(1);
+        registry.publish(issued.clone()).unwrap();
+        registry.invalidate().unwrap();
+        assert_eq!(
+            registry.validate(&FixedDigest([0x10; 32]), &candidate(&issued)),
+            Err(WorkRegistryError::NoActiveJob)
+        );
+        assert_eq!(
+            registry.active_work(),
+            Err(WorkRegistryError::NoActiveJob)
+        );
+    }
+
+    #[test]
+    fn unknown_job_is_rejected() {
+        let registry = NodeWorkRegistry::default();
+        registry.publish(work(1)).unwrap();
+        let unknown = candidate(&work(2));
+        assert_eq!(
+            registry.validate(&FixedDigest([0x10; 32]), &unknown),
+            Err(WorkRegistryError::Candidate(
+                CandidateValidationError::StaleJob
+            ))
+        );
+    }
+}
