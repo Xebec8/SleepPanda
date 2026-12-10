@@ -5,6 +5,7 @@
 //! must never be used in consensus calculations.
 
 pub mod block_index;
+pub mod block_transactions;
 pub mod candidate_validation;
 pub mod chainstate_journal_reader;
 pub mod chainstate_transition;
