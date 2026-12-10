@@ -51,10 +51,7 @@ impl BranchBlockIndex {
 
     /// Register the configured genesis block after its parameters have been
     /// independently checked against the network's frozen genesis definition.
-    pub fn insert_genesis(
-        &mut self,
-        genesis: IndexedBlock,
-    ) -> Result<(), BlockIndexError> {
+    pub fn insert_genesis(&mut self, genesis: IndexedBlock) -> Result<(), BlockIndexError> {
         if genesis.hash == [0; 32] {
             return Err(BlockIndexError::ZeroBlockHash);
         }
@@ -74,10 +71,7 @@ impl BranchBlockIndex {
     /// This method checks index linkage and height consistency, but it is not a
     /// substitute for consensus validation. Competing children of one parent
     /// are retained so branch ancestry can be queried independently.
-    pub fn insert_validated_child(
-        &mut self,
-        block: IndexedBlock,
-    ) -> Result<(), BlockIndexError> {
+    pub fn insert_validated_child(&mut self, block: IndexedBlock) -> Result<(), BlockIndexError> {
         if block.hash == [0; 32] {
             return Err(BlockIndexError::ZeroBlockHash);
         }
@@ -183,9 +177,7 @@ mod tests {
 
     fn forked_index() -> BranchBlockIndex {
         let mut index = BranchBlockIndex::new();
-        index
-            .insert_genesis(block(1, 0, 0, 1_000, 0))
-            .unwrap();
+        index.insert_genesis(block(1, 0, 0, 1_000, 0)).unwrap();
         index
             .insert_validated_child(block(2, 1, 1, 1_060, 5))
             .unwrap();
@@ -283,8 +275,7 @@ mod tests {
             [1; 32]
         );
         assert_eq!(
-            index
-                .randomx_key_block_hash_for_candidate(&[6; 32], 5),
+            index.randomx_key_block_hash_for_candidate(&[6; 32], 5),
             Err(BlockIndexError::CandidateHeightMismatch)
         );
     }
