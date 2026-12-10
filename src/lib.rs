@@ -7,6 +7,7 @@
 pub mod chainstate_journal_reader;
 pub mod chainstate_transition;
 pub mod chainstate_v2_record;
+pub mod candidate_validation;
 pub mod difficulty;
 pub mod header;
 pub mod miner;
