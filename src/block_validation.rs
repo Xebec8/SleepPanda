@@ -5,7 +5,7 @@
 //! applying the transaction transition. The supplied branch index must contain
 //! only previously accepted blocks, and its network parameters must be trusted.
 
-use crate::block_index::BranchBlockIndex;
+use crate::block_index::{BlockIndexError, BranchBlockIndex, IndexedBlock};
 use crate::block_transaction_transition::{
     apply_validated_block_transactions_with_context, BlockTransactionTransitionError,
 };
@@ -18,6 +18,8 @@ use crate::timestamp::{validate_candidate_timestamp, TimestampValidationError};
 use crate::transaction::Transaction;
 use crate::transaction_hash::{transaction_id, TransactionEncodingLimits, TransactionHashError};
 use crate::utxo::{BlockUndo, UtxoSet};
+use crate::utxo_store::{UtxoStore, UtxoStoreError};
+use std::path::Path;
 use crate::signing::NETWORK_ID_LENGTH;
 
 /// Trusted network-specific parameters required for contextual validation.
@@ -56,6 +58,9 @@ pub enum BlockValidationError {
     ProofOfWorkEngineFailure,
     InsufficientProofOfWork,
     BlockTransaction(BlockTransactionTransitionError),
+    BlockIndex(BlockIndexError),
+    ChainstateStore,
+    SubsidyIssuanceOverflow,
 }
 
 impl From<TransactionHashError> for BlockValidationError {
@@ -149,6 +154,66 @@ pub fn validate_and_connect_block<E: PowEngine>(
     ).map_err(BlockValidationError::BlockTransaction)?;
 
     Ok(ConnectedBlock { block_hash: pow.digest, height, fees, undo })
+}
+
+/// Validate a block on staged state, durably journal it, then publish the
+/// resulting UTXO set and branch-index entry to the caller.
+#[allow(clippy::too_many_arguments)]
+pub fn validate_connect_and_commit_block<E: PowEngine>(
+    engine: &E,
+    index: &mut BranchBlockIndex,
+    active_utxos: &mut UtxoSet,
+    journal_path: impl AsRef<Path>,
+    header: &BlockHeader,
+    transactions: &[Transaction],
+    params: &BlockValidationParams,
+    adjusted_time: u64,
+    network_id: &[u8; NETWORK_ID_LENGTH],
+) -> Result<(ConnectedBlock, u64), BlockValidationError> {
+    let mut staged_utxos = active_utxos.clone();
+    let connected = validate_and_connect_block(
+        engine, index, &mut staged_utxos, header, transactions, params,
+        adjusted_time, network_id,
+    )?;
+
+    let parent = index.get(&header.previous_block_hash)
+        .ok_or(BlockValidationError::UnknownParent)?;
+    let claimed_reward = transactions.first()
+        .ok_or(BlockValidationError::MerkleRootMismatch)?
+        .outputs.iter().try_fold(0u128, |sum, output| {
+            sum.checked_add(u128::from(output.value))
+                .ok_or(BlockValidationError::SubsidyIssuanceOverflow)
+        })?;
+    let subsidy_delta = claimed_reward.saturating_sub(u128::from(connected.fees));
+    let cumulative_subsidy = parent.cumulative_subsidy_issued
+        .checked_add(subsidy_delta)
+        .ok_or(BlockValidationError::SubsidyIssuanceOverflow)?;
+
+    // Prepare all fallible in-memory index work before writing the durable
+    // commit. Once the journal acknowledges, publication is infallible.
+    let mut staged_index = index.clone();
+    staged_index.insert_validated_child(IndexedBlock {
+        hash: connected.block_hash,
+        parent_hash: header.previous_block_hash,
+        height: connected.height,
+        timestamp: header.timestamp,
+        target: header.target,
+        cumulative_subsidy_issued: cumulative_subsidy,
+    }).map_err(BlockValidationError::BlockIndex)?;
+
+    let sequence = UtxoStore::append_block_commit(
+        journal_path,
+        connected.height,
+        header.previous_block_hash,
+        connected.block_hash,
+        cumulative_subsidy,
+        &staged_utxos,
+        &connected.undo,
+    ).map_err(|_error: UtxoStoreError| BlockValidationError::ChainstateStore)?;
+
+    *active_utxos = staged_utxos;
+    *index = staged_index;
+    Ok((connected, sequence))
 }
 
 #[cfg(test)]
