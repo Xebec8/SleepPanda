@@ -206,6 +206,101 @@ mod tests {
         index
     }
 
+
+    fn test_utxos() -> UtxoSet {
+        let mut set = UtxoSet::new();
+        set.insert_trusted(
+            crate::transaction::OutPoint { transaction_id: [90; 32], output_index: 0 },
+            crate::transaction::TxOutput { value: 10, locking_script: vec![0x51] },
+        ).unwrap();
+        set
+    }
+
+    #[test]
+    fn staging_replays_target_branch_in_order_without_touching_active_state() {
+        let index = forked_index();
+        let plan = plan_reorganization(&index, &[4; 32], &[7; 32]).unwrap();
+        let active = test_utxos();
+        let original = active.clone();
+        let mut undo_order = Vec::new();
+        let mut connect_order = Vec::new();
+
+        let staged = stage_reorganization(
+            &index,
+            &[4; 32],
+            &[7; 32],
+            &plan,
+            &active,
+            |hash| {
+                undo_order.push(*hash);
+                Ok::<_, &'static str>(BlockUndo::default())
+            },
+            |utxos, hash| {
+                connect_order.push(*hash);
+                utxos.insert_trusted(
+                    crate::transaction::OutPoint { transaction_id: *hash, output_index: 0 },
+                    crate::transaction::TxOutput { value: 1, locking_script: vec![0x51] },
+                ).unwrap();
+                Ok::<_, &'static str>(BlockUndo::default())
+            },
+        ).unwrap();
+
+        assert_eq!(undo_order, vec![[4; 32], [3; 32]]);
+        assert_eq!(connect_order, vec![[5; 32], [6; 32], [7; 32]]);
+        assert_eq!(staged.connected_undo.iter().map(|(hash, _)| *hash).collect::<Vec<_>>(), connect_order);
+        assert_eq!(active, original);
+        assert_eq!(staged.utxos.len(), original.len() + 3);
+    }
+
+    #[test]
+    fn failed_connect_discards_entire_staged_reorganization() {
+        let index = forked_index();
+        let plan = plan_reorganization(&index, &[4; 32], &[7; 32]).unwrap();
+        let active = test_utxos();
+        let original = active.clone();
+        let mut attempts = 0;
+
+        let result = stage_reorganization(
+            &index,
+            &[4; 32],
+            &[7; 32],
+            &plan,
+            &active,
+            |_| Ok::<_, &'static str>(BlockUndo::default()),
+            |utxos, hash| {
+                attempts += 1;
+                if attempts == 2 {
+                    return Err("deliberate validation failure");
+                }
+                utxos.insert_trusted(
+                    crate::transaction::OutPoint { transaction_id: *hash, output_index: 0 },
+                    crate::transaction::TxOutput { value: 1, locking_script: vec![0x51] },
+                ).unwrap();
+                Ok(BlockUndo::default())
+            },
+        );
+
+        assert_eq!(
+            result,
+            Err(ReorganizationStageError::Connect("deliberate validation failure"))
+        );
+        assert_eq!(active, original);
+    }
+
+    #[test]
+    fn staging_rejects_plan_that_does_not_match_indexed_paths() {
+        let index = forked_index();
+        let mut plan = plan_reorganization(&index, &[4; 32], &[7; 32]).unwrap();
+        plan.connect.swap(0, 1);
+        let active = test_utxos();
+        let result = stage_reorganization(
+            &index, &[4; 32], &[7; 32], &plan, &active,
+            |_| Ok::<_, ()>(BlockUndo::default()),
+            |_, _| Ok::<_, ()>(BlockUndo::default()),
+        );
+        assert_eq!(result, Err(ReorganizationStageError::PlanMismatch));
+    }
+
     #[test]
     fn planner_orders_disconnect_and_connect_paths() {
         let index = forked_index();
