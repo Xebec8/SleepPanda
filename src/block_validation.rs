@@ -195,7 +195,7 @@ pub fn validate_connect_and_commit_block<E: PowEngine>(
         .ok_or(BlockValidationError::UnknownParent)?;
     // The journal represents the active chainstate, not every side branch.
     // Refuse to connect from a stale or mismatched in-memory parent snapshot.
-    match ChainstateJournal::recover(&journal_path)
+    match ChainstateJournal::recover_mixed(&journal_path)
         .map_err(|_| BlockValidationError::ChainstateStore)?
     {
         Some(recovered) => {
@@ -254,7 +254,7 @@ pub fn validate_connect_and_commit_block<E: PowEngine>(
         })
         .map_err(BlockValidationError::BlockIndex)?;
 
-    let sequence = ChainstateJournal::append_block_commit(
+    let sequence = ChainstateJournal::append_block_commit_v2(
         journal_path,
         connected.height,
         header.previous_block_hash,
