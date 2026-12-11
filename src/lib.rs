@@ -5,6 +5,7 @@
 //! must never be used in consensus calculations.
 
 pub mod block_index;
+pub mod block_store;
 pub mod block_transaction_transition;
 pub mod block_transactions;
 pub mod block_validation;
