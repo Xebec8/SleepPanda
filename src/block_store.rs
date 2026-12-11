@@ -18,56 +18,118 @@ const FIXED_BYTES: usize = 8 + 4 + 32 + 8 + 32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockStoreError {
-    InvalidMagic, UnsupportedVersion(u32), IdentifierMismatch, ChecksumMismatch,
-    Truncated, TrailingBytes, PayloadTooLarge, LengthOverflow, HashCollision,
+    InvalidMagic,
+    UnsupportedVersion(u32),
+    IdentifierMismatch,
+    ChecksumMismatch,
+    Truncated,
+    TrailingBytes,
+    PayloadTooLarge,
+    LengthOverflow,
+    HashCollision,
 }
 
 impl std::fmt::Display for BlockStoreError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "{self:?}") }
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
 }
 impl std::error::Error for BlockStoreError {}
 
 #[derive(Debug)]
-pub enum BlockStoreIoError { Io(io::Error), Format(BlockStoreError) }
-impl From<io::Error> for BlockStoreIoError { fn from(e: io::Error) -> Self { Self::Io(e) } }
-impl From<BlockStoreError> for BlockStoreIoError { fn from(e: BlockStoreError) -> Self { Self::Format(e) } }
+pub enum BlockStoreIoError {
+    Io(io::Error),
+    Format(BlockStoreError),
+}
+impl From<io::Error> for BlockStoreIoError {
+    fn from(e: io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+impl From<BlockStoreError> for BlockStoreIoError {
+    fn from(e: BlockStoreError) -> Self {
+        Self::Format(e)
+    }
+}
 
-pub struct BlockStore { directory: PathBuf }
+pub struct BlockStore {
+    directory: PathBuf,
+}
 
 impl BlockStore {
     pub fn open(directory: impl AsRef<Path>) -> Result<Self, BlockStoreIoError> {
         fs::create_dir_all(directory.as_ref())?;
         if !directory.as_ref().is_dir() {
-            return Err(io::Error::new(io::ErrorKind::NotADirectory, "block store path is not a directory").into());
+            return Err(io::Error::new(
+                io::ErrorKind::NotADirectory,
+                "block store path is not a directory",
+            )
+            .into());
         }
-        Ok(Self { directory: directory.as_ref().to_path_buf() })
+        Ok(Self {
+            directory: directory.as_ref().to_path_buf(),
+        })
     }
 
     /// Insert validated serialized block bytes. Returns false for an identical existing record.
-    pub fn put(&self, block_id: &[u8; 32], payload: &[u8], max_payload_bytes: usize) -> Result<bool, BlockStoreIoError> {
-        if payload.is_empty() || payload.len() > max_payload_bytes { return Err(BlockStoreError::PayloadTooLarge.into()); }
+    pub fn put(
+        &self,
+        block_id: &[u8; 32],
+        payload: &[u8],
+        max_payload_bytes: usize,
+    ) -> Result<bool, BlockStoreIoError> {
+        if payload.is_empty() || payload.len() > max_payload_bytes {
+            return Err(BlockStoreError::PayloadTooLarge.into());
+        }
         let destination = self.block_path(block_id);
-        let lock = OpenOptions::new().create(true).read(true).write(true).open(self.lock_path(block_id))?;
+        let lock = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .open(self.lock_path(block_id))?;
         lock.lock()?;
         if destination.exists() {
             let existing = self.read_unlocked(block_id, max_payload_bytes)?;
-            if existing == payload { return Ok(false); }
+            if existing == payload {
+                return Ok(false);
+            }
             return Err(BlockStoreError::HashCollision.into());
         }
 
         let frame = encode_frame(block_id, payload)?;
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
         let mut temporary = None;
         let mut file = None;
         for attempt in 0..32u32 {
-            let candidate = self.directory.join(format!(".{}.{}.{}.tmp", hex(block_id), std::process::id(), stamp + u128::from(attempt)));
-            match OpenOptions::new().write(true).create_new(true).open(&candidate) {
-                Ok(created) => { temporary = Some(candidate); file = Some(created); break; }
+            let candidate = self.directory.join(format!(
+                ".{}.{}.{}.tmp",
+                hex(block_id),
+                std::process::id(),
+                stamp + u128::from(attempt)
+            ));
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&candidate)
+            {
+                Ok(created) => {
+                    temporary = Some(candidate);
+                    file = Some(created);
+                    break;
+                }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(error.into()),
             }
         }
-        let temporary = temporary.ok_or_else(|| io::Error::new(io::ErrorKind::AlreadyExists, "could not allocate block-store temporary file"))?;
+        let temporary = temporary.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "could not allocate block-store temporary file",
+            )
+        })?;
         let write_result = (|| -> io::Result<()> {
             let mut output = file.expect("temporary file is allocated with its path");
             output.write_all(&frame)?;
@@ -77,28 +139,46 @@ impl BlockStore {
             sync_directory(&self.directory)?;
             Ok(())
         })();
-        if write_result.is_err() { let _ = fs::remove_file(&temporary); }
+        if write_result.is_err() {
+            let _ = fs::remove_file(&temporary);
+        }
         write_result?;
         Ok(true)
     }
 
-    pub fn get(&self, block_id: &[u8; 32], max_payload_bytes: usize) -> Result<Vec<u8>, BlockStoreIoError> {
+    pub fn get(
+        &self,
+        block_id: &[u8; 32],
+        max_payload_bytes: usize,
+    ) -> Result<Vec<u8>, BlockStoreIoError> {
         self.read_unlocked(block_id, max_payload_bytes)
     }
 
-    fn read_unlocked(&self, expected_id: &[u8; 32], max_payload_bytes: usize) -> Result<Vec<u8>, BlockStoreIoError> {
+    fn read_unlocked(
+        &self,
+        expected_id: &[u8; 32],
+        max_payload_bytes: usize,
+    ) -> Result<Vec<u8>, BlockStoreIoError> {
         let path = self.block_path(expected_id);
         let metadata = fs::metadata(&path)?;
-        let max_file = u64::try_from(max_payload_bytes).map_err(|_| BlockStoreError::LengthOverflow)?
-            .checked_add(FIXED_BYTES as u64).ok_or(BlockStoreError::LengthOverflow)?;
-        if metadata.len() > max_file { return Err(BlockStoreError::PayloadTooLarge.into()); }
+        let max_file = u64::try_from(max_payload_bytes)
+            .map_err(|_| BlockStoreError::LengthOverflow)?
+            .checked_add(FIXED_BYTES as u64)
+            .ok_or(BlockStoreError::LengthOverflow)?;
+        if metadata.len() > max_file {
+            return Err(BlockStoreError::PayloadTooLarge.into());
+        }
         let mut bytes = Vec::with_capacity(metadata.len() as usize);
         File::open(path)?.read_to_end(&mut bytes)?;
         decode_frame(&bytes, expected_id, max_payload_bytes).map_err(Into::into)
     }
 
-    fn block_path(&self, id: &[u8; 32]) -> PathBuf { self.directory.join(format!("{}.blk", hex(id))) }
-    fn lock_path(&self, id: &[u8; 32]) -> PathBuf { self.directory.join(format!("{}.lock", hex(id))) }
+    fn block_path(&self, id: &[u8; 32]) -> PathBuf {
+        self.directory.join(format!("{}.blk", hex(id)))
+    }
+    fn lock_path(&self, id: &[u8; 32]) -> PathBuf {
+        self.directory.join(format!("{}.lock", hex(id)))
+    }
 }
 
 fn encode_frame(id: &[u8; 32], payload: &[u8]) -> Result<Vec<u8>, BlockStoreError> {
@@ -114,28 +194,54 @@ fn encode_frame(id: &[u8; 32], payload: &[u8]) -> Result<Vec<u8>, BlockStoreErro
     Ok(frame)
 }
 
-fn decode_frame(bytes: &[u8], expected_id: &[u8; 32], max_payload_bytes: usize) -> Result<Vec<u8>, BlockStoreError> {
-    if bytes.len() < FIXED_BYTES { return Err(BlockStoreError::Truncated); }
-    if &bytes[..8] != MAGIC { return Err(BlockStoreError::InvalidMagic); }
+fn decode_frame(
+    bytes: &[u8],
+    expected_id: &[u8; 32],
+    max_payload_bytes: usize,
+) -> Result<Vec<u8>, BlockStoreError> {
+    if bytes.len() < FIXED_BYTES {
+        return Err(BlockStoreError::Truncated);
+    }
+    if &bytes[..8] != MAGIC {
+        return Err(BlockStoreError::InvalidMagic);
+    }
     let version = u32::from_le_bytes(bytes[8..12].try_into().expect("fixed frame slice"));
-    if version != VERSION { return Err(BlockStoreError::UnsupportedVersion(version)); }
-    if &bytes[12..44] != expected_id { return Err(BlockStoreError::IdentifierMismatch); }
+    if version != VERSION {
+        return Err(BlockStoreError::UnsupportedVersion(version));
+    }
+    if &bytes[12..44] != expected_id {
+        return Err(BlockStoreError::IdentifierMismatch);
+    }
     let length = u64::from_le_bytes(bytes[44..52].try_into().expect("fixed frame slice"));
     let length = usize::try_from(length).map_err(|_| BlockStoreError::LengthOverflow)?;
-    if length == 0 || length > max_payload_bytes { return Err(BlockStoreError::PayloadTooLarge); }
-    let expected_len = 52usize.checked_add(length).and_then(|n| n.checked_add(32)).ok_or(BlockStoreError::LengthOverflow)?;
-    if bytes.len() < expected_len { return Err(BlockStoreError::Truncated); }
-    if bytes.len() > expected_len { return Err(BlockStoreError::TrailingBytes); }
+    if length == 0 || length > max_payload_bytes {
+        return Err(BlockStoreError::PayloadTooLarge);
+    }
+    let expected_len = 52usize
+        .checked_add(length)
+        .and_then(|n| n.checked_add(32))
+        .ok_or(BlockStoreError::LengthOverflow)?;
+    if bytes.len() < expected_len {
+        return Err(BlockStoreError::Truncated);
+    }
+    if bytes.len() > expected_len {
+        return Err(BlockStoreError::TrailingBytes);
+    }
     let checksum_start = 52 + length;
     let checksum = Sha256::digest(&bytes[..checksum_start]);
-    if checksum.as_slice() != &bytes[checksum_start..] { return Err(BlockStoreError::ChecksumMismatch); }
+    if checksum.as_slice() != &bytes[checksum_start..] {
+        return Err(BlockStoreError::ChecksumMismatch);
+    }
     Ok(bytes[52..checksum_start].to_vec())
 }
 
 fn hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut result = String::with_capacity(bytes.len() * 2);
-    for byte in bytes { result.push(DIGITS[(byte >> 4) as usize] as char); result.push(DIGITS[(byte & 0x0f) as usize] as char); }
+    for byte in bytes {
+        result.push(DIGITS[(byte >> 4) as usize] as char);
+        result.push(DIGITS[(byte & 0x0f) as usize] as char);
+    }
     result
 }
 
@@ -151,8 +257,14 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn directory() -> PathBuf {
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        std::env::temp_dir().join(format!("sleeppanda-block-store-{}-{stamp}", std::process::id()))
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "sleeppanda-block-store-{}-{stamp}",
+            std::process::id()
+        ))
     }
 
     #[test]
@@ -175,7 +287,10 @@ mod tests {
         let id = [0x11; 32];
         let store = BlockStore::open(&path).unwrap();
         store.put(&id, b"first", 100).unwrap();
-        assert!(matches!(store.put(&id, b"second", 100), Err(BlockStoreIoError::Format(BlockStoreError::HashCollision))));
+        assert!(matches!(
+            store.put(&id, b"second", 100),
+            Err(BlockStoreIoError::Format(BlockStoreError::HashCollision))
+        ));
         fs::remove_dir_all(path).unwrap();
     }
 
@@ -183,11 +298,20 @@ mod tests {
     fn rejects_corrupt_truncated_and_oversized_records() {
         let id = [0x22; 32];
         let encoded = encode_frame(&id, b"payload").unwrap();
-        assert_eq!(decode_frame(&encoded[..encoded.len() - 1], &id, 100), Err(BlockStoreError::Truncated));
+        assert_eq!(
+            decode_frame(&encoded[..encoded.len() - 1], &id, 100),
+            Err(BlockStoreError::Truncated)
+        );
         let mut corrupt = encoded.clone();
         corrupt[53] ^= 1;
-        assert_eq!(decode_frame(&corrupt, &id, 100), Err(BlockStoreError::ChecksumMismatch));
-        assert_eq!(decode_frame(&encoded, &id, 2), Err(BlockStoreError::PayloadTooLarge));
+        assert_eq!(
+            decode_frame(&corrupt, &id, 100),
+            Err(BlockStoreError::ChecksumMismatch)
+        );
+        assert_eq!(
+            decode_frame(&encoded, &id, 2),
+            Err(BlockStoreError::PayloadTooLarge)
+        );
     }
 
     #[test]
