@@ -9,6 +9,8 @@ use crate::block_index::{BlockIndexError, BranchBlockIndex, IndexedBlock};
 use crate::block_store::{BlockStore, BlockStoreIoError};
 use crate::transaction::{Transaction, TransactionError};
 use crate::transaction_hash::TransactionEncodingLimits;
+use crate::utxo::{BlockUndo, UtxoSet};
+use crate::utxo_store::RecoveredChainstate;
 
 #[derive(Debug)]
 pub enum BlockRecoveryError<E> {
@@ -17,6 +19,7 @@ pub enum BlockRecoveryError<E> {
     Validation(E),
     MetadataMismatch,
     TransactionDecode(TransactionError),
+    CheckpointMismatch,
 }
 impl<E> From<BlockStoreIoError> for BlockRecoveryError<E> {
     fn from(error: BlockStoreIoError) -> Self { Self::Store(error) }
@@ -176,4 +179,98 @@ mod tests {
         assert!(matches!(result, Err(BlockRecoveryError::MetadataMismatch)));
         fs::remove_dir_all(path).unwrap();
     }
+}
+
+
+/// Fully staged result of replaying stored blocks from a trusted genesis prestate.
+#[derive(Debug)]
+pub struct RecoveredValidatedChainstate {
+    pub index: BranchBlockIndex,
+    pub utxos: UtxoSet,
+    pub tip_undo: BlockUndo,
+}
+
+/// Replay every stored block into a private UTXO set and compare the result
+/// with the durable journal checkpoint. The initial set must be the trusted
+/// pre-genesis state; the callback must perform complete contextual consensus
+/// validation and apply exactly one block transition to `staged_utxos`.
+///
+/// No partially replayed state escapes on validation failure. This does not
+/// independently prove the genesis prestate or consensus rules: those are
+/// supplied by the caller. The persisted checkpoint is accepted only when its
+/// tip metadata, complete UTXO set, and tip undo record match the replay.
+pub fn recover_validated_chainstate<E, F>(
+    store: &BlockStore,
+    genesis_id: &[u8; 32],
+    limits: BlockEncodingLimits,
+    transaction_limits: TransactionEncodingLimits,
+    initial_utxos: &UtxoSet,
+    checkpoint: &RecoveredChainstate,
+    mut validate_and_apply: F,
+) -> Result<RecoveredValidatedChainstate, BlockRecoveryError<E>>
+where
+    F: FnMut(
+        &[u8; 32],
+        &crate::block::Block,
+        &[Transaction],
+        &mut UtxoSet,
+        Option<&IndexedBlock>,
+    ) -> Result<(IndexedBlock, BlockUndo), E>,
+{
+    let ordered = store.load_linked_blocks_from_genesis(genesis_id, limits)?;
+    let mut index = BranchBlockIndex::new();
+    let mut staged_utxos = initial_utxos.clone();
+    let mut tip_undo = BlockUndo::default();
+
+    for (block_id, block) in &ordered {
+        let transactions = block.transactions.iter()
+            .map(|bytes| Transaction::deserialize(bytes, transaction_limits)
+                .map_err(BlockRecoveryError::TransactionDecode))
+            .collect::<Result<Vec<_>, _>>()?;
+        let parent = if block_id == genesis_id {
+            if block.header.previous_block_hash != [0; 32] {
+                return Err(BlockRecoveryError::MetadataMismatch);
+            }
+            None
+        } else {
+            Some(index.get(&block.header.previous_block_hash)
+                .ok_or(BlockRecoveryError::MetadataMismatch)?)
+        };
+        let (metadata, undo) = validate_and_apply(
+            block_id, block, &transactions, &mut staged_utxos, parent,
+        ).map_err(BlockRecoveryError::Validation)?;
+        if metadata.hash != *block_id
+            || metadata.parent_hash != block.header.previous_block_hash
+            || metadata.timestamp != block.header.timestamp
+            || metadata.target != block.header.target
+            || metadata.height != parent.map_or(0, |p| p.height.saturating_add(1))
+        {
+            return Err(BlockRecoveryError::MetadataMismatch);
+        }
+        match parent {
+            None => index.insert_genesis(metadata)?,
+            Some(_) => index.insert_validated_child(metadata)?,
+        }
+        tip_undo = undo;
+    }
+
+    let tip = index.get(&checkpoint.block_hash)
+        .ok_or(BlockRecoveryError::CheckpointMismatch)?;
+    let undo_matches = if checkpoint.undo_payload.is_empty() {
+        ordered.len() == 1 && tip_undo == BlockUndo::default()
+    } else {
+        tip_undo == checkpoint.decode_undo()
+            .map_err(|_| BlockRecoveryError::CheckpointMismatch)?
+    };
+    if ordered.is_empty()
+        || tip.hash != checkpoint.block_hash
+        || tip.height != checkpoint.height
+        || tip.cumulative_subsidy_issued != checkpoint.cumulative_subsidy_issued
+        || staged_utxos != checkpoint.utxos
+        || !undo_matches
+    {
+        return Err(BlockRecoveryError::CheckpointMismatch);
+    }
+
+    Ok(RecoveredValidatedChainstate { index, utxos: staged_utxos, tip_undo })
 }
