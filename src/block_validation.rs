@@ -339,7 +339,7 @@ mod tests {
         assert_eq!(sequence, 0);
         assert_eq!(index.get(&connected.block_hash).unwrap().height, 1);
         assert_eq!(index.get(&connected.block_hash).unwrap().cumulative_subsidy_issued, 500_000_000);
-        let recovered = UtxoStore::recover(&path).unwrap().unwrap();
+        let recovered = ChainstateJournal::recover(&path).unwrap().unwrap();
         assert_eq!(recovered.block_hash, connected.block_hash);
         assert_eq!(recovered.utxos, utxos);
         assert_eq!(recovered.cumulative_subsidy_issued, 500_000_000);

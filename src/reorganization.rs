@@ -582,7 +582,7 @@ mod tests {
                 Ok::<_, ()>(BlockUndo::default())
             },
             |_, _| {
-                called = true;
+                called.set(true);
                 Ok::<_, ()>(BlockUndo::default())
             },
         );
