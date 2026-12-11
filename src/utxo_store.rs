@@ -393,7 +393,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn snapshot_roundtrips_coinbase_origin_metadata() {
         let path = test_path();
         let mut set = UtxoSet::new();
@@ -410,6 +409,7 @@ mod tests {
         let _ = fs::remove_file(path);
     }
 
+    #[test]
     fn snapshot_roundtrip_preserves_deterministic_utxo_state() {
         let path = test_path();
         let mut set = UtxoSet::new();
