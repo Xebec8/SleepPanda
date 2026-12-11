@@ -23,6 +23,74 @@ pub enum ReorganizationPlanError {
     ChainWork(ChainWorkError),
 }
 
+use crate::utxo::{BlockUndo, UtxoError, UtxoSet};
+
+/// Result of staging a complete branch switch without publishing it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StagedReorganization {
+    /// Fully replayed replacement state. The caller must persist it before
+    /// publishing it as active chainstate.
+    pub utxos: UtxoSet,
+    /// Undo records produced while connecting the replacement branch,
+    /// in ancestor-child-to-tip order.
+    pub connected_undo: Vec<([u8; 32], BlockUndo)>,
+}
+
+/// Failures while constructing an isolated replacement UTXO state.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ReorganizationStageError<UndoError, ConnectError> {
+    PlanMismatch,
+    Plan(ReorganizationPlanError),
+    UndoLookup(UndoError),
+    Disconnect(UtxoError),
+    Connect(ConnectError),
+}
+
+/// Disconnect the active path and replay the target path against a private
+/// UTXO clone. The caller's active state is never mutated by this function.
+///
+/// `load_undo` must return the undo record for the exact old-branch block.
+/// `connect_block` must perform full contextual block validation and apply
+/// that block's transition to the supplied staged set, returning its undo.
+/// This function checks that the supplied plan exactly matches the indexed
+/// paths, but it does not itself validate block bodies, PoW, fork-choice
+/// superiority, or journal durability.
+pub fn stage_reorganization<UndoError, ConnectError>(
+    index: &BranchBlockIndex,
+    active_tip: &[u8; 32],
+    target_tip: &[u8; 32],
+    plan: &ReorganizationPlan,
+    active_utxos: &UtxoSet,
+    mut load_undo: impl FnMut(&[u8; 32]) -> Result<BlockUndo, UndoError>,
+    mut connect_block: impl FnMut(&mut UtxoSet, &[u8; 32]) -> Result<BlockUndo, ConnectError>,
+) -> Result<StagedReorganization, ReorganizationStageError<UndoError, ConnectError>> {
+    let expected_plan = plan_reorganization(index, active_tip, target_tip)
+        .map_err(ReorganizationStageError::Plan)?;
+    if expected_plan != *plan {
+        return Err(ReorganizationStageError::PlanMismatch);
+    }
+
+    let mut staged = active_utxos.clone();
+    for block_hash in &plan.disconnect {
+        let undo = load_undo(block_hash).map_err(ReorganizationStageError::UndoLookup)?;
+        staged
+            .disconnect_transactions(&undo)
+            .map_err(ReorganizationStageError::Disconnect)?;
+    }
+
+    let mut connected_undo = Vec::with_capacity(plan.connect.len());
+    for block_hash in &plan.connect {
+        let undo = connect_block(&mut staged, block_hash)
+            .map_err(ReorganizationStageError::Connect)?;
+        connected_undo.push((*block_hash, undo));
+    }
+
+    Ok(StagedReorganization {
+        utxos: staged,
+        connected_undo,
+    })
+}
+
 /// Find the common ancestor and ordered block paths between two indexed tips.
 pub fn plan_reorganization(
     index: &BranchBlockIndex,
