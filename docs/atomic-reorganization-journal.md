@@ -1,32 +1,42 @@
 # Atomic reorganization journal transition
 
-**Status:** the version-2 transition metadata now has a `Reorganization` kind (kind byte 3). This permits one journal record to describe replacing the prior active tip with the final tip of a different validated branch.
+**Status:** the version-2 transition metadata supports a `Reorganization` kind (kind byte 3), and `ChainstateJournal::commit_reorganization_v2` now writes a fully staged replacement state as one journal record.
 
-## Record semantics
+## Commit API
 
-A reorganization record contains:
+The caller supplies:
 
-- the exact prior active tip;
-- the next monotonically increasing journal sequence;
-- `transition_parent_hash` set to the common-ancestor block hash;
-- the resulting active tip metadata;
-- one complete UTXO after-image;
-- the undo payload associated with the resulting active tip.
+- the exact expected active tip and currently published UTXO set;
+- the common ancestor's complete tip metadata;
+- the replacement branch's resulting tip;
+- a fully staged UTXO after-image;
+- the undo payload for the resulting tip.
 
-The existing `ChainstateV2Record` envelope and `UtxoStore::append_v2_record` can encode, validate, sync, and recover this as one frame. Recovery therefore sees either the prior complete record or the complete reorganization record, rather than an intermediate sequence of disconnect/connect states.
+The method acquires the journal's exclusive writer lock, recovers the current state, checks that the in-memory state matches the journal tip, confirms that the exact common-ancestor metadata occurs in retained journal history, serializes the after-image and undo, and appends one synced version-2 record. It replaces the caller's in-memory UTXO set only after the append succeeds.
 
-## Validation boundary
+The transition records the prior active tip, next journal sequence, common-ancestor hash, and resulting tip. The mixed-format scanner and recovery path understand this record.
 
-The transition codec checks sequence continuity, exact prior-tip identity, nonzero common-ancestor hash, and that the resulting tip differs from the previous tip. It intentionally does not validate ancestry, height relationship, cumulative work, subsidy, or block contents. Those checks must be performed by the reorganization executor before constructing the record.
+## Critical trust boundary
 
-The caller must stage the complete UTXO state without mutating the published set, encode the final snapshot and resulting tip's undo payload, append the single v2 record, and only then publish the staged in-memory UTXO set and active tip. If append/sync reports an I/O error, commit status may be uncertain; restart recovery is authoritative.
+This is the durable commit primitive, **not the reorganization executor**. The caller must already have:
 
-## Still not implemented
+1. proven from the validated block index that the common ancestor is on both exact branches;
+2. disconnected every old-branch block using its correct undo data;
+3. validated and replayed every replacement block against staged UTXO state;
+4. calculated the replacement tip's correct cumulative subsidy and undo record.
 
-- Reorganization executor that loads undo for each disconnected block and validates/replays each replacement block against staged state.
-- Cross-check that the declared common ancestor is on both exact branches and that the plan matches the journal transition.
-- Single-writer orchestration covering both UTXO and active-tip publication.
-- Crash-injection tests at write, sync, restart recovery, and in-memory publication boundaries.
-- A migration/activation policy for existing journal formats.
+The journal method cannot independently prove those conditions from its inputs. It checks that the common ancestor's exact metadata appears in retained journal history, but that is not proof of branch ancestry. The supplied staged UTXO state must never be treated as trusted merely because the journal can persist it.
 
-This is a journal schema capability, not yet a working reorganization implementation or a launch-ready durability guarantee.
+## Error and crash behavior
+
+The active in-memory UTXO set is unchanged if validation or append returns an error. If the process or storage fails during write/sync, the caller must treat the result as uncertain and reload through journal recovery after restart. Recovery accepts an incomplete final frame as a torn tail and rejects complete corrupt frames. A complete synced reorganization record restores the replacement snapshot and tip together.
+
+## Remaining work
+
+- Implement the staged executor that obtains old-branch undo records and replays the target branch using the full block validator.
+- Validate common-ancestor ancestry, plan consistency, and cumulative-work superiority before calling the commit API.
+- Persist and recover the active block index / branch metadata, not only the UTXO after-image and tip.
+- Add crash-injection tests for partial write, sync failure, restart recovery, and failures during staged disconnect/connect.
+- Define migration and activation policy for mixed v1/v2 journals.
+
+This is a useful journal-level atomic commit capability, not yet a complete reorganization implementation or launch-ready durability guarantee.
