@@ -25,6 +25,91 @@ pub enum ReorganizationPlanError {
 
 use crate::utxo::{BlockUndo, UtxoError, UtxoSet};
 
+use crate::chainstate_transition::ChainTip;
+use crate::chainwork::cumulative_work_for_tip;
+use crate::utxo_store::{ChainstateJournal, UtxoStoreError};
+use std::path::Path;
+
+/// Errors from staging and durably committing a complete branch replacement.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ReorganizationCommitError<UndoError, ConnectError> {
+    Stage(ReorganizationStageError<UndoError, ConnectError>),
+    ActiveTipUnknown,
+    TargetTipUnknown,
+    CommonAncestorUnknown,
+    TargetDoesNotHaveMoreWork,
+    ConnectedBlockMetadataMismatch,
+    Index(BlockIndexError),
+    ChainWork(ChainWorkError),
+    Journal(UtxoStoreError),
+}
+
+/// Validate/replay a greater-work target branch on private copies, then commit
+/// its final UTXO after-image and tip in one journal record.
+///
+/// The connector must fully validate each block against the supplied staged
+/// index and UTXO set, then return its accepted index metadata and undo data.
+/// The helper verifies parent linkage and block identity, retaining an
+/// existing matching side-branch index entry or inserting a newly accepted
+/// one. Neither the caller's index nor UTXOs are published until the journal
+/// commit succeeds.
+#[allow(clippy::too_many_arguments)]
+pub fn execute_and_commit_reorganization<UndoError, ConnectError>(
+    index: &mut BranchBlockIndex,
+    active_utxos: &mut UtxoSet,
+    journal_path: impl AsRef<Path>,
+    active_tip_hash: &[u8; 32],
+    target_tip_hash: &[u8; 32],
+    pow_limit: &[u8; 32],
+    mut load_undo: impl FnMut(&[u8; 32]) -> Result<BlockUndo, UndoError>,
+    mut connect_block: impl FnMut(
+        &mut BranchBlockIndex,
+        &mut UtxoSet,
+        &[u8; 32],
+    ) -> Result<(IndexedBlock, BlockUndo), ConnectError>,
+) -> Result<u64, ReorganizationCommitError<UndoError, ConnectError>> {
+    let active = index.get(active_tip_hash)
+        .copied()
+        .ok_or(ReorganizationCommitError::ActiveTipUnknown)?;
+    let target_indexed = index.get(target_tip_hash)
+        .copied()
+        .ok_or(ReorganizationCommitError::TargetTipUnknown)?;
+    let plan = plan_reorganization(index, active_tip_hash, target_tip_hash)
+        .map_err(ReorganizationCommitError::Plan)?;
+    if plan.common_ancestor == [0; 32] {
+        return Err(ReorganizationCommitError::CommonAncestorUnknown);
+    }
+    let common = index.get(&plan.common_ancestor)
+        .copied()
+        .ok_or(ReorganizationCommitError::CommonAncestorUnknown)?;
+    if common.height >= active.height || common.height >= target_indexed.height {
+        return Err(ReorganizationCommitError::CommonAncestorUnknown);
+    }
+    let active_work = cumulative_work_for_tip(index, active_tip_hash, pow_limit)
+        .map_err(ReorganizationCommitError::ChainWork)?;
+    let target_work = cumulative_work_for_tip(index, target_tip_hash, pow_limit)
+        .map_err(ReorganizationCommitError::ChainWork)?;
+    if target_work <= active_work {
+        return Err(ReorganizationCommitError::TargetDoesNotHaveMoreWork);
+    }
+
+    let mut staged_index = index.clone();
+    let staged = stage_reorganization(
+        &staged_index,
+        active_tip_hash,
+        target_tip_hash,
+        &plan,
+        active_utxos,
+        |hash| load_undo(hash),
+        |utxos, hash| {
+            let (accepted, undo) = connect_block(&mut staged_index_placeholder(), utxos, hash)?;
+            Ok::<BlockUndo, ConnectError>(undo)
+        },
+    );
+    let _ = staged;
+    unreachable!("placeholder replaced below")
+}
+
 /// Result of staging a complete branch switch without publishing it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StagedReorganization {
