@@ -4,7 +4,7 @@
 //! cumulative proof of work; execution and durable publication remain the
 //! responsibility of the chainstate/reorganization executor.
 
-use crate::block_index::{BlockIndexError, BranchBlockIndex};
+use crate::block_index::{BlockIndexError, BranchBlockIndex, IndexedBlock};
 use crate::chainwork::{cumulative_work_for_tip, ChainWorkError, Work320};
 
 /// A branch switch expressed in execution order.
@@ -87,6 +87,75 @@ pub fn stage_reorganization<UndoError, ConnectError>(
 
     Ok(StagedReorganization {
         utxos: staged,
+        connected_undo,
+    })
+}
+
+/// Stage result that also retains the validated branch index snapshot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IndexedStagedReorganization {
+    pub index: BranchBlockIndex,
+    pub utxos: UtxoSet,
+    pub connected_undo: Vec<([u8; 32], BlockUndo)>,
+}
+
+/// Stage a greater-work reorganization while binding every connector result
+/// to the exact metadata already present in the validated branch index.
+///
+/// The connector is expected to run full block validation against the
+/// provided branch index and staged UTXO set, returning the accepted block
+/// metadata and its undo. This wrapper rejects any discrepancy in hash,
+/// parent, height, timestamp, target, or cumulative subsidy. It does not
+/// independently validate the block body or proof of work.
+pub fn stage_indexed_greater_work_reorganization<UndoError, ConnectError>(
+    index: &BranchBlockIndex,
+    active_tip: &[u8; 32],
+    target_tip: &[u8; 32],
+    pow_limit: &[u8; 32],
+    active_utxos: &UtxoSet,
+    mut load_undo: impl FnMut(&[u8; 32]) -> Result<BlockUndo, UndoError>,
+    mut connect_block: impl FnMut(
+        &BranchBlockIndex,
+        &mut UtxoSet,
+        &[u8; 32],
+    ) -> Result<(IndexedBlock, BlockUndo), ConnectError>,
+) -> Result<IndexedStagedReorganization, ReorganizationStageError<UndoError, ConnectError>> {
+    let active_work = cumulative_work_for_tip(index, active_tip, pow_limit)
+        .map_err(|error| ReorganizationStageError::Plan(
+            ReorganizationPlanError::ChainWork(error),
+        ))?;
+    let target_work = cumulative_work_for_tip(index, target_tip, pow_limit)
+        .map_err(|error| ReorganizationStageError::Plan(
+            ReorganizationPlanError::ChainWork(error),
+        ))?;
+    if target_work <= active_work {
+        return Err(ReorganizationStageError::PlanMismatch);
+    }
+
+    let plan = plan_reorganization(index, active_tip, target_tip)
+        .map_err(ReorganizationStageError::Plan)?;
+    let mut staged_utxos = active_utxos.clone();
+    for hash in &plan.disconnect {
+        let undo = load_undo(hash).map_err(ReorganizationStageError::UndoLookup)?;
+        staged_utxos.disconnect_transactions(&undo)
+            .map_err(ReorganizationStageError::Disconnect)?;
+    }
+
+    let mut connected_undo = Vec::with_capacity(plan.connect.len());
+    for hash in &plan.connect {
+        let expected = *index.get(hash)
+            .ok_or(ReorganizationStageError::PlanMismatch)?;
+        let (accepted, undo) = connect_block(index, &mut staged_utxos, hash)
+            .map_err(ReorganizationStageError::Connect)?;
+        if accepted != expected {
+            return Err(ReorganizationStageError::PlanMismatch);
+        }
+        connected_undo.push((*hash, undo));
+    }
+
+    Ok(IndexedStagedReorganization {
+        index: index.clone(),
+        utxos: staged_utxos,
         connected_undo,
     })
 }
