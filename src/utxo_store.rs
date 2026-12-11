@@ -674,6 +674,8 @@ pub enum JournalError {
     ParentHashMismatch,
     UndoTooLarge,
     SnapshotTooLarge,
+    UndoNotFound,
+    UndoTipMismatch,
 }
 
 /// Append-only, single-writer journal of committed full chainstate after-images.
@@ -740,6 +742,37 @@ impl ChainstateJournal {
             utxos,
             undo_payload: last.undo_payload.clone(),
         }))
+    }
+
+    /// Load the persisted undo data associated with an exact committed tip.
+    ///
+    /// This scans and validates the complete journal framing/transition chain
+    /// under the journal lock, then decodes the most recent matching record.
+    /// It is intended for a future reorganization executor; it does not prove
+    /// that the requested tip belongs to a particular active branch.
+    pub fn load_undo_for_tip(
+        path: impl AsRef<Path>,
+        expected_tip: ChainTip,
+    ) -> Result<BlockUndo, UtxoStoreError> {
+        let path = path.as_ref();
+        let _lock = acquire_journal_lock(path)?;
+        let bytes = fs::read(path)?;
+        let (records, valid_end) = scan_mixed_journal(&bytes)?;
+        if valid_end != bytes.len() {
+            return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+        }
+        let record = records
+            .iter()
+            .rev()
+            .find(|record| record.resulting_tip.hash == expected_tip.hash)
+            .ok_or(UtxoStoreError::Journal(JournalError::UndoNotFound))?;
+        if record.resulting_tip != expected_tip {
+            return Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch));
+        }
+        if record.undo_payload.is_empty() {
+            return Err(UtxoStoreError::Journal(JournalError::UndoNotFound));
+        }
+        Ok(BlockUndo::deserialize(&record.undo_payload)?)
     }
 
     /// Append one validated v2 transition. The record is written as one
