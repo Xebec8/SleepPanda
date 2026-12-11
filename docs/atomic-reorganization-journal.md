@@ -33,7 +33,7 @@ The active in-memory UTXO set is unchanged if validation or append returns an er
 
 ## Remaining work
 
-- Implement the staged executor that obtains old-branch undo records and replays the target branch using the full block validator.
+- Implement the staged executor that obtains old-branch undo records and replays the target branch using the full block validator. `ChainstateJournal::load_undo_for_tip` now provides the first required primitive: it scans the complete journal under the writer lock, resolves the most recent record for an exact block hash, verifies all supplied tip metadata, and decodes its undo payload. It does not prove branch membership or decide which historical record is appropriate for a given reorg plan.
 - Validate common-ancestor ancestry, plan consistency, and cumulative-work superiority before calling the commit API.
 - Persist and recover the active block index / branch metadata, not only the UTXO after-image and tip.
 - Add crash-injection tests for partial write, sync failure, restart recovery, and failures during staged disconnect/connect.
