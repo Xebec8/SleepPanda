@@ -194,9 +194,15 @@ mod tests {
     fn rejects_identifier_mismatch_and_trailing_bytes() {
         let id = [0x33; 32];
         let encoded = encode_frame(&id, b"payload").unwrap();
-        assert_eq!(decode_frame(&encoded, &[0x34; 32], 100), Err(BlockStoreError::IdentifierMismatch));
+        assert_eq!(
+            decode_frame(&encoded, &[0x34; 32], 100),
+            Err(BlockStoreError::IdentifierMismatch)
+        );
         let mut trailing = encoded;
         trailing.push(0);
-        assert_eq!(decode_frame(&trailing, &id, 100), Err(BlockStoreError::TrailingBytes));
+        assert_eq!(
+            decode_frame(&trailing, &id, 100),
+            Err(BlockStoreError::TrailingBytes)
+        );
     }
 }
