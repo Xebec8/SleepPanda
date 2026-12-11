@@ -18,7 +18,7 @@ use crate::timestamp::{validate_candidate_timestamp, TimestampValidationError};
 use crate::transaction::Transaction;
 use crate::transaction_hash::{transaction_id, TransactionEncodingLimits, TransactionHashError};
 use crate::utxo::{BlockUndo, UtxoSet};
-use crate::utxo_store::{UtxoStore, UtxoStoreError};
+use crate::utxo_store::{ChainstateJournal, UtxoStoreError};
 use std::path::Path;
 use crate::signing::NETWORK_ID_LENGTH;
 
@@ -174,7 +174,7 @@ pub fn validate_connect_and_commit_block<E: PowEngine>(
         .ok_or(BlockValidationError::UnknownParent)?;
     // The journal represents the active chainstate, not every side branch.
     // Refuse to connect from a stale or mismatched in-memory parent snapshot.
-    match UtxoStore::recover(&journal_path).map_err(|_| BlockValidationError::ChainstateStore)? {
+    match ChainstateJournal::recover(&journal_path).map_err(|_| BlockValidationError::ChainstateStore)? {
         Some(recovered) => {
             if recovered.block_hash != parent.hash
                 || recovered.height != parent.height
@@ -219,7 +219,7 @@ pub fn validate_connect_and_commit_block<E: PowEngine>(
         cumulative_subsidy_issued: cumulative_subsidy,
     }).map_err(BlockValidationError::BlockIndex)?;
 
-    let sequence = UtxoStore::append_block_commit(
+    let sequence = ChainstateJournal::append_block_commit(
         journal_path,
         connected.height,
         header.previous_block_hash,

@@ -570,7 +570,7 @@ mod tests {
         index.insert_validated_child(block(2, 1, 1, [0xff; 32])).unwrap();
         index.insert_validated_child(block(3, 1, 1, [0xff; 32])).unwrap();
         let active = test_utxos();
-        let mut called = false;
+        let called = std::cell::Cell::new(false);
         let result = stage_greater_work_reorganization(
             &index,
             &[3; 32],
@@ -578,7 +578,7 @@ mod tests {
             &[0xff; 32],
             &active,
             |_| {
-                called = true;
+                called.set(true);
                 Ok::<_, ()>(BlockUndo::default())
             },
             |_, _| {
@@ -587,7 +587,7 @@ mod tests {
             },
         );
         assert_eq!(result, Err(ReorganizationStageError::PlanMismatch));
-        assert!(!called);
+        assert!(!called.get());
         assert_eq!(active.len(), 1);
     }
 

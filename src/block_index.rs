@@ -48,7 +48,7 @@ pub struct TimestampSpan {
 }
 
 /// In-memory metadata index retaining competing validated branches.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BranchBlockIndex {
     blocks: HashMap<[u8; 32], IndexedBlock>,
     genesis_hash: Option<[u8; 32]>,

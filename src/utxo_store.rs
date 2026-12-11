@@ -370,6 +370,48 @@ mod tests {
         ))
     }
 
+    fn journal_path() -> PathBuf {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        std::env::temp_dir().join(format!("sleeppanda-chainstate-test-{}-{nonce}.wal", std::process::id()))
+    }
+
+    fn state(value: u64) -> UtxoSet {
+        let mut set = UtxoSet::new();
+        set.insert_trusted(
+            OutPoint { transaction_id: [value as u8; 32], output_index: 0 },
+            TxOutput { value, locking_script: vec![0x51] },
+        ).unwrap();
+        set
+    }
+
+    fn checkpoint_record() -> ChainstateV2Record {
+        ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence: 0,
+                kind: TransitionKind::Checkpoint,
+                previous_tip: None,
+                transition_parent_hash: [0; 32],
+                resulting_tip: ChainTip { height: 0, hash: [1; 32], cumulative_subsidy_issued: 0 },
+            },
+            snapshot: encode_snapshot(&state(1)).unwrap(),
+            undo_payload: Vec::new(),
+        }
+    }
+
+    fn next_connect_record() -> ChainstateV2Record {
+        ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence: 1,
+                kind: TransitionKind::Connect,
+                previous_tip: Some(ChainTip { height: 0, hash: [1; 32], cumulative_subsidy_issued: 0 }),
+                transition_parent_hash: [1; 32],
+                resulting_tip: ChainTip { height: 1, hash: [2; 32], cumulative_subsidy_issued: 5 },
+            },
+            snapshot: encode_snapshot(&state(2)).unwrap(),
+            undo_payload: BlockUndo::default().serialize().unwrap(),
+        }
+    }
+
     fn seed_v2_active_tip(path: &Path, utxos: &UtxoSet) -> (ChainTip, ChainTip) {
         let genesis = ChainTip {
             height: 0,
