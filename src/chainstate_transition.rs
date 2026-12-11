@@ -17,6 +17,9 @@ pub enum TransitionKind {
     Connect = 1,
     /// Disconnect the active tip by one block.
     Disconnect = 2,
+    /// Atomically replace one active branch with another in a single after-image.
+    /// `transition_parent_hash` identifies the common ancestor.
+    Reorganization = 3,
 }
 
 /// The active chain tip after a durable journal transition.
@@ -97,6 +100,7 @@ impl ChainstateTransition {
             0 => TransitionKind::Checkpoint,
             1 => TransitionKind::Connect,
             2 => TransitionKind::Disconnect,
+            3 => TransitionKind::Reorganization,
             value => return Err(TransitionCodecError::UnknownKind(value)),
         };
         let previous_tip = match read_byte(bytes, &mut cursor)? {
@@ -195,6 +199,20 @@ impl ChainstateTransition {
                             > tip.cumulative_subsidy_issued
                         {
                             return Err(TransitionError::SubsidyIncreasedOnDisconnect);
+                        }
+                        Ok(())
+                    }
+                    TransitionKind::Reorganization => {
+                        // A reorganization may move to a shorter or taller
+                        // branch, and cumulative subsidy may rise or fall.
+                        // The scanner can validate this envelope; the caller
+                        // must separately prove the common ancestor and fully
+                        // validate the replacement branch before appending it.
+                        if self.transition_parent_hash == [0; 32]
+                            || self.resulting_tip.hash == [0; 32]
+                            || self.resulting_tip.hash == tip.hash
+                        {
+                            return Err(TransitionError::HashDiscontinuity);
                         }
                         Ok(())
                     }
@@ -519,6 +537,46 @@ mod tests {
         };
         assert_eq!(
             connect.validate_after(Some(0), Some(previous)),
+            Err(TransitionError::HashDiscontinuity)
+        );
+    }
+
+    #[test]
+    fn reorganization_transition_allows_height_and_subsidy_to_change_atomically() {
+        let previous = tip(120, 9, 600);
+        let replacement = ChainstateTransition {
+            sequence: 42,
+            kind: TransitionKind::Reorganization,
+            previous_tip: Some(previous),
+            // The common ancestor is supplied by the validated reorg planner.
+            transition_parent_hash: [4; 32],
+            resulting_tip: tip(117, 7, 585),
+        };
+        assert_eq!(replacement.validate_after(Some(41), Some(previous)), Ok(()));
+        assert_eq!(
+            ChainstateTransition::deserialize(&replacement.serialize()),
+            Ok(replacement)
+        );
+    }
+
+    #[test]
+    fn reorganization_transition_rejects_missing_common_ancestor_or_same_tip() {
+        let previous = tip(120, 9, 600);
+        let mut replacement = ChainstateTransition {
+            sequence: 42,
+            kind: TransitionKind::Reorganization,
+            previous_tip: Some(previous),
+            transition_parent_hash: [0; 32],
+            resulting_tip: tip(117, 7, 585),
+        };
+        assert_eq!(
+            replacement.validate_after(Some(41), Some(previous)),
+            Err(TransitionError::HashDiscontinuity)
+        );
+        replacement.transition_parent_hash = [4; 32];
+        replacement.resulting_tip.hash = previous.hash;
+        assert_eq!(
+            replacement.validate_after(Some(41), Some(previous)),
             Err(TransitionError::HashDiscontinuity)
         );
     }
