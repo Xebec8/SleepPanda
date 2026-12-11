@@ -6,6 +6,9 @@
 
 use crate::block_index::{BlockIndexError, BranchBlockIndex, IndexedBlock};
 use crate::chainwork::{cumulative_work_for_tip, ChainWorkError, Work320};
+use crate::chainstate_transition::ChainTip;
+use crate::utxo_store::{ChainstateJournal, UtxoStoreError};
+use std::path::Path;
 
 /// A branch switch expressed in execution order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -237,6 +240,91 @@ pub fn plan_reorganization(
         disconnect,
         connect: connect_reversed,
     })
+}
+
+/// Errors while staging and durably committing a greater-work branch switch.
+#[derive(Debug)]
+pub enum ReorganizationCommitError<UndoError, ConnectError> {
+    Stage(ReorganizationStageError<UndoError, ConnectError>),
+    MissingIndexedTip,
+    MissingResultingUndo,
+    Journal(UtxoStoreError),
+}
+
+/// Stage a greater-work replacement branch and commit its final UTXO after-image
+/// and active tip in one journal record.
+///
+/// The caller's UTXO set is updated only after the journal append has been
+/// synced. The branch index must already contain only fully validated blocks,
+/// including every block on the target path. The connector must independently
+/// validate each block body against the supplied staged UTXO state and return
+/// metadata derived from that validation, not copied blindly from the index.
+///
+/// An I/O error during sync can leave durable commit status uncertain; restart
+/// recovery remains authoritative.
+pub fn stage_and_commit_indexed_reorganization<UndoError, ConnectError>(
+    index: &BranchBlockIndex,
+    active_tip_hash: &[u8; 32],
+    target_tip_hash: &[u8; 32],
+    pow_limit: &[u8; 32],
+    active_utxos: &mut UtxoSet,
+    journal_path: impl AsRef<Path>,
+    load_undo: impl FnMut(&[u8; 32]) -> Result<BlockUndo, UndoError>,
+    connect_block: impl FnMut(
+        &BranchBlockIndex,
+        &mut UtxoSet,
+        &[u8; 32],
+    ) -> Result<(IndexedBlock, BlockUndo), ConnectError>,
+) -> Result<(IndexedStagedReorganization, u64), ReorganizationCommitError<UndoError, ConnectError>> {
+    let active = index.get(active_tip_hash)
+        .ok_or(ReorganizationCommitError::MissingIndexedTip)?;
+    let target = index.get(target_tip_hash)
+        .ok_or(ReorganizationCommitError::MissingIndexedTip)?;
+    let plan = plan_reorganization(index, active_tip_hash, target_tip_hash)
+        .map_err(|error| ReorganizationCommitError::Stage(
+            ReorganizationStageError::Plan(error),
+        ))?;
+    let common = index.get(&plan.common_ancestor)
+        .ok_or(ReorganizationCommitError::MissingIndexedTip)?;
+    let staged = stage_indexed_greater_work_reorganization(
+        index,
+        active_tip_hash,
+        target_tip_hash,
+        pow_limit,
+        active_utxos,
+        load_undo,
+        connect_block,
+    ).map_err(ReorganizationCommitError::Stage)?;
+
+    let (undo_hash, resulting_undo) = staged.connected_undo.last()
+        .ok_or(ReorganizationCommitError::MissingResultingUndo)?;
+    if undo_hash != target_tip_hash {
+        return Err(ReorganizationCommitError::MissingResultingUndo);
+    }
+
+    let sequence = ChainstateJournal::commit_reorganization_v2(
+        journal_path,
+        active_utxos,
+        ChainTip {
+            height: active.height,
+            hash: active.hash,
+            cumulative_subsidy_issued: active.cumulative_subsidy_issued,
+        },
+        ChainTip {
+            height: common.height,
+            hash: common.hash,
+            cumulative_subsidy_issued: common.cumulative_subsidy_issued,
+        },
+        ChainTip {
+            height: target.height,
+            hash: target.hash,
+            cumulative_subsidy_issued: target.cumulative_subsidy_issued,
+        },
+        &staged.utxos,
+        resulting_undo,
+    ).map_err(ReorganizationCommitError::Journal)?;
+
+    Ok((staged, sequence))
 }
 
 fn compare_work_then_hash(
