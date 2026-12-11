@@ -409,6 +409,59 @@ mod tests {
     }
 
     #[test]
+    fn loads_undo_for_exact_historical_tip() {
+        let path = journal_path();
+        ChainstateJournal::append_v2_record(&path, &checkpoint_record()).unwrap();
+        let connect = next_connect_record();
+        let expected_tip = connect.transition.resulting_tip;
+        ChainstateJournal::append_v2_record(&path, &connect).unwrap();
+
+        let loaded = ChainstateJournal::load_undo_for_tip(&path, expected_tip).unwrap();
+        assert_eq!(loaded, BlockUndo::default());
+
+        let _ = fs::remove_file(&path);
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        let _ = fs::remove_file(PathBuf::from(lock_path));
+    }
+
+    #[test]
+    fn undo_lookup_rejects_missing_or_mismatched_tip_metadata() {
+        let path = journal_path();
+        ChainstateJournal::append_v2_record(&path, &checkpoint_record()).unwrap();
+        let connect = next_connect_record();
+        let tip = connect.transition.resulting_tip;
+        ChainstateJournal::append_v2_record(&path, &connect).unwrap();
+
+        assert!(matches!(
+            ChainstateJournal::load_undo_for_tip(
+                &path,
+                ChainTip { hash: [8; 32], ..tip },
+            ),
+            Err(UtxoStoreError::Journal(JournalError::UndoNotFound))
+        ));
+        assert!(matches!(
+            ChainstateJournal::load_undo_for_tip(
+                &path,
+                ChainTip { cumulative_subsidy_issued: 6, ..tip },
+            ),
+            Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch))
+        ));
+        assert!(matches!(
+            ChainstateJournal::load_undo_for_tip(
+                &path,
+                ChainTip { height: 0, ..checkpoint_record().transition.resulting_tip },
+            ),
+            Err(UtxoStoreError::Journal(JournalError::UndoNotFound))
+        ));
+
+        let _ = fs::remove_file(&path);
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        let _ = fs::remove_file(PathBuf::from(lock_path));
+    }
+
+    #[test]
     fn staged_reorganization_is_one_journal_transition_and_publishes_after_sync() {
         let path = journal_path();
         let mut active_utxos = state(1);
