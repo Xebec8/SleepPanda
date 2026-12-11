@@ -17,7 +17,11 @@ pub enum CoinbaseMaturityError {
     OriginNotOnCandidateBranch,
     CandidateHeightMismatch,
     HeightOverflow,
-    Immature { creation_height: u64, candidate_height: u64, spendable_height: u64 },
+    Immature {
+        creation_height: u64,
+        candidate_height: u64,
+        spendable_height: u64,
+    },
     BlockIndex(BlockIndexError),
 }
 
@@ -45,24 +49,30 @@ pub fn validate_coinbase_maturity(
     let parent = index
         .get(parent_hash)
         .ok_or(CoinbaseMaturityError::UnknownCandidateParent)?;
-    let expected_height = parent.height.checked_add(1)
+    let expected_height = parent
+        .height
+        .checked_add(1)
         .ok_or(CoinbaseMaturityError::HeightOverflow)?;
     if candidate_height != expected_height {
         return Err(CoinbaseMaturityError::CandidateHeightMismatch);
     }
 
-    let origin = index.get(origin_block_hash)
+    let origin = index
+        .get(origin_block_hash)
         .ok_or(CoinbaseMaturityError::UnknownOriginBlock)?;
     if origin.height > parent.height {
         return Err(CoinbaseMaturityError::OriginNotOnCandidateBranch);
     }
-    let branch_ancestor = index.ancestor_at_height(parent_hash, origin.height)
+    let branch_ancestor = index
+        .ancestor_at_height(parent_hash, origin.height)
         .map_err(CoinbaseMaturityError::from)?;
     if branch_ancestor.hash != *origin_block_hash {
         return Err(CoinbaseMaturityError::OriginNotOnCandidateBranch);
     }
 
-    let spendable_height = origin.height.checked_add(COINBASE_MATURITY)
+    let spendable_height = origin
+        .height
+        .checked_add(COINBASE_MATURITY)
         .ok_or(CoinbaseMaturityError::HeightOverflow)?;
     if candidate_height < spendable_height {
         return Err(CoinbaseMaturityError::Immature {
@@ -94,7 +104,9 @@ mod tests {
         let mut index = BranchBlockIndex::new();
         index.insert_genesis(block(1, 0, 0)).unwrap();
         for height in 1..=105 {
-            index.insert_validated_child(block((height + 1) as u8, height as u8, height)).unwrap();
+            index
+                .insert_validated_child(block((height + 1) as u8, height as u8, height))
+                .unwrap();
         }
         index
     }
@@ -102,8 +114,14 @@ mod tests {
     #[test]
     fn coinbase_becomes_spendable_at_exact_maturity_height() {
         let index = linear_index();
-        assert_eq!(validate_coinbase_maturity(&index, &[2; 32], &[101; 32], 101), Ok(()));
-        assert_eq!(validate_coinbase_maturity(&index, &[2; 32], &[102; 32], 102), Ok(()));
+        assert_eq!(
+            validate_coinbase_maturity(&index, &[2; 32], &[101; 32], 101),
+            Ok(())
+        );
+        assert_eq!(
+            validate_coinbase_maturity(&index, &[2; 32], &[102; 32], 102),
+            Ok(())
+        );
     }
 
     #[test]

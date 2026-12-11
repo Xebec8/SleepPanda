@@ -287,9 +287,7 @@ mod tests {
                 4,
             ),
             Err(CandidateValidationError::BranchDifficulty(
-                BranchRetargetError::BlockIndex(
-                    crate::block_index::BlockIndexError::UnknownParent
-                )
+                BranchRetargetError::BlockIndex(crate::block_index::BlockIndexError::UnknownParent)
             ))
         );
     }

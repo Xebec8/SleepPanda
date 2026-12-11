@@ -6,8 +6,8 @@
 //! header/PoW, Merkle root, timestamps, maturity, consensus resource limits,
 //! and canonical TxId derivation remain caller responsibilities.
 
-use crate::block_transactions::{validate_block_transactions, BlockTransactionError};
 use crate::block_index::BranchBlockIndex;
+use crate::block_transactions::{validate_block_transactions, BlockTransactionError};
 use crate::coinbase_maturity::{validate_coinbase_maturity, CoinbaseMaturityError};
 use crate::signing::NETWORK_ID_LENGTH;
 use crate::spend_validation::{validate_input_authorizations, SpendAuthorizationError};
@@ -18,7 +18,10 @@ use crate::utxo::{BlockUndo, UtxoError, UtxoSet};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockTransactionTransitionError {
     Structure(BlockTransactionError),
-    Authorization { transaction_index: usize, error: SpendAuthorizationError },
+    Authorization {
+        transaction_index: usize,
+        error: SpendAuthorizationError,
+    },
     TransactionIdCountMismatch,
     FeeOverflow,
     StateTransition(UtxoError),
@@ -45,8 +48,13 @@ pub fn apply_validated_block_transactions(
     network_id: &[u8; NETWORK_ID_LENGTH],
 ) -> Result<(u64, BlockUndo), BlockTransactionTransitionError> {
     apply_validated_block_transactions_inner(
-        utxos, transactions, coinbase_txid, ordinary_txids,
-        subsidy_issued_before_block, network_id, None,
+        utxos,
+        transactions,
+        coinbase_txid,
+        ordinary_txids,
+        subsidy_issued_before_block,
+        network_id,
+        None,
     )
 }
 
@@ -67,8 +75,12 @@ pub fn apply_validated_block_transactions_with_context(
     candidate_height: u64,
 ) -> Result<(u64, BlockUndo), BlockTransactionTransitionError> {
     apply_validated_block_transactions_inner(
-        utxos, transactions, coinbase_txid, ordinary_txids,
-        subsidy_issued_before_block, network_id,
+        utxos,
+        transactions,
+        coinbase_txid,
+        ordinary_txids,
+        subsidy_issued_before_block,
+        network_id,
         Some((branch_index, parent_hash, candidate_hash, candidate_height)),
     )
 }
@@ -108,8 +120,12 @@ fn apply_validated_block_transactions_inner(
                     }
                     if let Some(origin) = utxo.coinbase_origin {
                         validate_coinbase_maturity(
-                            index, &origin.block_hash, parent_hash, candidate_height,
-                        ).map_err(BlockTransactionTransitionError::CoinbaseMaturity)?;
+                            index,
+                            &origin.block_hash,
+                            parent_hash,
+                            candidate_height,
+                        )
+                        .map_err(BlockTransactionTransitionError::CoinbaseMaturity)?;
                     }
                 }
             }
@@ -137,14 +153,21 @@ fn apply_validated_block_transactions_inner(
         .collect();
     let (applied_fees, undo) = match block_context {
         Some((_, _, candidate_hash, candidate_height)) => utxos.apply_block_with_context(
-            coinbase_txid, &validated.coinbase.outputs, &ordinary,
-            subsidy_issued_before_block, candidate_hash, candidate_height,
+            coinbase_txid,
+            &validated.coinbase.outputs,
+            &ordinary,
+            subsidy_issued_before_block,
+            candidate_hash,
+            candidate_height,
         ),
         None => utxos.apply_block(
-            coinbase_txid, &validated.coinbase.outputs, &ordinary,
+            coinbase_txid,
+            &validated.coinbase.outputs,
+            &ordinary,
             subsidy_issued_before_block,
         ),
-    }.map_err(BlockTransactionTransitionError::StateTransition)?;
+    }
+    .map_err(BlockTransactionTransitionError::StateTransition)?;
 
     debug_assert_eq!(applied_fees, total_fees);
     Ok((applied_fees, undo))
@@ -153,11 +176,11 @@ fn apply_validated_block_transactions_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::block_transactions::COINBASE_NULL_OUTPOINT;
     use crate::block_index::{BranchBlockIndex, IndexedBlock};
-    use crate::utxo::CoinbaseOrigin;
+    use crate::block_transactions::COINBASE_NULL_OUTPOINT;
     use crate::spend_validation::SINGLE_KEY_LOCK_TAG;
     use crate::transaction::{OutPoint, TxInput, TxOutput};
+    use crate::utxo::CoinbaseOrigin;
     use ed25519_dalek::{Signer, SigningKey};
 
     const NETWORK_ID: [u8; NETWORK_ID_LENGTH] = [0x51; NETWORK_ID_LENGTH];
@@ -170,7 +193,10 @@ mod tests {
                 unlocking_data: vec![],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput { value: 500_000_000, locking_script: vec![0x51] }],
+            outputs: vec![TxOutput {
+                value: 500_000_000,
+                locking_script: vec![0x51],
+            }],
             lock_time: 0,
         }
     }
@@ -182,12 +208,20 @@ mod tests {
     }
 
     fn funded_utxos(key: &SigningKey) -> (UtxoSet, OutPoint) {
-        let point = OutPoint { transaction_id: [0x11; 32], output_index: 0 };
+        let point = OutPoint {
+            transaction_id: [0x11; 32],
+            output_index: 0,
+        };
         let mut utxos = UtxoSet::new();
-        utxos.insert_trusted(point, TxOutput {
-            value: 700_000_000,
-            locking_script: lock_for(key),
-        }).unwrap();
+        utxos
+            .insert_trusted(
+                point,
+                TxOutput {
+                    value: 700_000_000,
+                    locking_script: lock_for(key),
+                },
+            )
+            .unwrap();
         (utxos, point)
     }
 
@@ -199,7 +233,10 @@ mod tests {
                 unlocking_data: vec![0; 64],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput { value: 650_000_000, locking_script: vec![0x51] }],
+            outputs: vec![TxOutput {
+                value: 650_000_000,
+                locking_script: vec![0x51],
+            }],
             lock_time: 0,
         }
     }
@@ -221,15 +258,31 @@ mod tests {
         let ordinary_id = [0x32; 32];
 
         let (fees, undo) = apply_validated_block_transactions(
-            &mut utxos, &[coinbase(), spend], coinbase_id, &[ordinary_id], 0, &NETWORK_ID,
-        ).unwrap();
+            &mut utxos,
+            &[coinbase(), spend],
+            coinbase_id,
+            &[ordinary_id],
+            0,
+            &NETWORK_ID,
+        )
+        .unwrap();
 
         assert_eq!(fees, 50_000_000);
         assert_eq!(undo.transaction_count(), 1);
         assert_eq!(undo.coinbase_output_count(), 1);
         assert!(utxos.get(&point).is_none());
-        assert!(utxos.get(&OutPoint { transaction_id: ordinary_id, output_index: 0 }).is_some());
-        assert!(utxos.get(&OutPoint { transaction_id: coinbase_id, output_index: 0 }).is_some());
+        assert!(utxos
+            .get(&OutPoint {
+                transaction_id: ordinary_id,
+                output_index: 0
+            })
+            .is_some());
+        assert!(utxos
+            .get(&OutPoint {
+                transaction_id: coinbase_id,
+                output_index: 0
+            })
+            .is_some());
     }
 
     #[test]
@@ -242,12 +295,21 @@ mod tests {
         let before = utxos.clone();
 
         let result = apply_validated_block_transactions(
-            &mut utxos, &[coinbase(), spend], [0x41; 32], &[[0x42; 32]], 0, &NETWORK_ID,
+            &mut utxos,
+            &[coinbase(), spend],
+            [0x41; 32],
+            &[[0x42; 32]],
+            0,
+            &NETWORK_ID,
         );
 
-        assert!(matches!(result, Err(BlockTransactionTransitionError::Authorization {
-            transaction_index: 1, ..
-        })));
+        assert!(matches!(
+            result,
+            Err(BlockTransactionTransitionError::Authorization {
+                transaction_index: 1,
+                ..
+            })
+        ));
         assert_eq!(utxos, before);
     }
 
@@ -261,7 +323,12 @@ mod tests {
 
         assert_eq!(
             apply_validated_block_transactions(
-                &mut utxos, &[coinbase(), spend], [0x51; 32], &[], 0, &NETWORK_ID,
+                &mut utxos,
+                &[coinbase(), spend],
+                [0x51; 32],
+                &[],
+                0,
+                &NETWORK_ID,
             ),
             Err(BlockTransactionTransitionError::TransactionIdCountMismatch)
         );
@@ -270,19 +337,27 @@ mod tests {
 
     fn maturity_index(tip_height: u64) -> BranchBlockIndex {
         let mut index = BranchBlockIndex::new();
-        index.insert_genesis(IndexedBlock {
-            hash: [1; 32], parent_hash: [0; 32], height: 0,
-            timestamp: 0, target: [0x7f; 32], cumulative_subsidy_issued: 0,
-        }).unwrap();
-        for height in 1..=tip_height {
-            index.insert_validated_child(IndexedBlock {
-                hash: [(height as u8).wrapping_add(1); 32],
-                parent_hash: [height as u8; 32],
-                height,
-                timestamp: height * 60,
+        index
+            .insert_genesis(IndexedBlock {
+                hash: [1; 32],
+                parent_hash: [0; 32],
+                height: 0,
+                timestamp: 0,
                 target: [0x7f; 32],
                 cumulative_subsidy_issued: 0,
-            }).unwrap();
+            })
+            .unwrap();
+        for height in 1..=tip_height {
+            index
+                .insert_validated_child(IndexedBlock {
+                    hash: [(height as u8).wrapping_add(1); 32],
+                    parent_hash: [height as u8; 32],
+                    height,
+                    timestamp: height * 60,
+                    target: [0x7f; 32],
+                    cumulative_subsidy_issued: 0,
+                })
+                .unwrap();
         }
         index
     }
@@ -290,13 +365,24 @@ mod tests {
     #[test]
     fn contextual_block_application_enforces_coinbase_maturity_and_tags_new_outputs() {
         let key = SigningKey::from_bytes(&[0x39; 32]);
-        let point = OutPoint { transaction_id: [0x22; 32], output_index: 0 };
+        let point = OutPoint {
+            transaction_id: [0x22; 32],
+            output_index: 0,
+        };
         let mut utxos = UtxoSet::new();
-        utxos.insert_trusted_with_coinbase_origin(
-            point,
-            TxOutput { value: 700_000_000, locking_script: lock_for(&key) },
-            CoinbaseOrigin { block_hash: [2; 32], height: 1 },
-        ).unwrap();
+        utxos
+            .insert_trusted_with_coinbase_origin(
+                point,
+                TxOutput {
+                    value: 700_000_000,
+                    locking_script: lock_for(&key),
+                },
+                CoinbaseOrigin {
+                    block_hash: [2; 32],
+                    height: 1,
+                },
+            )
+            .unwrap();
         let mut spend = signed_spend(point);
         sign(&mut spend, &utxos, &key);
 
@@ -304,44 +390,92 @@ mod tests {
         let short_index = maturity_index(99);
         let before = utxos.clone();
         let rejected = apply_validated_block_transactions_with_context(
-            &mut utxos, &[coinbase(), spend.clone()], [0x31; 32], &[[0x32; 32]],
-            0, &NETWORK_ID, &short_index, &[100; 32], [0xc8; 32], 100,
+            &mut utxos,
+            &[coinbase(), spend.clone()],
+            [0x31; 32],
+            &[[0x32; 32]],
+            0,
+            &NETWORK_ID,
+            &short_index,
+            &[100; 32],
+            [0xc8; 32],
+            100,
         );
-        assert!(matches!(rejected, Err(BlockTransactionTransitionError::CoinbaseMaturity(
-            CoinbaseMaturityError::Immature { creation_height: 1, candidate_height: 100, .. }
-        ))));
+        assert!(matches!(
+            rejected,
+            Err(BlockTransactionTransitionError::CoinbaseMaturity(
+                CoinbaseMaturityError::Immature {
+                    creation_height: 1,
+                    candidate_height: 100,
+                    ..
+                }
+            ))
+        ));
         assert_eq!(utxos, before);
 
         // At candidate height 101 the same output is mature and the new
         // coinbase output records its creating block for future checks.
         let mature_index = maturity_index(100);
         let (_, _) = apply_validated_block_transactions_with_context(
-            &mut utxos, &[coinbase(), spend], [0x41; 32], &[[0x42; 32]],
-            0, &NETWORK_ID, &mature_index, &[101; 32], [0xc9; 32], 101,
-        ).unwrap();
+            &mut utxos,
+            &[coinbase(), spend],
+            [0x41; 32],
+            &[[0x42; 32]],
+            0,
+            &NETWORK_ID,
+            &mature_index,
+            &[101; 32],
+            [0xc9; 32],
+            101,
+        )
+        .unwrap();
         assert_eq!(
-            utxos.get(&OutPoint { transaction_id: [0x41; 32], output_index: 0 })
-                .unwrap().coinbase_origin,
-            Some(CoinbaseOrigin { block_hash: [0xc9; 32], height: 101 })
+            utxos
+                .get(&OutPoint {
+                    transaction_id: [0x41; 32],
+                    output_index: 0
+                })
+                .unwrap()
+                .coinbase_origin,
+            Some(CoinbaseOrigin {
+                block_hash: [0xc9; 32],
+                height: 101
+            })
         );
     }
 
     #[test]
     fn contextual_transition_rejects_unclassified_legacy_outputs() {
         let key = SigningKey::from_bytes(&[0x3a; 32]);
-        let point = OutPoint { transaction_id: [0x23; 32], output_index: 0 };
+        let point = OutPoint {
+            transaction_id: [0x23; 32],
+            output_index: 0,
+        };
         let mut utxos = UtxoSet::new();
-        utxos.insert_legacy_unknown_origin(
-            point,
-            TxOutput { value: 700_000_000, locking_script: lock_for(&key) },
-        ).unwrap();
+        utxos
+            .insert_legacy_unknown_origin(
+                point,
+                TxOutput {
+                    value: 700_000_000,
+                    locking_script: lock_for(&key),
+                },
+            )
+            .unwrap();
         let mut spend = signed_spend(point);
         sign(&mut spend, &utxos, &key);
         let index = maturity_index(100);
 
         let result = apply_validated_block_transactions_with_context(
-            &mut utxos, &[coinbase(), spend], [0x51; 32], &[[0x52; 32]],
-            0, &NETWORK_ID, &index, &[101; 32], [0xca; 32], 101,
+            &mut utxos,
+            &[coinbase(), spend],
+            [0x51; 32],
+            &[[0x52; 32]],
+            0,
+            &NETWORK_ID,
+            &index,
+            &[101; 32],
+            [0xca; 32],
+            101,
         );
         assert_eq!(
             result,
@@ -361,7 +495,12 @@ mod tests {
 
         assert!(matches!(
             apply_validated_block_transactions(
-                &mut utxos, &[spend], [0x61; 32], &[], 0, &NETWORK_ID,
+                &mut utxos,
+                &[spend],
+                [0x61; 32],
+                &[],
+                0,
+                &NETWORK_ID,
             ),
             Err(BlockTransactionTransitionError::Structure(
                 BlockTransactionError::InvalidCoinbaseOutpoint

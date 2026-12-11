@@ -18,8 +18,14 @@ pub enum TimestampValidationError {
     CandidateHeightMismatch,
     HeightOverflow,
     MissingAncestor,
-    MedianTimePastViolation { timestamp: u64, median_time_past: u64 },
-    TooFarInFuture { timestamp: u64, maximum_allowed: u64 },
+    MedianTimePastViolation {
+        timestamp: u64,
+        median_time_past: u64,
+    },
+    TooFarInFuture {
+        timestamp: u64,
+        maximum_allowed: u64,
+    },
     BlockIndex(BlockIndexError),
 }
 
@@ -42,8 +48,12 @@ pub fn median_time_past(
     parent_hash: &[u8; 32],
     candidate_height: u64,
 ) -> Result<u64, TimestampValidationError> {
-    let parent = index.get(parent_hash).ok_or(TimestampValidationError::UnknownParent)?;
-    let expected_height = parent.height.checked_add(1)
+    let parent = index
+        .get(parent_hash)
+        .ok_or(TimestampValidationError::UnknownParent)?;
+    let expected_height = parent
+        .height
+        .checked_add(1)
         .ok_or(TimestampValidationError::HeightOverflow)?;
     if candidate_height != expected_height {
         return Err(TimestampValidationError::CandidateHeightMismatch);
@@ -101,15 +111,24 @@ mod tests {
             target: [0x7f; 32],
             cumulative_subsidy_issued: 0,
         };
-        if height == 0 { index.insert_genesis(block).unwrap(); }
-        else { index.insert_validated_child(block).unwrap(); }
+        if height == 0 {
+            index.insert_genesis(block).unwrap();
+        } else {
+            index.insert_validated_child(block).unwrap();
+        }
     }
 
     fn linear() -> BranchBlockIndex {
         let mut index = BranchBlockIndex::new();
         add(&mut index, 1, 0, 0, 1_000);
         for height in 1..=12 {
-            add(&mut index, (height + 1) as u8, height as u8, height, 1_000 + height * 60);
+            add(
+                &mut index,
+                (height + 1) as u8,
+                height as u8,
+                height,
+                1_000 + height * 60,
+            );
         }
         index
     }
@@ -127,7 +146,8 @@ mod tests {
         assert_eq!(
             validate_candidate_timestamp(&index, &[12; 32], 12, 1_360, 1_360),
             Err(TimestampValidationError::MedianTimePastViolation {
-                timestamp: 1_360, median_time_past: 1_360,
+                timestamp: 1_360,
+                median_time_past: 1_360,
             })
         );
         assert_eq!(

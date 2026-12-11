@@ -5,19 +5,19 @@
 //! must never be used in consensus calculations.
 
 pub mod block_index;
+pub mod block_transaction_transition;
 pub mod block_transactions;
 pub mod block_validation;
-pub mod block_transaction_transition;
-pub mod coinbase_maturity;
 pub mod candidate_validation;
-pub mod chainwork;
 pub mod chainstate_journal_reader;
 pub mod chainstate_transition;
 pub mod chainstate_v2_record;
+pub mod chainwork;
+pub mod coinbase_maturity;
 pub mod difficulty;
 pub mod header;
-pub mod miner;
 pub mod merkle;
+pub mod miner;
 pub mod pow;
 pub mod pow_engine;
 pub mod randomx;
@@ -28,9 +28,9 @@ pub mod reward;
 pub mod signature;
 pub mod signing;
 pub mod spend_validation;
+pub mod timestamp;
 pub mod transaction;
 pub mod transaction_hash;
-pub mod timestamp;
 pub mod utxo;
 pub mod utxo_store;
 pub mod work_protocol;

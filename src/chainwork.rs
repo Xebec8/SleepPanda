@@ -149,11 +149,13 @@ pub fn select_greater_work_tip(
 ) -> Result<[u8; 32], ChainWorkError> {
     let active = cumulative_work_for_tip(index, active_tip, pow_limit)?;
     let candidate = cumulative_work_for_tip(index, candidate_tip, pow_limit)?;
-    Ok(if cmp(&candidate, &active) == core::cmp::Ordering::Greater {
-        *candidate_tip
-    } else {
-        *active_tip
-    })
+    Ok(
+        if cmp(&candidate, &active) == core::cmp::Ordering::Greater {
+            *candidate_tip
+        } else {
+            *active_tip
+        },
+    )
 }
 
 #[cfg(test)]
@@ -190,23 +192,44 @@ mod tests {
     fn cumulative_work_is_branch_specific_and_selects_greater_work() {
         let mut index = BranchBlockIndex::new();
         index.insert_genesis(block(1, 0, 0, [0xff; 32])).unwrap();
-        index.insert_validated_child(block(2, 1, 1, [0xff; 32])).unwrap();
-        index.insert_validated_child(block(3, 2, 2, [0xff; 32])).unwrap();
-        index.insert_validated_child(block(4, 1, 1, [0xff; 32])).unwrap();
+        index
+            .insert_validated_child(block(2, 1, 1, [0xff; 32]))
+            .unwrap();
+        index
+            .insert_validated_child(block(3, 2, 2, [0xff; 32]))
+            .unwrap();
+        index
+            .insert_validated_child(block(4, 1, 1, [0xff; 32]))
+            .unwrap();
         let limit = [0xff; 32];
-        assert_eq!(cumulative_work_for_tip(&index, &[3; 32], &limit).unwrap(), [3, 0, 0, 0, 0]);
-        assert_eq!(cumulative_work_for_tip(&index, &[4; 32], &limit).unwrap(), [2, 0, 0, 0, 0]);
+        assert_eq!(
+            cumulative_work_for_tip(&index, &[3; 32], &limit).unwrap(),
+            [3, 0, 0, 0, 0]
+        );
+        assert_eq!(
+            cumulative_work_for_tip(&index, &[4; 32], &limit).unwrap(),
+            [2, 0, 0, 0, 0]
+        );
         // The candidate branch has less work and cannot replace the active branch.
-        assert_eq!(select_greater_work_tip(&index, &[3; 32], &[4; 32], &limit).unwrap(), [3; 32]);
+        assert_eq!(
+            select_greater_work_tip(&index, &[3; 32], &[4; 32], &limit).unwrap(),
+            [3; 32]
+        );
     }
 
     #[test]
     fn candidate_with_more_work_is_selected_even_when_shorter() {
         let mut index = BranchBlockIndex::new();
         index.insert_genesis(block(1, 0, 0, [0xff; 32])).unwrap();
-        index.insert_validated_child(block(2, 1, 1, [0xff; 32])).unwrap();
-        index.insert_validated_child(block(3, 2, 2, [0xff; 32])).unwrap();
-        index.insert_validated_child(block(4, 1, 1, [0x3f; 32])).unwrap();
+        index
+            .insert_validated_child(block(2, 1, 1, [0xff; 32]))
+            .unwrap();
+        index
+            .insert_validated_child(block(3, 2, 2, [0xff; 32]))
+            .unwrap();
+        index
+            .insert_validated_child(block(4, 1, 1, [0x3f; 32]))
+            .unwrap();
         assert_eq!(
             select_greater_work_tip(&index, &[3; 32], &[4; 32], &[0xff; 32]).unwrap(),
             [4; 32]
@@ -216,6 +239,9 @@ mod tests {
     #[test]
     fn checked_sum_detects_320_bit_overflow() {
         let max = [u64::MAX; 5];
-        assert_eq!(checked_add_work(max, [1, 0, 0, 0, 0]), Err(ChainWorkError::ArithmeticOverflow));
+        assert_eq!(
+            checked_add_work(max, [1, 0, 0, 0, 0]),
+            Err(ChainWorkError::ArithmeticOverflow)
+        );
     }
 }

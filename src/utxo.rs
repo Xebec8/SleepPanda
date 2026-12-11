@@ -122,7 +122,14 @@ impl UtxoSet {
         if self.entries.contains_key(&outpoint) {
             return Err(UtxoError::OutputAlreadyExists(outpoint));
         }
-        self.entries.insert(outpoint, Utxo { output, coinbase_origin: None, origin_metadata_known: true });
+        self.entries.insert(
+            outpoint,
+            Utxo {
+                output,
+                coinbase_origin: None,
+                origin_metadata_known: true,
+            },
+        );
         Ok(())
     }
 
@@ -136,11 +143,14 @@ impl UtxoSet {
         if self.entries.contains_key(&outpoint) {
             return Err(UtxoError::OutputAlreadyExists(outpoint));
         }
-        self.entries.insert(outpoint, Utxo {
-            output,
-            coinbase_origin: Some(origin),
-            origin_metadata_known: true,
-        });
+        self.entries.insert(
+            outpoint,
+            Utxo {
+                output,
+                coinbase_origin: Some(origin),
+                origin_metadata_known: true,
+            },
+        );
         Ok(())
     }
 
@@ -153,11 +163,14 @@ impl UtxoSet {
         if self.entries.contains_key(&outpoint) {
             return Err(UtxoError::OutputAlreadyExists(outpoint));
         }
-        self.entries.insert(outpoint, Utxo {
-            output,
-            coinbase_origin: None,
-            origin_metadata_known: false,
-        });
+        self.entries.insert(
+            outpoint,
+            Utxo {
+                output,
+                coinbase_origin: None,
+                origin_metadata_known: false,
+            },
+        );
         Ok(())
     }
 
@@ -352,9 +365,14 @@ impl UtxoSet {
             subsidy_issued_before_block,
         )?;
         for outpoint in &undo.coinbase_created {
-            let utxo = self.entries.get_mut(outpoint)
+            let utxo = self
+                .entries
+                .get_mut(outpoint)
                 .ok_or(UtxoError::UndoMismatch(*outpoint))?;
-            utxo.coinbase_origin = Some(CoinbaseOrigin { block_hash, height: block_height });
+            utxo.coinbase_origin = Some(CoinbaseOrigin {
+                block_hash,
+                height: block_height,
+            });
             utxo.origin_metadata_known = true;
         }
         Ok((fees, undo))
@@ -514,7 +532,8 @@ impl BlockUndo {
                         0 => (None, true),
                         1 => {
                             let block_hash = undo_take(bytes, &mut cursor, 32)?
-                                .try_into().map_err(|_| UndoCodecError::Truncated)?;
+                                .try_into()
+                                .map_err(|_| UndoCodecError::Truncated)?;
                             let height = undo_read_u64(bytes, &mut cursor)?;
                             (Some(CoinbaseOrigin { block_hash, height }), true)
                         }
@@ -522,11 +541,17 @@ impl BlockUndo {
                         _ => return Err(UndoCodecError::InvalidOriginTag),
                     }
                 };
-                spent.push((outpoint, Utxo {
-                    output: TxOutput { value, locking_script: script },
-                    coinbase_origin,
-                    origin_metadata_known,
-                }));
+                spent.push((
+                    outpoint,
+                    Utxo {
+                        output: TxOutput {
+                            value,
+                            locking_script: script,
+                        },
+                        coinbase_origin,
+                        origin_metadata_known,
+                    },
+                ));
             }
             let created_count = undo_read_u32(bytes, &mut cursor)? as usize;
             record_count = record_count
@@ -581,7 +606,11 @@ fn write_undo_outpoints_and_spent(
         if script.len() > MAX_UNDO_SCRIPT_BYTES {
             return Err(UndoCodecError::ScriptTooLarge);
         }
-        let origin_bytes = if utxo.coinbase_origin.is_some() { 41usize } else { 1usize };
+        let origin_bytes = if utxo.coinbase_origin.is_some() {
+            41usize
+        } else {
+            1usize
+        };
         let additional = 48usize
             .checked_add(script.len())
             .and_then(|length| length.checked_add(origin_bytes))
@@ -940,11 +969,17 @@ mod tests {
     fn contextual_block_connect_tags_coinbase_outputs() {
         let (mut set, _) = funded_set();
         let origin_hash = [0x44; 32];
-        let (_, undo) = set.apply_block_with_context(
-            [4; 32], &[output(500_000_000)], &[], 0, origin_hash, 123,
-        ).unwrap();
+        let (_, undo) = set
+            .apply_block_with_context([4; 32], &[output(500_000_000)], &[], 0, origin_hash, 123)
+            .unwrap();
         let origin = set.get(&outpoint(4, 0)).unwrap().coinbase_origin;
-        assert_eq!(origin, Some(CoinbaseOrigin { block_hash: origin_hash, height: 123 }));
+        assert_eq!(
+            origin,
+            Some(CoinbaseOrigin {
+                block_hash: origin_hash,
+                height: 123
+            })
+        );
         set.disconnect_transactions(&undo).unwrap();
         assert!(set.get(&outpoint(4, 0)).is_none());
     }
@@ -952,20 +987,25 @@ mod tests {
     #[test]
     fn undo_codec_preserves_coinbase_origin_of_spent_outputs() {
         let (mut set, _) = funded_set();
-        set.apply_block_with_context(
-            [4; 32], &[output(100)], &[], 0, [0x44; 32], 7,
-        ).unwrap();
+        set.apply_block_with_context([4; 32], &[output(100)], &[], 0, [0x44; 32], 7)
+            .unwrap();
         let coinbase_point = outpoint(4, 0);
         let tx = spend(vec![coinbase_point], vec![output(90)]);
         let (_, undo) = set.apply_transaction_with_undo(&tx, [5; 32]).unwrap();
         let decoded = BlockUndo {
             transactions: vec![undo],
             coinbase_created: vec![],
-        }.serialize().and_then(|bytes| BlockUndo::deserialize(&bytes)).unwrap();
+        }
+        .serialize()
+        .and_then(|bytes| BlockUndo::deserialize(&bytes))
+        .unwrap();
         set.disconnect_transactions(&decoded).unwrap();
         assert_eq!(
             set.get(&coinbase_point).unwrap().coinbase_origin,
-            Some(CoinbaseOrigin { block_hash: [0x44; 32], height: 7 })
+            Some(CoinbaseOrigin {
+                block_hash: [0x44; 32],
+                height: 7
+            })
         );
     }
 

@@ -14,13 +14,13 @@ use crate::header::{BlockHeader, HeaderTargetError};
 use crate::merkle::{transaction_merkle_root, MerkleError};
 use crate::pow::Hash256;
 use crate::pow_engine::{check_header_pow, PowEngine};
+use crate::signing::NETWORK_ID_LENGTH;
 use crate::timestamp::{validate_candidate_timestamp, TimestampValidationError};
 use crate::transaction::Transaction;
 use crate::transaction_hash::{transaction_id, TransactionEncodingLimits, TransactionHashError};
 use crate::utxo::{BlockUndo, UtxoSet};
 use crate::utxo_store::{ChainstateJournal, UtxoStoreError};
 use std::path::Path;
-use crate::signing::NETWORK_ID_LENGTH;
 
 /// Trusted network-specific parameters required for contextual validation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,7 +64,9 @@ pub enum BlockValidationError {
 }
 
 impl From<TransactionHashError> for BlockValidationError {
-    fn from(error: TransactionHashError) -> Self { Self::TransactionHash(error) }
+    fn from(error: TransactionHashError) -> Self {
+        Self::TransactionHash(error)
+    }
 }
 
 /// Validate a candidate block against its exact parent branch, then connect its
@@ -87,17 +89,27 @@ pub fn validate_and_connect_block<E: PowEngine>(
     network_id: &[u8; NETWORK_ID_LENGTH],
 ) -> Result<ConnectedBlock, BlockValidationError> {
     if header.version != 1 {
-        return Err(BlockValidationError::UnsupportedHeaderVersion(header.version));
+        return Err(BlockValidationError::UnsupportedHeaderVersion(
+            header.version,
+        ));
     }
-    let parent = index.get(&header.previous_block_hash)
+    let parent = index
+        .get(&header.previous_block_hash)
         .ok_or(BlockValidationError::UnknownParent)?;
-    let height = parent.height.checked_add(1)
+    let height = parent
+        .height
+        .checked_add(1)
         .ok_or(BlockValidationError::CandidateHeightOverflow)?;
     let subsidy_issued_before_block = parent.cumulative_subsidy_issued;
 
     validate_candidate_timestamp(
-        index, &header.previous_block_hash, height, header.timestamp, adjusted_time,
-    ).map_err(BlockValidationError::Timestamp)?;
+        index,
+        &header.previous_block_hash,
+        height,
+        header.timestamp,
+        adjusted_time,
+    )
+    .map_err(BlockValidationError::Timestamp)?;
 
     let expected_target = expected_target_for_candidate_branch(
         index,
@@ -107,8 +119,10 @@ pub fn validate_and_connect_block<E: PowEngine>(
         &params.network_pow_limit,
         params.target_timespan_seconds,
         params.max_timespan_factor,
-    ).map_err(BlockValidationError::Difficulty)?;
-    header.validate_expected_target(&expected_target, &params.network_pow_limit)
+    )
+    .map_err(BlockValidationError::Difficulty)?;
+    header
+        .validate_expected_target(&expected_target, &params.network_pow_limit)
         .map_err(BlockValidationError::HeaderTarget)?;
 
     // Derive every TxId from canonical transaction data. Coinbase unlocking
@@ -122,11 +136,11 @@ pub fn validate_and_connect_block<E: PowEngine>(
         return Err(BlockValidationError::MerkleRootMismatch);
     }
 
-    let key_block_hash = index.randomx_key_block_hash_for_candidate(
-        &header.previous_block_hash, height,
-    ).map_err(|error| BlockValidationError::Difficulty(
-        BranchRetargetError::BlockIndex(error),
-    ))?;
+    let key_block_hash = index
+        .randomx_key_block_hash_for_candidate(&header.previous_block_hash, height)
+        .map_err(|error| {
+            BlockValidationError::Difficulty(BranchRetargetError::BlockIndex(error))
+        })?;
     let pow = check_header_pow(engine, &key_block_hash, header, &params.network_pow_limit)
         .map_err(|_| BlockValidationError::ProofOfWorkEngineFailure)?;
     if !pow.meets_target {
@@ -151,9 +165,15 @@ pub fn validate_and_connect_block<E: PowEngine>(
         &header.previous_block_hash,
         pow.digest,
         height,
-    ).map_err(BlockValidationError::BlockTransaction)?;
+    )
+    .map_err(BlockValidationError::BlockTransaction)?;
 
-    Ok(ConnectedBlock { block_hash: pow.digest, height, fees, undo })
+    Ok(ConnectedBlock {
+        block_hash: pow.digest,
+        height,
+        fees,
+        undo,
+    })
 }
 
 /// Validate a block on staged state, durably journal it, then publish the
@@ -170,11 +190,14 @@ pub fn validate_connect_and_commit_block<E: PowEngine>(
     adjusted_time: u64,
     network_id: &[u8; NETWORK_ID_LENGTH],
 ) -> Result<(ConnectedBlock, u64), BlockValidationError> {
-    let parent = index.get(&header.previous_block_hash)
+    let parent = index
+        .get(&header.previous_block_hash)
         .ok_or(BlockValidationError::UnknownParent)?;
     // The journal represents the active chainstate, not every side branch.
     // Refuse to connect from a stale or mismatched in-memory parent snapshot.
-    match ChainstateJournal::recover(&journal_path).map_err(|_| BlockValidationError::ChainstateStore)? {
+    match ChainstateJournal::recover(&journal_path)
+        .map_err(|_| BlockValidationError::ChainstateStore)?
+    {
         Some(recovered) => {
             if recovered.block_hash != parent.hash
                 || recovered.height != parent.height
@@ -190,34 +213,47 @@ pub fn validate_connect_and_commit_block<E: PowEngine>(
 
     let mut staged_utxos = active_utxos.clone();
     let connected = validate_and_connect_block(
-        engine, index, &mut staged_utxos, header, transactions, params,
-        adjusted_time, network_id,
+        engine,
+        index,
+        &mut staged_utxos,
+        header,
+        transactions,
+        params,
+        adjusted_time,
+        network_id,
     )?;
 
-    let parent = index.get(&header.previous_block_hash)
+    let parent = index
+        .get(&header.previous_block_hash)
         .ok_or(BlockValidationError::UnknownParent)?;
-    let claimed_reward = transactions.first()
+    let claimed_reward = transactions
+        .first()
         .ok_or(BlockValidationError::MerkleRootMismatch)?
-        .outputs.iter().try_fold(0u128, |sum, output| {
+        .outputs
+        .iter()
+        .try_fold(0u128, |sum, output| {
             sum.checked_add(u128::from(output.value))
                 .ok_or(BlockValidationError::SubsidyIssuanceOverflow)
         })?;
     let subsidy_delta = claimed_reward.saturating_sub(u128::from(connected.fees));
-    let cumulative_subsidy = parent.cumulative_subsidy_issued
+    let cumulative_subsidy = parent
+        .cumulative_subsidy_issued
         .checked_add(subsidy_delta)
         .ok_or(BlockValidationError::SubsidyIssuanceOverflow)?;
 
     // Prepare all fallible in-memory index work before writing the durable
     // commit. Once the journal acknowledges, publication is infallible.
     let mut staged_index = index.clone();
-    staged_index.insert_validated_child(IndexedBlock {
-        hash: connected.block_hash,
-        parent_hash: header.previous_block_hash,
-        height: connected.height,
-        timestamp: header.timestamp,
-        target: header.target,
-        cumulative_subsidy_issued: cumulative_subsidy,
-    }).map_err(BlockValidationError::BlockIndex)?;
+    staged_index
+        .insert_validated_child(IndexedBlock {
+            hash: connected.block_hash,
+            parent_hash: header.previous_block_hash,
+            height: connected.height,
+            timestamp: header.timestamp,
+            target: header.target,
+            cumulative_subsidy_issued: cumulative_subsidy,
+        })
+        .map_err(BlockValidationError::BlockIndex)?;
 
     let sequence = ChainstateJournal::append_block_commit(
         journal_path,
@@ -227,7 +263,8 @@ pub fn validate_connect_and_commit_block<E: PowEngine>(
         cumulative_subsidy,
         &staged_utxos,
         &connected.undo,
-    ).map_err(|_error: UtxoStoreError| BlockValidationError::ChainstateStore)?;
+    )
+    .map_err(|_error: UtxoStoreError| BlockValidationError::ChainstateStore)?;
 
     *active_utxos = staged_utxos;
     *index = staged_index;
@@ -238,9 +275,9 @@ pub fn validate_connect_and_commit_block<E: PowEngine>(
 mod tests {
     use super::*;
     use crate::block_index::IndexedBlock;
+    use crate::block_transactions::COINBASE_NULL_OUTPOINT;
     use crate::pow_engine::PowEngine;
     use crate::transaction::{OutPoint, TxInput, TxOutput};
-    use crate::block_transactions::COINBASE_NULL_OUTPOINT;
     use std::convert::Infallible;
 
     struct AcceptAll;
@@ -253,14 +290,22 @@ mod tests {
 
     fn index_with_issued(issued: u128) -> BranchBlockIndex {
         let mut index = BranchBlockIndex::new();
-        index.insert_genesis(IndexedBlock {
-            hash: [1; 32], parent_hash: [0; 32], height: 0,
-            timestamp: 1_000, target: [0xff; 32], cumulative_subsidy_issued: issued,
-        }).unwrap();
+        index
+            .insert_genesis(IndexedBlock {
+                hash: [1; 32],
+                parent_hash: [0; 32],
+                height: 0,
+                timestamp: 1_000,
+                target: [0xff; 32],
+                cumulative_subsidy_issued: issued,
+            })
+            .unwrap();
         index
     }
 
-    fn index() -> BranchBlockIndex { index_with_issued(0) }
+    fn index() -> BranchBlockIndex {
+        index_with_issued(0)
+    }
 
     fn coinbase() -> Transaction {
         Transaction {
@@ -270,7 +315,10 @@ mod tests {
                 unlocking_data: vec![],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput { value: 500_000_000, locking_script: vec![0x51] }],
+            outputs: vec![TxOutput {
+                value: 500_000_000,
+                locking_script: vec![0x51],
+            }],
             lock_time: 0,
         }
     }
@@ -306,13 +354,25 @@ mod tests {
         };
         let mut utxos = UtxoSet::new();
         let connected = validate_and_connect_block(
-            &AcceptAll, &index, &mut utxos, &header, &transactions, &params(),
-            1_001, &[0x51; NETWORK_ID_LENGTH],
-        ).unwrap();
+            &AcceptAll,
+            &index,
+            &mut utxos,
+            &header,
+            &transactions,
+            &params(),
+            1_001,
+            &[0x51; NETWORK_ID_LENGTH],
+        )
+        .unwrap();
         assert_eq!(connected.block_hash, [2; 32]);
         assert_eq!(connected.height, 1);
         assert_eq!(connected.fees, 0);
-        assert!(utxos.get(&OutPoint { transaction_id: txid, output_index: 0 }).is_some());
+        assert!(utxos
+            .get(&OutPoint {
+                transaction_id: txid,
+                output_index: 0
+            })
+            .is_some());
     }
 
     #[test]
@@ -330,15 +390,34 @@ mod tests {
             nonce: 0,
         };
         let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let path = std::env::temp_dir().join(format!("spnd-chainstate-{}-{nonce}.wal", std::process::id()));
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "spnd-chainstate-{}-{nonce}.wal",
+            std::process::id()
+        ));
         let (connected, sequence) = validate_connect_and_commit_block(
-            &AcceptAll, &mut index, &mut utxos, &path, &header, &transactions,
-            &params(), 1_001, &[0x51; NETWORK_ID_LENGTH],
-        ).unwrap();
+            &AcceptAll,
+            &mut index,
+            &mut utxos,
+            &path,
+            &header,
+            &transactions,
+            &params(),
+            1_001,
+            &[0x51; NETWORK_ID_LENGTH],
+        )
+        .unwrap();
         assert_eq!(sequence, 0);
         assert_eq!(index.get(&connected.block_hash).unwrap().height, 1);
-        assert_eq!(index.get(&connected.block_hash).unwrap().cumulative_subsidy_issued, 500_000_000);
+        assert_eq!(
+            index
+                .get(&connected.block_hash)
+                .unwrap()
+                .cumulative_subsidy_issued,
+            500_000_000
+        );
         let recovered = ChainstateJournal::recover(&path).unwrap().unwrap();
         assert_eq!(recovered.block_hash, connected.block_hash);
         assert_eq!(recovered.utxos, utxos);
@@ -365,12 +444,22 @@ mod tests {
             nonce: 0,
         };
         let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let missing_parent = std::env::temp_dir().join(format!("spnd-no-dir-{}-{nonce}", std::process::id()));
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let missing_parent =
+            std::env::temp_dir().join(format!("spnd-no-dir-{}-{nonce}", std::process::id()));
         let path = missing_parent.join("chainstate.wal");
         let result = validate_connect_and_commit_block(
-            &AcceptAll, &mut index, &mut utxos, &path, &header, &transactions,
-            &params(), 1_001, &[0x51; NETWORK_ID_LENGTH],
+            &AcceptAll,
+            &mut index,
+            &mut utxos,
+            &path,
+            &header,
+            &transactions,
+            &params(),
+            1_001,
+            &[0x51; NETWORK_ID_LENGTH],
         );
         assert!(matches!(result, Err(BlockValidationError::ChainstateStore)));
         assert_eq!(utxos, before);
@@ -393,17 +482,21 @@ mod tests {
         let mut utxos = UtxoSet::new();
         let before = utxos.clone();
         let result = validate_and_connect_block(
-            &AcceptAll, &index, &mut utxos, &header, &transactions, &params(),
-            1_001, &[0x51; NETWORK_ID_LENGTH],
+            &AcceptAll,
+            &index,
+            &mut utxos,
+            &header,
+            &transactions,
+            &params(),
+            1_001,
+            &[0x51; NETWORK_ID_LENGTH],
         );
         assert!(matches!(
             result,
             Err(BlockValidationError::BlockTransaction(
-                BlockTransactionTransitionError::StateTransition(
-                    crate::utxo::UtxoError::Reward(
-                        crate::reward::RewardError::RewardExceedsMaximum { .. }
-                    )
-                )
+                BlockTransactionTransitionError::StateTransition(crate::utxo::UtxoError::Reward(
+                    crate::reward::RewardError::RewardExceedsMaximum { .. }
+                ))
             ))
         ));
         assert_eq!(utxos, before);
@@ -414,16 +507,25 @@ mod tests {
         let index = index();
         let transactions = vec![coinbase()];
         let header = BlockHeader {
-            version: 1, previous_block_hash: [1; 32],
-            transaction_merkle_root: [9; 32], timestamp: 1_001,
-            target: [0xff; 32], nonce: 0,
+            version: 1,
+            previous_block_hash: [1; 32],
+            transaction_merkle_root: [9; 32],
+            timestamp: 1_001,
+            target: [0xff; 32],
+            nonce: 0,
         };
         let mut utxos = UtxoSet::new();
         let before = utxos.clone();
         assert!(matches!(
             validate_and_connect_block(
-                &AcceptAll, &index, &mut utxos, &header, &transactions, &params(),
-                1_001, &[0x51; NETWORK_ID_LENGTH],
+                &AcceptAll,
+                &index,
+                &mut utxos,
+                &header,
+                &transactions,
+                &params(),
+                1_001,
+                &[0x51; NETWORK_ID_LENGTH],
             ),
             Err(BlockValidationError::MerkleRootMismatch)
         ));

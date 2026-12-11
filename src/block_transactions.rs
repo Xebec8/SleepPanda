@@ -19,10 +19,18 @@ pub enum BlockTransactionError {
     CoinbaseInputCount,
     InvalidCoinbaseOutpoint,
     CoinbaseHasNoOutputs,
-    OrdinaryTransactionHasNoInputs { transaction_index: usize },
-    OrdinaryTransactionHasNoOutputs { transaction_index: usize },
-    OrdinaryTransactionUsesCoinbaseOutpoint { transaction_index: usize },
-    NonZeroLockTime { transaction_index: usize },
+    OrdinaryTransactionHasNoInputs {
+        transaction_index: usize,
+    },
+    OrdinaryTransactionHasNoOutputs {
+        transaction_index: usize,
+    },
+    OrdinaryTransactionUsesCoinbaseOutpoint {
+        transaction_index: usize,
+    },
+    NonZeroLockTime {
+        transaction_index: usize,
+    },
     NonFinalSequence {
         transaction_index: usize,
         input_index: usize,
@@ -96,10 +104,7 @@ pub fn validate_block_transactions(
         }
     }
 
-    Ok(ValidatedBlockTransactions {
-        coinbase,
-        ordinary,
-    })
+    Ok(ValidatedBlockTransactions { coinbase, ordinary })
 }
 
 #[cfg(test)]
@@ -230,7 +235,9 @@ mod tests {
         tx.lock_time = 1;
         assert_eq!(
             validate_block_transactions(&[coinbase(), tx]).unwrap_err(),
-            BlockTransactionError::NonZeroLockTime { transaction_index: 1 }
+            BlockTransactionError::NonZeroLockTime {
+                transaction_index: 1
+            }
         );
     }
 

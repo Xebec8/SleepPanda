@@ -298,7 +298,8 @@ fn decode_snapshot(bytes: &[u8]) -> Result<UtxoSet, SnapshotError> {
                 0 => (None, true),
                 1 => {
                     let block_hash = take(payload, &mut cursor, 32)?
-                        .try_into().map_err(|_| SnapshotError::Truncated)?;
+                        .try_into()
+                        .map_err(|_| SnapshotError::Truncated)?;
                     let height = read_u64(payload, &mut cursor)?;
                     (Some(CoinbaseOrigin { block_hash, height }), true)
                 }
@@ -306,10 +307,18 @@ fn decode_snapshot(bytes: &[u8]) -> Result<UtxoSet, SnapshotError> {
                 _ => return Err(SnapshotError::InvalidOriginTag),
             }
         };
-        let outpoint = OutPoint { transaction_id, output_index };
-        let output = TxOutput { value, locking_script };
+        let outpoint = OutPoint {
+            transaction_id,
+            output_index,
+        };
+        let output = TxOutput {
+            value,
+            locking_script,
+        };
         let inserted = match (origin, metadata_known) {
-            (Some(origin), true) => set.insert_trusted_with_coinbase_origin(outpoint, output, origin),
+            (Some(origin), true) => {
+                set.insert_trusted_with_coinbase_origin(outpoint, output, origin)
+            }
             (None, true) => set.insert_trusted(outpoint, output),
             (None, false) => set.insert_legacy_unknown_origin(outpoint, output),
             (Some(_), false) => return Err(SnapshotError::InvalidOriginTag),
@@ -371,16 +380,29 @@ mod tests {
     }
 
     fn journal_path() -> PathBuf {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        std::env::temp_dir().join(format!("sleeppanda-chainstate-test-{}-{nonce}.wal", std::process::id()))
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "sleeppanda-chainstate-test-{}-{nonce}.wal",
+            std::process::id()
+        ))
     }
 
     fn state(value: u64) -> UtxoSet {
         let mut set = UtxoSet::new();
         set.insert_trusted(
-            OutPoint { transaction_id: [value as u8; 32], output_index: 0 },
-            TxOutput { value, locking_script: vec![0x51] },
-        ).unwrap();
+            OutPoint {
+                transaction_id: [value as u8; 32],
+                output_index: 0,
+            },
+            TxOutput {
+                value,
+                locking_script: vec![0x51],
+            },
+        )
+        .unwrap();
         set
     }
 
@@ -391,7 +413,11 @@ mod tests {
                 kind: TransitionKind::Checkpoint,
                 previous_tip: None,
                 transition_parent_hash: [0; 32],
-                resulting_tip: ChainTip { height: 0, hash: [1; 32], cumulative_subsidy_issued: 0 },
+                resulting_tip: ChainTip {
+                    height: 0,
+                    hash: [1; 32],
+                    cumulative_subsidy_issued: 0,
+                },
             },
             snapshot: encode_snapshot(&state(1)).unwrap(),
             undo_payload: Vec::new(),
@@ -403,9 +429,17 @@ mod tests {
             transition: ChainstateTransition {
                 sequence: 1,
                 kind: TransitionKind::Connect,
-                previous_tip: Some(ChainTip { height: 0, hash: [1; 32], cumulative_subsidy_issued: 0 }),
+                previous_tip: Some(ChainTip {
+                    height: 0,
+                    hash: [1; 32],
+                    cumulative_subsidy_issued: 0,
+                }),
                 transition_parent_hash: [1; 32],
-                resulting_tip: ChainTip { height: 1, hash: [2; 32], cumulative_subsidy_issued: 5 },
+                resulting_tip: ChainTip {
+                    height: 1,
+                    hash: [2; 32],
+                    cumulative_subsidy_issued: 5,
+                },
             },
             snapshot: encode_snapshot(&state(2)).unwrap(),
             undo_payload: BlockUndo::default().serialize().unwrap(),
@@ -478,21 +512,30 @@ mod tests {
         assert!(matches!(
             ChainstateJournal::load_undo_for_tip(
                 &path,
-                ChainTip { hash: [8; 32], ..tip },
+                ChainTip {
+                    hash: [8; 32],
+                    ..tip
+                },
             ),
             Err(UtxoStoreError::Journal(JournalError::UndoNotFound))
         ));
         assert!(matches!(
             ChainstateJournal::load_undo_for_tip(
                 &path,
-                ChainTip { cumulative_subsidy_issued: 6, ..tip },
+                ChainTip {
+                    cumulative_subsidy_issued: 6,
+                    ..tip
+                },
             ),
             Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch))
         ));
         assert!(matches!(
             ChainstateJournal::load_undo_for_tip(
                 &path,
-                ChainTip { height: 0, ..checkpoint_record().transition.resulting_tip },
+                ChainTip {
+                    height: 0,
+                    ..checkpoint_record().transition.resulting_tip
+                },
             ),
             Err(UtxoStoreError::Journal(JournalError::UndoNotFound))
         ));
@@ -600,13 +643,23 @@ mod tests {
     fn snapshot_roundtrips_coinbase_origin_metadata() {
         let path = test_path();
         let mut set = UtxoSet::new();
-        let point = OutPoint { transaction_id: [0x71; 32], output_index: 2 };
-        let origin = CoinbaseOrigin { block_hash: [0x72; 32], height: 321 };
+        let point = OutPoint {
+            transaction_id: [0x71; 32],
+            output_index: 2,
+        };
+        let origin = CoinbaseOrigin {
+            block_hash: [0x72; 32],
+            height: 321,
+        };
         set.insert_trusted_with_coinbase_origin(
             point,
-            TxOutput { value: 42, locking_script: vec![0x51] },
+            TxOutput {
+                value: 42,
+                locking_script: vec![0x51],
+            },
             origin,
-        ).unwrap();
+        )
+        .unwrap();
         UtxoStore::save_atomic(&path, &set).unwrap();
         let loaded = UtxoStore::load(&path).unwrap();
         assert_eq!(loaded.get(&point).unwrap().coinbase_origin, Some(origin));
@@ -978,7 +1031,10 @@ impl ChainstateJournal {
         // it is an ancestor of both branch tips.
         let journal_bytes = fs::read(path)?;
         let (history, _) = scan_mixed_journal(&journal_bytes)?;
-        if !history.iter().any(|record| record.resulting_tip == common_ancestor) {
+        if !history
+            .iter()
+            .any(|record| record.resulting_tip == common_ancestor)
+        {
             return Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch));
         }
 
