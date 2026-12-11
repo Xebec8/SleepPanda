@@ -396,6 +396,16 @@ mod tests {
             "spnd-chainstate-{}-{nonce}.wal",
             std::process::id()
         ));
+        ChainstateJournal::initialize_v2_checkpoint(
+            &path,
+            crate::chainstate_transition::ChainTip {
+                height: 0,
+                hash: [1; 32],
+                cumulative_subsidy_issued: 0,
+            },
+            &utxos,
+        )
+        .unwrap();
         let (connected, sequence) = validate_connect_and_commit_block(
             &AcceptAll,
             &mut index,
@@ -408,7 +418,7 @@ mod tests {
             &[0x51; NETWORK_ID_LENGTH],
         )
         .unwrap();
-        assert_eq!(sequence, 0);
+        assert_eq!(sequence, 1);
         assert_eq!(index.get(&connected.block_hash).unwrap().height, 1);
         assert_eq!(
             index
@@ -417,7 +427,7 @@ mod tests {
                 .cumulative_subsidy_issued,
             500_000_000
         );
-        let recovered = ChainstateJournal::recover(&path).unwrap().unwrap();
+        let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
         assert_eq!(recovered.block_hash, connected.block_hash);
         assert_eq!(recovered.utxos, utxos);
         assert_eq!(recovered.cumulative_subsidy_issued, 500_000_000);
