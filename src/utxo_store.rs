@@ -957,7 +957,12 @@ impl ChainstateJournal {
         undo: &BlockUndo,
     ) -> Result<u64, UtxoStoreError> {
         let path = path.as_ref();
-        let previous = Self::recover_mixed(path)?
+        // Hold one exclusive lock across tip recovery, sequence selection, and
+        // append. This makes the read/construct/write operation one atomic
+        // journal transition rather than relying on a later append-time check
+        // to detect a competing writer.
+        let _lock = acquire_journal_lock(path)?;
+        let previous = Self::recover_mixed_unlocked(path)?
             .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
         let previous_tip = ChainTip {
             height: previous.height,
@@ -983,7 +988,7 @@ impl ChainstateJournal {
             snapshot: encode_snapshot(utxos)?,
             undo_payload: undo.serialize()?,
         };
-        Self::append_v2_record(path, &record)
+        Self::append_v2_record_unlocked(path, &record)
     }
 
     /// Append one validated v2 transition. The record is written as one
@@ -2486,6 +2491,53 @@ mod journal_tests {
         .is_err());
         assert_eq!(active, before);
         assert_eq!(fs::metadata(&path).unwrap().len(), before_len);
+        fs::remove_file(&path).unwrap();
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        fs::remove_file(PathBuf::from(lock_path)).unwrap();
+    }
+
+    #[test]
+    fn concurrent_v2_block_commits_from_same_parent_allow_exactly_one_winner() {
+        let path = journal_path();
+        let initial = state(5);
+        let genesis = ChainTip {
+            height: 0,
+            hash: [1; 32],
+            cumulative_subsidy_issued: 0,
+        };
+        ChainstateJournal::initialize_v2_checkpoint(&path, genesis, &initial).unwrap();
+
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
+        let mut workers = Vec::new();
+        for block_hash in [[2; 32], [3; 32]] {
+            let worker_path = path.clone();
+            let worker_state = initial.clone();
+            let worker_barrier = barrier.clone();
+            workers.push(std::thread::spawn(move || {
+                worker_barrier.wait();
+                ChainstateJournal::append_block_commit_v2(
+                    &worker_path,
+                    1,
+                    [1; 32],
+                    block_hash,
+                    5,
+                    &worker_state,
+                    &BlockUndo::default(),
+                )
+            }));
+        }
+
+        barrier.wait();
+        let results: Vec<_> = workers.into_iter().map(|worker| worker.join().unwrap()).collect();
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        assert_eq!(results.iter().filter(|result| result.is_err()).count(), 1);
+
+        let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+        assert_eq!(recovered.sequence, 1);
+        assert_eq!(recovered.height, 1);
+        assert!([[2; 32], [3; 32]].contains(&recovered.block_hash));
+
         fs::remove_file(&path).unwrap();
         let mut lock_path = path.as_os_str().to_os_string();
         lock_path.push(".lock");
