@@ -50,9 +50,70 @@ pub enum TransactionError {
     InputValueOverflow,
     OutputValueOverflow,
     OutputsExceedInputs { inputs: u64, outputs: u64 },
+    TruncatedEncoding,
+    TrailingEncodingBytes,
+    EncodedTransactionTooLarge,
+    InvalidEncodingLimits,
+    InputCountLimitExceeded,
+    OutputCountLimitExceeded,
+    LockingScriptLimitExceeded,
+    UnlockingDataLimitExceeded,
 }
 
 impl Transaction {
+    /// Decode one canonical full transaction, enforcing caller-supplied limits.
+    /// This does not perform signature or contextual consensus validation.
+    pub fn deserialize(
+        bytes: &[u8],
+        limits: crate::transaction_hash::TransactionEncodingLimits,
+    ) -> Result<Self, TransactionError> {
+        if limits.max_encoded_bytes == 0 || limits.max_inputs == 0
+            || limits.max_outputs == 0 || limits.max_locking_script_bytes == 0
+            || limits.max_unlocking_data_bytes == 0 {
+            return Err(TransactionError::InvalidEncodingLimits);
+        }
+        if bytes.len() > limits.max_encoded_bytes {
+            return Err(TransactionError::EncodedTransactionTooLarge);
+        }
+        let mut cursor = 0usize;
+        let version = read_u32(bytes, &mut cursor)?;
+        let input_count = read_u32(bytes, &mut cursor)? as usize;
+        if input_count > limits.max_inputs {
+            return Err(TransactionError::InputCountLimitExceeded);
+        }
+        let mut inputs = Vec::with_capacity(input_count);
+        for _ in 0..input_count {
+            let transaction_id = read_array_32(bytes, &mut cursor)?;
+            let output_index = read_u32(bytes, &mut cursor)?;
+            let script_len = read_u32(bytes, &mut cursor)? as usize;
+            if script_len > limits.max_unlocking_data_bytes {
+                return Err(TransactionError::UnlockingDataLimitExceeded);
+            }
+            let unlocking_data = read_bytes(bytes, &mut cursor, script_len)?.to_vec();
+            let sequence = read_u32(bytes, &mut cursor)?;
+            inputs.push(TxInput { previous_output: OutPoint { transaction_id, output_index }, unlocking_data, sequence });
+        }
+        let output_count = read_u32(bytes, &mut cursor)? as usize;
+        if output_count > limits.max_outputs {
+            return Err(TransactionError::OutputCountLimitExceeded);
+        }
+        let mut outputs = Vec::with_capacity(output_count);
+        for _ in 0..output_count {
+            let value = read_u64(bytes, &mut cursor)?;
+            let script_len = read_u32(bytes, &mut cursor)? as usize;
+            if script_len > limits.max_locking_script_bytes {
+                return Err(TransactionError::LockingScriptLimitExceeded);
+            }
+            let locking_script = read_bytes(bytes, &mut cursor, script_len)?.to_vec();
+            outputs.push(TxOutput { value, locking_script });
+        }
+        let lock_time = read_u32(bytes, &mut cursor)?;
+        if cursor != bytes.len() {
+            return Err(TransactionError::TrailingEncodingBytes);
+        }
+        Ok(Self { version, inputs, outputs, lock_time })
+    }
+
     /// Serialize deterministically. All integers and lengths are little-endian.
     ///
     /// Layout: version, input count, inputs, output count, outputs, lock time.
@@ -210,4 +271,21 @@ mod tests {
             Err(TransactionError::InputCountMismatch)
         );
     }
+}
+
+fn read_bytes<'a>(bytes: &'a [u8], cursor: &mut usize, length: usize) -> Result<&'a [u8], TransactionError> {
+    let end = cursor.checked_add(length).ok_or(TransactionError::TruncatedEncoding)?;
+    if end > bytes.len() { return Err(TransactionError::TruncatedEncoding); }
+    let value = &bytes[*cursor..end];
+    *cursor = end;
+    Ok(value)
+}
+fn read_u32(bytes: &[u8], cursor: &mut usize) -> Result<u32, TransactionError> {
+    Ok(u32::from_le_bytes(read_bytes(bytes, cursor, 4)?.try_into().expect("four-byte field")))
+}
+fn read_u64(bytes: &[u8], cursor: &mut usize) -> Result<u64, TransactionError> {
+    Ok(u64::from_le_bytes(read_bytes(bytes, cursor, 8)?.try_into().expect("eight-byte field")))
+}
+fn read_array_32(bytes: &[u8], cursor: &mut usize) -> Result<[u8; 32], TransactionError> {
+    Ok(read_bytes(bytes, cursor, 32)?.try_into().expect("32-byte field"))
 }
