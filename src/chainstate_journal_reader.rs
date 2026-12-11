@@ -325,6 +325,40 @@ mod tests {
     }
 
     #[test]
+    fn scans_atomic_reorganization_transition_after_legacy_checkpoint() {
+        let checkpoint = v1(0, 120, [0; 32], [9; 32], 600);
+        let prior = ChainTip {
+            height: 120,
+            hash: [9; 32],
+            cumulative_subsidy_issued: 600,
+        };
+        let reorg = ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence: 1,
+                kind: TransitionKind::Reorganization,
+                previous_tip: Some(prior),
+                transition_parent_hash: [4; 32],
+                resulting_tip: ChainTip {
+                    height: 117,
+                    hash: [7; 32],
+                    cumulative_subsidy_issued: 585,
+                },
+            },
+            snapshot: vec![1, 2, 3],
+            undo_payload: vec![4, 5],
+        }
+        .serialize()
+        .unwrap();
+        let mut stream = checkpoint;
+        stream.extend_from_slice(&reorg);
+        let (records, valid_end) = scan_mixed_journal(&stream).unwrap();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[1].kind, TransitionKind::Reorganization);
+        assert_eq!(records[1].resulting_tip.height, 117);
+        assert_eq!(valid_end, stream.len());
+    }
+
+    #[test]
     fn mixed_scanner_reports_incomplete_tail_without_dropping_prefix() {
         let old = v1(0, 0, [0; 32], [1; 32], 0);
         let mut stream = old.clone();
