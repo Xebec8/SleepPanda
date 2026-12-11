@@ -29,6 +29,8 @@ pub enum BlockStoreError {
     LengthOverflow,
     HashCollision,
     InvalidIdentifierFilename,
+    GenesisMissing,
+    OrphanedBlocks,
 }
 
 impl std::fmt::Display for BlockStoreError {
@@ -186,6 +188,56 @@ impl BlockStore {
         identifiers.sort_unstable();
         identifiers.dedup();
         Ok(identifiers)
+    }
+
+    /// Load all stored canonical blocks in deterministic parent-before-child
+    /// order from the configured genesis identifier. This checks graph linkage
+    /// only; callers must still perform full consensus validation before indexing.
+    pub fn load_linked_blocks_from_genesis(
+        &self,
+        genesis_id: &[u8; 32],
+        limits: BlockEncodingLimits,
+    ) -> Result<Vec<([u8; 32], Block)>, BlockStoreIoError> {
+        use std::collections::{BTreeMap, VecDeque};
+
+        let identifiers = self.list_block_ids()?;
+        if !identifiers.iter().any(|id| id == genesis_id) {
+            return Err(BlockStoreError::GenesisMissing.into());
+        }
+
+        let mut blocks = BTreeMap::new();
+        let mut children: BTreeMap<[u8; 32], Vec<[u8; 32]>> = BTreeMap::new();
+        for id in identifiers {
+            let block = self.get_block(&id, limits)?;
+            children
+                .entry(block.header.previous_block_hash)
+                .or_default()
+                .push(id);
+            blocks.insert(id, block);
+        }
+        for ids in children.values_mut() {
+            ids.sort_unstable();
+        }
+
+        let mut ordered = Vec::with_capacity(blocks.len());
+        let mut visited = std::collections::BTreeSet::new();
+        let mut queue = VecDeque::from([*genesis_id]);
+        while let Some(parent_id) = queue.pop_front() {
+            if !visited.insert(parent_id) {
+                continue;
+            }
+            let block = blocks
+                .remove(&parent_id)
+                .ok_or(BlockStoreError::GenesisMissing)?;
+            ordered.push((parent_id, block));
+            if let Some(child_ids) = children.get(&parent_id) {
+                queue.extend(child_ids.iter().copied());
+            }
+        }
+        if !blocks.is_empty() {
+            return Err(BlockStoreError::OrphanedBlocks.into());
+        }
+        Ok(ordered)
     }
 
     /// Encode and persist a canonical block envelope. The identifier must
@@ -387,6 +439,51 @@ mod tests {
         }
         let reopened = BlockStore::open(&path).unwrap();
         assert_eq!(reopened.get_block(&id, limits).unwrap(), block);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn loads_linked_blocks_parent_before_children_and_reports_orphans() {
+        use crate::block::{Block, BlockEncodingLimits};
+        use crate::header::BlockHeader;
+
+        let path = directory();
+        let store = BlockStore::open(&path).unwrap();
+        let limits = BlockEncodingLimits {
+            max_block_bytes: 4096,
+            max_transactions: 2,
+            max_transaction_bytes: 1024,
+        };
+        let make_block = |parent, marker| Block {
+            header: BlockHeader {
+                version: 1,
+                previous_block_hash: parent,
+                transaction_merkle_root: [marker; 32],
+                timestamp: 1_700_000_000 + u64::from(marker),
+                target: [0x33; 32],
+                nonce: u64::from(marker),
+            },
+            transactions: vec![vec![marker]],
+        };
+        let genesis = [1; 32];
+        let child = [2; 32];
+        let grandchild = [3; 32];
+        store.put_block(&grandchild, &make_block(child, 3), limits).unwrap();
+        store.put_block(&child, &make_block(genesis, 2), limits).unwrap();
+        store.put_block(&genesis, &make_block([0; 32], 1), limits).unwrap();
+        let ordered = store.load_linked_blocks_from_genesis(&genesis, limits).unwrap();
+        assert_eq!(
+            ordered.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+            vec![genesis, child, grandchild]
+        );
+
+        let orphan = [9; 32];
+        store.put_block(&orphan, &make_block([8; 32], 9), limits).unwrap();
+        assert!(matches!(
+            store.load_linked_blocks_from_genesis(&genesis, limits),
+            Err(BlockStoreIoError::Format(BlockStoreError::OrphanedBlocks))
+        ));
+        drop(store);
         fs::remove_dir_all(path).unwrap();
     }
 
