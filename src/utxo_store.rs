@@ -697,6 +697,74 @@ impl ChainstateJournal {
         Ok(record.transition.sequence)
     }
 
+    /// Commit a fully staged branch replacement as one version-2 journal
+    /// record. The caller must have already disconnected the old branch and
+    /// validated/replayed the replacement branch against `staged_utxos`.
+    ///
+    /// This method verifies the currently published tip/state, confirms that
+    /// the supplied common ancestor appears in retained journal history, then
+    /// appends one after-image containing the resulting tip and its undo data.
+    /// In-memory UTXOs are replaced only after the append and sync succeed.
+    /// Branch ancestry and consensus validity remain the caller's responsibility.
+    pub fn commit_reorganization_v2(
+        path: impl AsRef<Path>,
+        active_utxos: &mut UtxoSet,
+        expected_active_tip: ChainTip,
+        common_ancestor: ChainTip,
+        resulting_tip: ChainTip,
+        staged_utxos: &UtxoSet,
+        resulting_tip_undo: &BlockUndo,
+    ) -> Result<u64, UtxoStoreError> {
+        let path = path.as_ref();
+        let _lock = acquire_journal_lock(path)?;
+        let current = Self::recover_mixed_unlocked(path)?
+            .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
+        let current_tip = ChainTip {
+            height: current.height,
+            hash: current.block_hash,
+            cumulative_subsidy_issued: current.cumulative_subsidy_issued,
+        };
+        if current_tip != expected_active_tip || current.utxos != *active_utxos {
+            return Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch));
+        }
+        if common_ancestor.hash == [0; 32]
+            || common_ancestor.height >= current.height
+            || common_ancestor.height >= resulting_tip.height
+            || resulting_tip.hash == [0; 32]
+            || resulting_tip == current_tip
+        {
+            return Err(UtxoStoreError::Journal(JournalError::HeightDiscontinuity));
+        }
+
+        // Require the common ancestor's exact metadata to be represented in
+        // the retained journal. The block index must additionally prove that
+        // it is an ancestor of both branch tips.
+        let journal_bytes = fs::read(path)?;
+        let (history, _) = scan_mixed_journal(&journal_bytes)?;
+        if !history.iter().any(|record| record.resulting_tip == common_ancestor) {
+            return Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch));
+        }
+
+        let sequence = current.sequence.checked_add(1).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "journal sequence overflow")
+        })?;
+        let transition = ChainstateTransition {
+            sequence,
+            kind: TransitionKind::Reorganization,
+            previous_tip: Some(current_tip),
+            transition_parent_hash: common_ancestor.hash,
+            resulting_tip,
+        };
+        let record = ChainstateV2Record {
+            transition,
+            snapshot: encode_snapshot(staged_utxos)?,
+            undo_payload: resulting_tip_undo.serialize()?,
+        };
+        Self::append_v2_record_unlocked(path, &record)?;
+        *active_utxos = staged_utxos.clone();
+        Ok(sequence)
+    }
+
     /// Disconnect the current tip using its persisted undo payload, then
     /// durably append the v2 after-image before publishing it in memory.
     /// The caller supplies the parent tip metadata obtained from validated
