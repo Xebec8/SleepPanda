@@ -923,6 +923,69 @@ impl ChainstateJournal {
         Ok(BlockUndo::deserialize(&record.undo_payload)?)
     }
 
+    /// Initialize an empty journal with an explicit version-2 genesis checkpoint.
+    /// This must be called once before the first block is connected through the v2 path.
+    pub fn initialize_v2_checkpoint(
+        path: impl AsRef<Path>,
+        genesis_tip: ChainTip,
+        utxos: &UtxoSet,
+    ) -> Result<u64, UtxoStoreError> {
+        let record = ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence: 0,
+                kind: TransitionKind::Checkpoint,
+                previous_tip: None,
+                transition_parent_hash: [0; 32],
+                resulting_tip: genesis_tip,
+            },
+            snapshot: encode_snapshot(utxos)?,
+            undo_payload: Vec::new(),
+        };
+        Self::append_v2_record(path, &record)
+    }
+
+    /// Append a normal block connection as a version-2 transition.
+    /// The sequence is read from mixed-format history; append-time transition
+    /// validation rejects a concurrent writer that changed the tip meanwhile.
+    pub fn append_block_commit_v2(
+        path: impl AsRef<Path>,
+        height: u64,
+        parent_block_hash: [u8; 32],
+        block_hash: [u8; 32],
+        cumulative_subsidy_issued: u128,
+        utxos: &UtxoSet,
+        undo: &BlockUndo,
+    ) -> Result<u64, UtxoStoreError> {
+        let path = path.as_ref();
+        let previous = Self::recover_mixed(path)?
+            .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
+        let previous_tip = ChainTip {
+            height: previous.height,
+            hash: previous.block_hash,
+            cumulative_subsidy_issued: previous.cumulative_subsidy_issued,
+        };
+        let sequence = previous
+            .sequence
+            .checked_add(1)
+            .ok_or(UtxoStoreError::Journal(JournalError::SequenceDiscontinuity))?;
+        let record = ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence,
+                kind: TransitionKind::Connect,
+                previous_tip: Some(previous_tip),
+                transition_parent_hash: parent_block_hash,
+                resulting_tip: ChainTip {
+                    height,
+                    hash: block_hash,
+                    cumulative_subsidy_issued,
+                },
+            },
+            snapshot: encode_snapshot(utxos)?,
+            undo_payload: undo.serialize()?,
+        };
+        Self::append_v2_record(path, &record)
+    }
+
     /// Append one validated v2 transition. The record is written as one
     /// encoded frame and acknowledged only after its contents are synced.
     /// The exclusive sibling lock serializes cooperating writer processes.

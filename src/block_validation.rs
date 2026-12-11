@@ -207,8 +207,7 @@ pub fn validate_connect_and_commit_block<E: PowEngine>(
                 return Err(BlockValidationError::ChainstateStore);
             }
         }
-        None if parent.height != 0 => return Err(BlockValidationError::ChainstateStore),
-        None => {}
+        None => return Err(BlockValidationError::ChainstateStore),
     }
 
     let mut staged_utxos = active_utxos.clone();
