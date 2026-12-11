@@ -127,6 +127,27 @@ mod tests {
     }
 
     #[test]
+    fn malformed_stored_transaction_is_rejected_before_validator_runs() {
+        let path = directory();
+        let store = BlockStore::open(&path).unwrap();
+        let genesis = [1; 32];
+        let mut malformed = block([0; 32], 1);
+        malformed.transactions = vec![vec![0x01]];
+        store.put_block(&genesis, &malformed, limits()).unwrap();
+        let result = recover_validated_block_index(
+            &store, &genesis, limits(), tx_limits(),
+            |_, _, _, _| -> Result<IndexedBlock, &'static str> {
+                panic!("validator must not see undecodable transactions")
+            },
+        );
+        assert!(matches!(
+            result,
+            Err(BlockRecoveryError::TransactionDecode(TransactionError::TruncatedEncoding))
+        ));
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn validator_rejection_prevents_index_reconstruction() {
         let path = directory();
         let store = BlockStore::open(&path).unwrap();
