@@ -63,3 +63,9 @@ The orchestration function:
 The journal independently checks that its durable active tip and UTXO snapshot match the caller's expected active state, and that the common ancestor metadata exists in retained history. The branch index must still establish ancestry. If the append reports an I/O error during sync, the durable outcome can be uncertain; restart recovery is authoritative.
 
 This is an orchestration boundary, not yet a complete node reorganization service. The caller must provide a connector that genuinely invokes full block validation against each block body and the evolving staged UTXO state. The block index and block data are not themselves persisted by this function, and the node still needs startup reconstruction, serialized single-writer coordination across chainstate/index publication, crash-injection tests, and end-to-end integration tests.
+
+## Journal-backed undo lookup
+
+The `stage_and_commit_from_journal` convenience entry point wraps the orchestration function. For each block on the old active branch, it looks up the exact indexed height, hash, and cumulative subsidy metadata and calls `ChainstateJournal::load_undo_for_tip`. This removes the need for callers to implement their own journal undo lookup closure.
+
+It does not make historical undo available if the journal has been pruned or the requested block was never recorded with undo data. It also does not load replacement block bodies: the caller-supplied connector still must retrieve each body and run `validate_and_connect_block` (or an equivalent full contextual validator) against the staged state.

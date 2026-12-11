@@ -327,6 +327,49 @@ pub fn stage_and_commit_indexed_reorganization<UndoError, ConnectError>(
     Ok((staged, sequence))
 }
 
+/// Convenience wrapper that loads each disconnected block's undo payload
+/// directly from the chainstate journal before staging the replacement branch.
+///
+/// The supplied index must contain trusted metadata for every old-branch
+/// block. The connector remains responsible for loading block bodies and
+/// invoking full contextual consensus validation against the staged UTXO set.
+pub fn stage_and_commit_from_journal<ConnectError>(
+    index: &BranchBlockIndex,
+    active_tip_hash: &[u8; 32],
+    target_tip_hash: &[u8; 32],
+    pow_limit: &[u8; 32],
+    active_utxos: &mut UtxoSet,
+    journal_path: impl AsRef<Path>,
+    connect_block: impl FnMut(
+        &BranchBlockIndex,
+        &mut UtxoSet,
+        &[u8; 32],
+    ) -> Result<(IndexedBlock, BlockUndo), ConnectError>,
+) -> Result<(IndexedStagedReorganization, u64), ReorganizationCommitError<UtxoStoreError, ConnectError>> {
+    let path = journal_path.as_ref();
+    stage_and_commit_indexed_reorganization(
+        index,
+        active_tip_hash,
+        target_tip_hash,
+        pow_limit,
+        active_utxos,
+        path,
+        |hash| {
+            let block = index.get(hash)
+                .ok_or(UtxoStoreError::Journal(crate::utxo_store::JournalError::UndoNotFound))?;
+            ChainstateJournal::load_undo_for_tip(
+                path,
+                ChainTip {
+                    height: block.height,
+                    hash: block.hash,
+                    cumulative_subsidy_issued: block.cumulative_subsidy_issued,
+                },
+            )
+        },
+        connect_block,
+    )
+}
+
 fn compare_work_then_hash(
     left_work: &Work320,
     left_hash: &[u8; 32],
