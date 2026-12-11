@@ -370,6 +370,115 @@ mod tests {
         ))
     }
 
+    fn seed_v2_active_tip(path: &Path, utxos: &UtxoSet) -> (ChainTip, ChainTip) {
+        let genesis = ChainTip {
+            height: 0,
+            hash: [1; 32],
+            cumulative_subsidy_issued: 0,
+        };
+        let active = ChainTip {
+            height: 1,
+            hash: [2; 32],
+            cumulative_subsidy_issued: 5,
+        };
+        let checkpoint = ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence: 0,
+                kind: TransitionKind::Checkpoint,
+                previous_tip: None,
+                transition_parent_hash: [0; 32],
+                resulting_tip: genesis,
+            },
+            snapshot: encode_snapshot(utxos).unwrap(),
+            undo_payload: Vec::new(),
+        };
+        ChainstateJournal::append_v2_record(path, &checkpoint).unwrap();
+        let connect = ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence: 1,
+                kind: TransitionKind::Connect,
+                previous_tip: Some(genesis),
+                transition_parent_hash: genesis.hash,
+                resulting_tip: active,
+            },
+            snapshot: encode_snapshot(utxos).unwrap(),
+            undo_payload: BlockUndo::default().serialize().unwrap(),
+        };
+        ChainstateJournal::append_v2_record(path, &connect).unwrap();
+        (genesis, active)
+    }
+
+    #[test]
+    fn staged_reorganization_is_one_journal_transition_and_publishes_after_sync() {
+        let path = journal_path();
+        let mut active_utxos = state(1);
+        let (common_ancestor, active_tip) = seed_v2_active_tip(&path, &active_utxos);
+        let staged_utxos = state(3);
+        let resulting_tip = ChainTip {
+            height: 1,
+            hash: [3; 32],
+            cumulative_subsidy_issued: 5,
+        };
+        let sequence = ChainstateJournal::commit_reorganization_v2(
+            &path,
+            &mut active_utxos,
+            active_tip,
+            common_ancestor,
+            resulting_tip,
+            &staged_utxos,
+            &BlockUndo::default(),
+        )
+        .unwrap();
+        assert_eq!(sequence, 2);
+        assert_eq!(active_utxos, staged_utxos);
+        let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+        assert_eq!(recovered.sequence, 2);
+        assert_eq!(recovered.height, resulting_tip.height);
+        assert_eq!(recovered.block_hash, resulting_tip.hash);
+        assert_eq!(recovered.utxos, staged_utxos);
+        let bytes = fs::read(&path).unwrap();
+        let (records, valid_end) = scan_mixed_journal(&bytes).unwrap();
+        assert_eq!(valid_end, bytes.len());
+        assert_eq!(records.len(), 3);
+        assert_eq!(records[2].kind, TransitionKind::Reorganization);
+        let _ = fs::remove_file(&path);
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        let _ = fs::remove_file(PathBuf::from(lock_path));
+    }
+
+    #[test]
+    fn reorganization_commit_rejects_stale_in_memory_state_without_mutation() {
+        let path = journal_path();
+        let original = state(99);
+        let mut active_utxos = original.clone();
+        let (common_ancestor, active_tip) = seed_v2_active_tip(&path, &state(1));
+        let result = ChainstateJournal::commit_reorganization_v2(
+            &path,
+            &mut active_utxos,
+            active_tip,
+            common_ancestor,
+            ChainTip {
+                height: 1,
+                hash: [3; 32],
+                cumulative_subsidy_issued: 5,
+            },
+            &state(3),
+            &BlockUndo::default(),
+        );
+        assert!(matches!(
+            result,
+            Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch))
+        ));
+        assert_eq!(active_utxos, original);
+        let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+        assert_eq!(recovered.block_hash, active_tip.hash);
+        let _ = fs::remove_file(&path);
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        let _ = fs::remove_file(PathBuf::from(lock_path));
+    }
+
     #[test]
     fn journal_lock_is_exclusive_across_file_handles() {
         let path = test_path();
