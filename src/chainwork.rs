@@ -136,12 +136,6 @@ pub fn cumulative_work_for_tip(
         current = *index
             .get(&current.parent_hash)
             .ok_or(ChainWorkError::Index(BlockIndexError::MissingAncestor))?;
-        if current.height.checked_add(1) != Some(
-            index.get(tip_hash).ok_or(ChainWorkError::Index(BlockIndexError::UnknownParent))?.height
-        ) {
-            // Ancestry and height are validated by the index at insertion;
-            // no global-height assumptions are made here.
-        }
     }
 }
 
