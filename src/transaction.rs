@@ -271,6 +271,61 @@ mod tests {
             Err(TransactionError::InputCountMismatch)
         );
     }
+
+    fn decode_limits() -> crate::transaction_hash::TransactionEncodingLimits {
+        crate::transaction_hash::TransactionEncodingLimits {
+            max_encoded_bytes: 1024,
+            max_inputs: 10,
+            max_outputs: 10,
+            max_locking_script_bytes: 100,
+            max_unlocking_data_bytes: 100,
+        }
+    }
+
+    #[test]
+    fn canonical_transaction_decoder_round_trips_full_encoding() {
+        let tx = sample();
+        let encoded = tx.serialize().unwrap();
+        assert_eq!(Transaction::deserialize(&encoded, decode_limits()), Ok(tx));
+    }
+
+    #[test]
+    fn transaction_decoder_rejects_truncation_and_trailing_bytes() {
+        let encoded = sample().serialize().unwrap();
+        assert_eq!(
+            Transaction::deserialize(&encoded[..encoded.len() - 1], decode_limits()),
+            Err(TransactionError::TruncatedEncoding)
+        );
+        let mut trailing = encoded;
+        trailing.push(0);
+        assert_eq!(
+            Transaction::deserialize(&trailing, decode_limits()),
+            Err(TransactionError::TrailingEncodingBytes)
+        );
+    }
+
+    #[test]
+    fn transaction_decoder_enforces_count_and_script_limits() {
+        let encoded = sample().serialize().unwrap();
+        let mut limits = decode_limits();
+        limits.max_inputs = 0;
+        assert_eq!(
+            Transaction::deserialize(&encoded, limits),
+            Err(TransactionError::InvalidEncodingLimits)
+        );
+        let mut limits = decode_limits();
+        limits.max_unlocking_data_bytes = 1;
+        assert_eq!(
+            Transaction::deserialize(&encoded, limits),
+            Err(TransactionError::UnlockingDataLimitExceeded)
+        );
+        let mut limits = decode_limits();
+        limits.max_encoded_bytes = encoded.len() - 1;
+        assert_eq!(
+            Transaction::deserialize(&encoded, limits),
+            Err(TransactionError::EncodedTransactionTooLarge)
+        );
+    }
 }
 
 fn read_bytes<'a>(bytes: &'a [u8], cursor: &mut usize, length: usize) -> Result<&'a [u8], TransactionError> {
