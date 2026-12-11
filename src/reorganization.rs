@@ -461,6 +461,52 @@ mod tests {
     }
 
     #[test]
+    fn indexed_staging_requires_connector_metadata_to_match_validated_index() {
+        let index = forked_index();
+        let active = test_utxos();
+        let staged = stage_indexed_greater_work_reorganization(
+            &index,
+            &[4; 32],
+            &[7; 32],
+            &[0xff; 32],
+            &active,
+            |_| Ok::<_, &'static str>(BlockUndo::default()),
+            |branch, utxos, hash| {
+                let accepted = *branch.get(hash).unwrap();
+                utxos.insert_trusted(
+                    crate::transaction::OutPoint { transaction_id: *hash, output_index: 0 },
+                    crate::transaction::TxOutput { value: 1, locking_script: vec![0x51] },
+                ).unwrap();
+                Ok::<_, &'static str>((accepted, BlockUndo::default()))
+            },
+        ).unwrap();
+        assert_eq!(staged.index.get(&[7; 32]).unwrap().hash, [7; 32]);
+        assert_eq!(staged.connected_undo.len(), 3);
+        assert_eq!(active.len(), 1);
+    }
+
+    #[test]
+    fn indexed_staging_rejects_connector_metadata_substitution() {
+        let index = forked_index();
+        let active = test_utxos();
+        let result = stage_indexed_greater_work_reorganization(
+            &index,
+            &[4; 32],
+            &[7; 32],
+            &[0xff; 32],
+            &active,
+            |_| Ok::<_, ()>(BlockUndo::default()),
+            |branch, _, hash| {
+                let mut accepted = *branch.get(hash).unwrap();
+                accepted.cumulative_subsidy_issued += 1;
+                Ok::<_, ()>((accepted, BlockUndo::default()))
+            },
+        );
+        assert_eq!(result, Err(ReorganizationStageError::PlanMismatch));
+        assert_eq!(active.len(), 1);
+    }
+
+    #[test]
     fn planner_orders_disconnect_and_connect_paths() {
         let index = forked_index();
         let plan = plan_reorganization(&index, &[4; 32], &[7; 32]).unwrap();
