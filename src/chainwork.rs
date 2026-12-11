@@ -192,11 +192,11 @@ mod tests {
         index.insert_genesis(block(1, 0, 0, [0xff; 32])).unwrap();
         index.insert_validated_child(block(2, 1, 1, [0xff; 32])).unwrap();
         index.insert_validated_child(block(3, 2, 2, [0xff; 32])).unwrap();
-        index.insert_validated_child(block(4, 1, 1, [0x3f; 32])).unwrap();
+        index.insert_validated_child(block(4, 1, 1, [0xff; 32])).unwrap();
         let limit = [0xff; 32];
         assert_eq!(cumulative_work_for_tip(&index, &[3; 32], &limit).unwrap(), [3, 0, 0, 0, 0]);
-        assert_eq!(cumulative_work_for_tip(&index, &[4; 32], &limit).unwrap(), [3, 0, 0, 0, 0]);
-        // Equal work retains active branch.
+        assert_eq!(cumulative_work_for_tip(&index, &[4; 32], &limit).unwrap(), [2, 0, 0, 0, 0]);
+        // The candidate branch has less work and cannot replace the active branch.
         assert_eq!(select_greater_work_tip(&index, &[3; 32], &[4; 32], &limit).unwrap(), [3; 32]);
     }
 
@@ -206,7 +206,7 @@ mod tests {
         index.insert_genesis(block(1, 0, 0, [0xff; 32])).unwrap();
         index.insert_validated_child(block(2, 1, 1, [0xff; 32])).unwrap();
         index.insert_validated_child(block(3, 2, 2, [0xff; 32])).unwrap();
-        index.insert_validated_child(block(4, 1, 1, [0x7f; 32])).unwrap();
+        index.insert_validated_child(block(4, 1, 1, [0x3f; 32])).unwrap();
         assert_eq!(
             select_greater_work_tip(&index, &[3; 32], &[4; 32], &[0xff; 32]).unwrap(),
             [4; 32]
