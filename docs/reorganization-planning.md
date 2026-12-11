@@ -35,3 +35,9 @@ The caller's active UTXO set is never mutated. If undo retrieval, disconnect val
 The connect callback is a trust boundary: production integration must call the full contextual block validator and apply its returned transition. The helper itself does not validate block contents or proof of work, select a greater-work tip, prove journal metadata matches the supplied index, or persist/publish the resulting chainstate. A separate orchestration layer must verify the common ancestor against durable active-tip metadata and then call the single-record journal commit API.
 
 Tests cover path ordering, plan mismatch rejection, and rollback of staged changes after a connect failure.
+
+## Greater-work staging guard
+
+`stage_greater_work_reorganization` now calculates cumulative work for both exact branch tips and refuses to invoke undo or connect callbacks unless the target branch has strictly more work than the active branch. It then computes the exact branch-switch plan and uses the isolated staging executor above.
+
+Equal-work branches are not reorganized by this helper; the node retains its active tip. This avoids treating the local deterministic tie-break used for candidate selection as a network-wide consensus rule. The helper remains a staging primitive and does not write the journal or publish the new active tip.
