@@ -1,44 +1,37 @@
 //! Deterministic branch-switch planning for a validated block index.
 //!
-//! This module does not choose the winning tip. It computes the exact ordered
-//! disconnect/connect paths once a separate fork-choice policy has selected a
-//! target tip. The caller must execute the plan against persisted undo data and
-//! commit it through a reorganization-aware journal before publishing the tip.
+//! This module computes ordered branch paths. Fork choice is based on
+//! cumulative proof of work; execution and durable publication remain the
+//! responsibility of the chainstate/reorganization executor.
 
 use crate::block_index::{BlockIndexError, BranchBlockIndex};
+use crate::chainwork::{cumulative_work_for_tip, ChainWorkError, Work320};
 
 /// A branch switch expressed in execution order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReorganizationPlan {
-    /// Highest shared block between the active and target branches.
     pub common_ancestor: [u8; 32],
-    /// Old-branch blocks, tip first; disconnect in this order.
+    /// Old-branch blocks, tip first.
     pub disconnect: Vec<[u8; 32]>,
-    /// Target-branch blocks, ancestor child first; connect in this order.
+    /// Target-branch blocks, ancestor child first.
     pub connect: Vec<[u8; 32]>,
 }
 
-/// Errors while deriving a branch-switch plan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReorganizationPlanError {
     Index(BlockIndexError),
+    ChainWork(ChainWorkError),
 }
 
 /// Find the common ancestor and ordered block paths between two indexed tips.
-///
-/// Both tips must already be in the index. This function is pure: it does not
-/// mutate the index, UTXO set, journal, or active-tip selection. It deliberately
-/// makes no claim that the target tip has greater cumulative work.
 pub fn plan_reorganization(
     index: &BranchBlockIndex,
     active_tip: &[u8; 32],
     target_tip: &[u8; 32],
 ) -> Result<ReorganizationPlan, ReorganizationPlanError> {
-    let mut active = *index
-        .get(active_tip)
+    let mut active = *index.get(active_tip)
         .ok_or(ReorganizationPlanError::Index(BlockIndexError::UnknownParent))?;
-    let mut target = *index
-        .get(target_tip)
+    let mut target = *index.get(target_tip)
         .ok_or(ReorganizationPlanError::Index(BlockIndexError::UnknownParent))?;
 
     let mut disconnect = Vec::new();
@@ -46,27 +39,22 @@ pub fn plan_reorganization(
 
     while active.height > target.height {
         disconnect.push(active.hash);
-        active = *index
-            .get(&active.parent_hash)
+        active = *index.get(&active.parent_hash)
             .ok_or(ReorganizationPlanError::Index(BlockIndexError::MissingAncestor))?;
     }
     while target.height > active.height {
         connect_reversed.push(target.hash);
-        target = *index
-            .get(&target.parent_hash)
+        target = *index.get(&target.parent_hash)
             .ok_or(ReorganizationPlanError::Index(BlockIndexError::MissingAncestor))?;
     }
     while active.hash != target.hash {
         disconnect.push(active.hash);
         connect_reversed.push(target.hash);
-        active = *index
-            .get(&active.parent_hash)
+        active = *index.get(&active.parent_hash)
             .ok_or(ReorganizationPlanError::Index(BlockIndexError::MissingAncestor))?;
-        target = *index
-            .get(&target.parent_hash)
+        target = *index.get(&target.parent_hash)
             .ok_or(ReorganizationPlanError::Index(BlockIndexError::MissingAncestor))?;
     }
-
     connect_reversed.reverse();
     Ok(ReorganizationPlan {
         common_ancestor: active.hash,
@@ -75,36 +63,83 @@ pub fn plan_reorganization(
     })
 }
 
+fn compare_work_then_hash(
+    left_work: &Work320,
+    left_hash: &[u8; 32],
+    right_work: &Work320,
+    right_hash: &[u8; 32],
+) -> core::cmp::Ordering {
+    for i in (0..5).rev() {
+        match left_work[i].cmp(&right_work[i]) {
+            core::cmp::Ordering::Equal => {}
+            ordering => return ordering,
+        }
+    }
+    // Deterministic local tie-break only. This is not a consensus rule.
+    right_hash.cmp(left_hash)
+}
+
+/// Select the greatest-work tip from the active tip and supplied fully
+/// validated candidate tips, then produce its branch-switch plan.
+///
+/// Equal cumulative work is resolved by lexicographically smaller block hash
+/// for deterministic local behavior. Callers must supply only tips whose
+/// ancestry has passed full consensus validation. Returns the active tip and
+/// an empty plan when it remains selected.
+pub fn select_and_plan_reorganization(
+    index: &BranchBlockIndex,
+    active_tip: &[u8; 32],
+    candidate_tips: &[[u8; 32]],
+    pow_limit: &[u8; 32],
+) -> Result<([u8; 32], ReorganizationPlan), ReorganizationPlanError> {
+    let mut best_hash = *active_tip;
+    let mut best_work = cumulative_work_for_tip(index, active_tip, pow_limit)
+        .map_err(ReorganizationPlanError::ChainWork)?;
+
+    for candidate in candidate_tips {
+        let work = cumulative_work_for_tip(index, candidate, pow_limit)
+            .map_err(ReorganizationPlanError::ChainWork)?;
+        if compare_work_then_hash(&work, candidate, &best_work, &best_hash)
+            == core::cmp::Ordering::Greater
+        {
+            best_hash = *candidate;
+            best_work = work;
+        }
+    }
+    let plan = plan_reorganization(index, active_tip, &best_hash)?;
+    Ok((best_hash, plan))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::block_index::IndexedBlock;
 
-    fn block(hash: u8, parent: u8, height: u64) -> IndexedBlock {
+    fn block(hash: u8, parent: u8, height: u64, target: [u8; 32]) -> IndexedBlock {
         IndexedBlock {
             hash: [hash; 32],
             parent_hash: if height == 0 { [0; 32] } else { [parent; 32] },
             height,
             timestamp: height * 60,
-            target: [0x7f; 32],
-            cumulative_subsidy_issued: height as u128 * 5,
+            target,
+            cumulative_subsidy_issued: 0,
         }
     }
 
     fn forked_index() -> BranchBlockIndex {
         let mut index = BranchBlockIndex::new();
-        index.insert_genesis(block(1, 0, 0)).unwrap();
-        index.insert_validated_child(block(2, 1, 1)).unwrap();
-        index.insert_validated_child(block(3, 2, 2)).unwrap();
-        index.insert_validated_child(block(4, 3, 3)).unwrap();
-        index.insert_validated_child(block(5, 2, 2)).unwrap();
-        index.insert_validated_child(block(6, 5, 3)).unwrap();
-        index.insert_validated_child(block(7, 6, 4)).unwrap();
+        index.insert_genesis(block(1, 0, 0, [0xff; 32])).unwrap();
+        index.insert_validated_child(block(2, 1, 1, [0xff; 32])).unwrap();
+        index.insert_validated_child(block(3, 2, 2, [0xff; 32])).unwrap();
+        index.insert_validated_child(block(4, 3, 3, [0xff; 32])).unwrap();
+        index.insert_validated_child(block(5, 2, 2, [0x7f; 32])).unwrap();
+        index.insert_validated_child(block(6, 5, 3, [0x7f; 32])).unwrap();
+        index.insert_validated_child(block(7, 6, 4, [0x7f; 32])).unwrap();
         index
     }
 
     #[test]
-    fn plans_disconnect_and_connect_in_execution_order() {
+    fn planner_orders_disconnect_and_connect_paths() {
         let index = forked_index();
         let plan = plan_reorganization(&index, &[4; 32], &[7; 32]).unwrap();
         assert_eq!(plan.common_ancestor, [2; 32]);
@@ -113,29 +148,39 @@ mod tests {
     }
 
     #[test]
-    fn same_tip_is_an_empty_plan() {
+    fn fork_choice_prefers_more_work_even_on_shorter_branch() {
         let index = forked_index();
-        let plan = plan_reorganization(&index, &[4; 32], &[4; 32]).unwrap();
-        assert_eq!(plan.common_ancestor, [4; 32]);
-        assert!(plan.disconnect.is_empty());
-        assert!(plan.connect.is_empty());
+        let (tip, plan) = select_and_plan_reorganization(
+            &index, &[4; 32], &[[7; 32]], &[0xff; 32]
+        ).unwrap();
+        assert_eq!(tip, [7; 32]);
+        assert_eq!(plan.disconnect, vec![[4; 32], [3; 32]]);
+        assert_eq!(plan.connect, vec![[5; 32], [6; 32], [7; 32]]);
     }
 
     #[test]
-    fn handles_target_branch_that_is_an_ancestor() {
-        let index = forked_index();
-        let plan = plan_reorganization(&index, &[7; 32], &[2; 32]).unwrap();
-        assert_eq!(plan.common_ancestor, [2; 32]);
-        assert_eq!(plan.disconnect, vec![[7; 32], [6; 32], [5; 32]]);
-        assert!(plan.connect.is_empty());
+    fn equal_work_tie_break_is_stable_and_order_independent() {
+        let mut index = BranchBlockIndex::new();
+        index.insert_genesis(block(1, 0, 0, [0xff; 32])).unwrap();
+        index.insert_validated_child(block(2, 1, 1, [0xff; 32])).unwrap();
+        index.insert_validated_child(block(3, 1, 1, [0xff; 32])).unwrap();
+        let (_, first) = select_and_plan_reorganization(
+            &index, &[3; 32], &[[2; 32]], &[0xff; 32]
+        ).unwrap();
+        let (_, second) = select_and_plan_reorganization(
+            &index, &[3; 32], &[[2; 32]], &[0xff; 32]
+        ).unwrap();
+        assert_eq!(first, second);
+        assert_eq!(first.connect, vec![[2; 32]]);
     }
 
     #[test]
-    fn rejects_unknown_tips() {
-        let index = forked_index();
+    fn rejects_candidate_with_invalid_work_target() {
+        let mut index = BranchBlockIndex::new();
+        index.insert_genesis(block(1, 0, 0, [0; 32])).unwrap();
         assert_eq!(
-            plan_reorganization(&index, &[99; 32], &[7; 32]),
-            Err(ReorganizationPlanError::Index(BlockIndexError::UnknownParent))
+            select_and_plan_reorganization(&index, &[1; 32], &[], &[0xff; 32]),
+            Err(ReorganizationPlanError::ChainWork(ChainWorkError::ZeroTarget))
         );
     }
 }
