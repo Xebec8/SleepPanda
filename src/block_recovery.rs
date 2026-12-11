@@ -273,4 +273,89 @@ where
     }
 
     Ok(RecoveredValidatedChainstate { index, utxos: staged_utxos, tip_undo })
+
+    #[test]
+    fn replays_utxos_and_requires_exact_persisted_checkpoint_match() {
+        use crate::transaction::{OutPoint, TxOutput};
+        use crate::utxo_store::RecoveredChainstate;
+
+        let path = directory();
+        let store = BlockStore::open(&path).unwrap();
+        let genesis = [1; 32];
+        let stored = block([0; 32], 1);
+        store.put_block(&genesis, &stored, limits()).unwrap();
+
+        let mut expected = UtxoSet::new();
+        expected.insert_trusted(
+            OutPoint { transaction_id: genesis, output_index: 0 },
+            TxOutput { value: 1, locking_script: vec![0x51] },
+        ).unwrap();
+        let checkpoint = RecoveredChainstate {
+            sequence: 0,
+            height: 0,
+            block_hash: genesis,
+            cumulative_subsidy_issued: 0,
+            utxos: expected.clone(),
+            undo_payload: Vec::new(),
+        };
+        let recovered = recover_validated_chainstate(
+            &store, &genesis, limits(), tx_limits(), &UtxoSet::new(), &checkpoint,
+            |id, stored, transactions, staged, parent| {
+                assert!(parent.is_none());
+                assert_eq!(transactions.len(), 1);
+                staged.insert_trusted(
+                    OutPoint { transaction_id: *id, output_index: 0 },
+                    transactions[0].outputs[0].clone(),
+                ).unwrap();
+                Ok::<_, &'static str>((
+                    IndexedBlock {
+                        hash: *id,
+                        parent_hash: stored.header.previous_block_hash,
+                        height: 0,
+                        timestamp: stored.header.timestamp,
+                        target: stored.header.target,
+                        cumulative_subsidy_issued: 0,
+                    },
+                    BlockUndo::default(),
+                ))
+            },
+        ).unwrap();
+        assert_eq!(recovered.utxos, expected);
+        assert_eq!(recovered.index.get(&genesis).unwrap().hash, genesis);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn checkpoint_mismatch_discards_replayed_chainstate() {
+        let path = directory();
+        let store = BlockStore::open(&path).unwrap();
+        let genesis = [1; 32];
+        let stored = block([0; 32], 1);
+        store.put_block(&genesis, &stored, limits()).unwrap();
+        let checkpoint = RecoveredChainstate {
+            sequence: 0,
+            height: 0,
+            block_hash: genesis,
+            cumulative_subsidy_issued: 0,
+            utxos: UtxoSet::new(),
+            undo_payload: Vec::new(),
+        };
+        let result = recover_validated_chainstate(
+            &store, &genesis, limits(), tx_limits(), &UtxoSet::new(), &checkpoint,
+            |id, stored, _, _, _| Ok::<_, &'static str>((
+                IndexedBlock {
+                    hash: *id,
+                    parent_hash: stored.header.previous_block_hash,
+                    height: 0,
+                    timestamp: stored.header.timestamp,
+                    target: stored.header.target,
+                    cumulative_subsidy_issued: 0,
+                },
+                BlockUndo::default(),
+            )),
+        );
+        assert!(matches!(result, Err(BlockRecoveryError::CheckpointMismatch)));
+        fs::remove_dir_all(path).unwrap();
+    }
+
 }
