@@ -1,8 +1,8 @@
 //! Validated metadata for durable chainstate journal transitions.
 //!
-//! This module defines the version-2 tip-transition contract independently of
-//! the current version-1 connect-only journal reader. It is not yet wired into
-//! the on-disk journal; callers must not treat these values as persisted state.
+//! This module defines version-2 tip-transition metadata used by the mixed
+//! journal reader and version-2 record writer. Transition validation checks
+//! journal continuity; consensus and branch ancestry remain caller duties.
 
 /// Version of the transition metadata contract.
 pub const CHAINSTATE_TRANSITION_VERSION: u32 = 2;
