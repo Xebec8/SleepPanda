@@ -6,6 +6,7 @@
 //! derive that identifier before insertion. Chain metadata and active-tip
 //! recovery remain the responsibility of the chainstate journal and index.
 
+use crate::block::{Block, BlockEncodingError, BlockEncodingLimits};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -40,10 +41,16 @@ impl std::error::Error for BlockStoreError {}
 pub enum BlockStoreIoError {
     Io(io::Error),
     Format(BlockStoreError),
+    BlockEncoding(BlockEncodingError),
 }
 impl From<io::Error> for BlockStoreIoError {
     fn from(e: io::Error) -> Self {
         Self::Io(e)
+    }
+}
+impl From<BlockEncodingError> for BlockStoreIoError {
+    fn from(e: BlockEncodingError) -> Self {
+        Self::BlockEncoding(e)
     }
 }
 impl From<BlockStoreError> for BlockStoreIoError {
@@ -152,6 +159,28 @@ impl BlockStore {
         max_payload_bytes: usize,
     ) -> Result<Vec<u8>, BlockStoreIoError> {
         self.read_unlocked(block_id, max_payload_bytes)
+    }
+
+    /// Encode and persist a canonical block envelope. The identifier must
+    /// already have been derived by the caller from fully validated consensus data.
+    pub fn put_block(
+        &self,
+        block_id: &[u8; 32],
+        block: &Block,
+        limits: BlockEncodingLimits,
+    ) -> Result<bool, BlockStoreIoError> {
+        let payload = block.serialize(limits)?;
+        self.put(block_id, &payload, limits.max_block_bytes)
+    }
+
+    /// Load, checksum, and decode a canonical block envelope from disk.
+    pub fn get_block(
+        &self,
+        block_id: &[u8; 32],
+        limits: BlockEncodingLimits,
+    ) -> Result<Block, BlockStoreIoError> {
+        let payload = self.get(block_id, limits.max_block_bytes)?;
+        Ok(Block::deserialize(&payload, limits)?)
     }
 
     fn read_unlocked(
@@ -278,6 +307,38 @@ mod tests {
         drop(store);
         let reopened = BlockStore::open(&path).unwrap();
         assert_eq!(reopened.get(&id, 1024).unwrap(), payload);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn stores_and_decodes_canonical_block_after_reopen() {
+        use crate::block::{Block, BlockEncodingLimits};
+        use crate::header::BlockHeader;
+
+        let path = directory();
+        let id = [0x55; 32];
+        let limits = BlockEncodingLimits {
+            max_block_bytes: 4096,
+            max_transactions: 4,
+            max_transaction_bytes: 1024,
+        };
+        let block = Block {
+            header: BlockHeader {
+                version: 1,
+                previous_block_hash: [0x11; 32],
+                transaction_merkle_root: [0x22; 32],
+                timestamp: 1_700_000_000,
+                target: [0x33; 32],
+                nonce: 9,
+            },
+            transactions: vec![vec![1, 2, 3], vec![4, 5]],
+        };
+        {
+            let store = BlockStore::open(&path).unwrap();
+            assert!(store.put_block(&id, &block, limits).unwrap());
+        }
+        let reopened = BlockStore::open(&path).unwrap();
+        assert_eq!(reopened.get_block(&id, limits).unwrap(), block);
         fs::remove_dir_all(path).unwrap();
     }
 
