@@ -47,3 +47,19 @@ Equal-work branches are not reorganized by this helper; the node retains its act
 `stage_indexed_greater_work_reorganization` adds a stricter connector contract. It checks that the target has strictly greater cumulative work, disconnects the old path on a private UTXO clone, then asks the connector to validate each target-branch block against the supplied branch index and evolving staged UTXO set. For each accepted block, it compares the returned `IndexedBlock` metadata byte-for-byte/field-for-field with the exact indexed metadata for that hash. A connector cannot silently substitute a different parent, height, timestamp, target, or cumulative subsidy.
 
 The result carries a clone of the validated branch index, the staged UTXO after-image, and replacement-branch undo records. The active UTXO set and source index remain unchanged. The connector still must actually run the full block validator; matching metadata alone is not proof of valid block contents. Durable journal commit and active-state publication remain separate steps.
+
+
+## Staged execution plus atomic journal commit
+
+`stage_and_commit_indexed_reorganization` now composes the indexed greater-work staging path with `ChainstateJournal::commit_reorganization_v2`.
+
+The orchestration function:
+1. Resolves the active tip, target tip, and common ancestor from the supplied validated branch index.
+2. Requires strictly greater cumulative work and stages disconnect/replay on a private UTXO copy.
+3. Requires the final replay-produced undo record to correspond to the requested target tip.
+4. Supplies exact active/common/resulting tip metadata and the staged UTXO after-image to the journal's single-record reorganization commit.
+5. Returns the staged result and journal sequence. The caller's UTXO set is updated by the journal method only after the append has been synced.
+
+The journal independently checks that its durable active tip and UTXO snapshot match the caller's expected active state, and that the common ancestor metadata exists in retained history. The branch index must still establish ancestry. If the append reports an I/O error during sync, the durable outcome can be uncertain; restart recovery is authoritative.
+
+This is an orchestration boundary, not yet a complete node reorganization service. The caller must provide a connector that genuinely invokes full block validation against each block body and the evolving staged UTXO state. The block index and block data are not themselves persisted by this function, and the node still needs startup reconstruction, serialized single-writer coordination across chainstate/index publication, crash-injection tests, and end-to-end integration tests.
