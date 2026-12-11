@@ -28,6 +28,7 @@ pub enum BlockStoreError {
     PayloadTooLarge,
     LengthOverflow,
     HashCollision,
+    InvalidIdentifierFilename,
 }
 
 impl std::fmt::Display for BlockStoreError {
@@ -161,6 +162,32 @@ impl BlockStore {
         self.read_unlocked(block_id, max_payload_bytes)
     }
 
+    /// Enumerate block identifiers present in the store. This is discovery
+    /// only: callers must load and fully consensus-validate each block before
+    /// treating it as part of a chain. Lock files and temporary files are ignored.
+    pub fn list_block_ids(&self) -> Result<Vec<[u8; 32]>, BlockStoreIoError> {
+        let mut identifiers = Vec::new();
+        for entry in fs::read_dir(&self.directory)? {
+            let entry = entry?;
+            if !entry.file_type()?.is_file() {
+                continue;
+            }
+            let path = entry.path();
+            if path.extension().and_then(|value| value.to_str()) != Some("blk") {
+                continue;
+            }
+            let stem = path
+                .file_stem()
+                .and_then(|value| value.to_str())
+                .ok_or(BlockStoreError::InvalidIdentifierFilename)?;
+            let id = decode_hex_id(stem).ok_or(BlockStoreError::InvalidIdentifierFilename)?;
+            identifiers.push(id);
+        }
+        identifiers.sort_unstable();
+        identifiers.dedup();
+        Ok(identifiers)
+    }
+
     /// Encode and persist a canonical block envelope. The identifier must
     /// already have been derived by the caller from fully validated consensus data.
     pub fn put_block(
@@ -264,6 +291,27 @@ fn decode_frame(
     Ok(bytes[52..checksum_start].to_vec())
 }
 
+fn decode_hex_id(value: &str) -> Option<[u8; 32]> {
+    if value.len() != 64 {
+        return None;
+    }
+    let mut result = [0u8; 32];
+    for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {
+        let high = hex_nibble(pair[0])?;
+        let low = hex_nibble(pair[1])?;
+        result[index] = (high << 4) | low;
+    }
+    Some(result)
+}
+
+fn hex_nibble(value: u8) -> Option<u8> {
+    match value {
+        b'0'..=b'9' => Some(value - b'0'),
+        b'a'..=b'f' => Some(value - b'a' + 10),
+        _ => None,
+    }
+}
+
 fn hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut result = String::with_capacity(bytes.len() * 2);
@@ -339,6 +387,31 @@ mod tests {
         }
         let reopened = BlockStore::open(&path).unwrap();
         assert_eq!(reopened.get_block(&id, limits).unwrap(), block);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn lists_block_ids_in_stable_order_and_ignores_other_files() {
+        let path = directory();
+        let store = BlockStore::open(&path).unwrap();
+        let high = [0xf0; 32];
+        let low = [0x01; 32];
+        store.put(&high, b"high", 100).unwrap();
+        store.put(&low, b"low", 100).unwrap();
+        assert_eq!(store.list_block_ids().unwrap(), vec![low, high]);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn rejects_malformed_block_identifier_filename() {
+        let path = directory();
+        let store = BlockStore::open(&path).unwrap();
+        fs::write(path.join("not-a-block-id.blk"), b"ignored?").unwrap();
+        assert!(matches!(
+            store.list_block_ids(),
+            Err(BlockStoreIoError::Format(BlockStoreError::InvalidIdentifierFilename))
+        ));
+        drop(store);
         fs::remove_dir_all(path).unwrap();
     }
 
