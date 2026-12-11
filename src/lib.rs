@@ -6,6 +6,7 @@
 
 pub mod block;
 pub mod block_index;
+pub mod block_recovery;
 pub mod block_store;
 pub mod block_transaction_transition;
 pub mod block_transactions;
