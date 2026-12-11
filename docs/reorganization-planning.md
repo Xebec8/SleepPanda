@@ -41,3 +41,9 @@ Tests cover path ordering, plan mismatch rejection, and rollback of staged chang
 `stage_greater_work_reorganization` now calculates cumulative work for both exact branch tips and refuses to invoke undo or connect callbacks unless the target branch has strictly more work than the active branch. It then computes the exact branch-switch plan and uses the isolated staging executor above.
 
 Equal-work branches are not reorganized by this helper; the node retains its active tip. This avoids treating the local deterministic tie-break used for candidate selection as a network-wide consensus rule. The helper remains a staging primitive and does not write the journal or publish the new active tip.
+
+## Indexed replay binding
+
+`stage_indexed_greater_work_reorganization` adds a stricter connector contract. It checks that the target has strictly greater cumulative work, disconnects the old path on a private UTXO clone, then asks the connector to validate each target-branch block against the supplied branch index and evolving staged UTXO set. For each accepted block, it compares the returned `IndexedBlock` metadata byte-for-byte/field-for-field with the exact indexed metadata for that hash. A connector cannot silently substitute a different parent, height, timestamp, target, or cumulative subsidy.
+
+The result carries a clone of the validated branch index, the staged UTXO after-image, and replacement-branch undo records. The active UTXO set and source index remain unchanged. The connector still must actually run the full block validator; matching metadata alone is not proof of valid block contents. Durable journal commit and active-state publication remain separate steps.
