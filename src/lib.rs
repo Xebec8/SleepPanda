@@ -10,6 +10,7 @@ pub mod block_validation;
 pub mod block_transaction_transition;
 pub mod coinbase_maturity;
 pub mod candidate_validation;
+pub mod chainwork;
 pub mod chainstate_journal_reader;
 pub mod chainstate_transition;
 pub mod chainstate_v2_record;
