@@ -25,3 +25,13 @@ The planner also does not execute undo records, validate/replay target-branch bl
 - Add a fork-choice function that selects only a strictly greater-work branch, with deterministic tie handling.
 - Implement one journal transaction for the complete disconnect/connect sequence, with crash recovery and restart tests at every boundary.
 - Revalidate target-branch blocks against the evolving staged UTXO state before commit.
+
+## Isolated staging executor
+
+`stage_reorganization` now takes an indexed active tip, target tip, the exact plan, and the active UTXO set. It recomputes the expected branch paths and rejects a mismatched plan before doing any work. It clones the UTXO set, loads and applies undo records in disconnect order, then invokes a caller-supplied block connector in connect order. It returns the staged after-image and the undo records generated for the replacement branch.
+
+The caller's active UTXO set is never mutated. If undo retrieval, disconnect validation, or any connect callback fails, the staged clone is discarded.
+
+The connect callback is a trust boundary: production integration must call the full contextual block validator and apply its returned transition. The helper itself does not validate block contents or proof of work, select a greater-work tip, prove journal metadata matches the supplied index, or persist/publish the resulting chainstate. A separate orchestration layer must verify the common ancestor against durable active-tip metadata and then call the single-record journal commit API.
+
+Tests cover path ordering, plan mismatch rejection, and rollback of staged changes after a connect failure.
