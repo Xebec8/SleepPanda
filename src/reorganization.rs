@@ -341,6 +341,57 @@ mod tests {
     }
 
     #[test]
+    fn greater_work_guard_allows_staging_of_shorter_but_harder_branch() {
+        let index = forked_index();
+        let active = test_utxos();
+        let staged = stage_greater_work_reorganization(
+            &index,
+            &[4; 32],
+            &[7; 32],
+            &[0xff; 32],
+            &active,
+            |_| Ok::<_, ()>(BlockUndo::default()),
+            |utxos, hash| {
+                utxos.insert_trusted(
+                    crate::transaction::OutPoint { transaction_id: *hash, output_index: 0 },
+                    crate::transaction::TxOutput { value: 1, locking_script: vec![0x51] },
+                ).unwrap();
+                Ok::<_, ()>(BlockUndo::default())
+            },
+        ).unwrap();
+        assert_eq!(staged.connected_undo.len(), 3);
+        assert_eq!(active.len(), 1);
+    }
+
+    #[test]
+    fn greater_work_guard_rejects_equal_work_before_callbacks() {
+        let mut index = BranchBlockIndex::new();
+        index.insert_genesis(block(1, 0, 0, [0xff; 32])).unwrap();
+        index.insert_validated_child(block(2, 1, 1, [0xff; 32])).unwrap();
+        index.insert_validated_child(block(3, 1, 1, [0xff; 32])).unwrap();
+        let active = test_utxos();
+        let mut called = false;
+        let result = stage_greater_work_reorganization(
+            &index,
+            &[3; 32],
+            &[2; 32],
+            &[0xff; 32],
+            &active,
+            |_| {
+                called = true;
+                Ok::<_, ()>(BlockUndo::default())
+            },
+            |_, _| {
+                called = true;
+                Ok::<_, ()>(BlockUndo::default())
+            },
+        );
+        assert_eq!(result, Err(ReorganizationStageError::PlanMismatch));
+        assert!(!called);
+        assert_eq!(active.len(), 1);
+    }
+
+    #[test]
     fn planner_orders_disconnect_and_connect_paths() {
         let index = forked_index();
         let plan = plan_reorganization(&index, &[4; 32], &[7; 32]).unwrap();
