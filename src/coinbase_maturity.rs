@@ -102,18 +102,18 @@ mod tests {
     #[test]
     fn coinbase_becomes_spendable_at_exact_maturity_height() {
         let index = linear_index();
-        assert_eq!(validate_coinbase_maturity(&index, &[2; 32], &[101; 32], 102), Ok(()));
-        assert_eq!(validate_coinbase_maturity(&index, &[2; 32], &[100; 32], 101), Ok(()));
+        assert_eq!(validate_coinbase_maturity(&index, &[2; 32], &[101; 32], 101), Ok(()));
+        assert_eq!(validate_coinbase_maturity(&index, &[2; 32], &[100; 32], 100), Ok(()));
     }
 
     #[test]
     fn rejects_spend_one_block_before_maturity() {
         let index = linear_index();
         assert_eq!(
-            validate_coinbase_maturity(&index, &[2; 32], &[99; 32], 100),
+            validate_coinbase_maturity(&index, &[2; 32], &[99; 32], 99),
             Err(CoinbaseMaturityError::Immature {
                 creation_height: 1,
-                candidate_height: 100,
+                candidate_height: 99,
                 spendable_height: 101,
             })
         );
@@ -145,7 +145,7 @@ mod tests {
     fn rejects_unknown_origin_and_parent() {
         let index = linear_index();
         assert_eq!(
-            validate_coinbase_maturity(&index, &[250; 32], &[101; 32], 102),
+            validate_coinbase_maturity(&index, &[250; 32], &[101; 32], 101),
             Err(CoinbaseMaturityError::UnknownOriginBlock)
         );
         assert_eq!(

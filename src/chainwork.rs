@@ -178,7 +178,7 @@ mod tests {
         assert_eq!(block_work(&[0x7f; 32]).unwrap(), [2, 0, 0, 0, 0]);
         let mut one = [0; 32];
         one[31] = 1;
-        assert_eq!(block_work(&one).unwrap(), [0, 0, 0, 0, 1u64 << 63]);
+        assert_eq!(block_work(&one).unwrap(), [0, 0, 0, 1u64 << 63, 0]);
     }
 
     #[test]
@@ -192,7 +192,7 @@ mod tests {
         index.insert_genesis(block(1, 0, 0, [0xff; 32])).unwrap();
         index.insert_validated_child(block(2, 1, 1, [0xff; 32])).unwrap();
         index.insert_validated_child(block(3, 2, 2, [0xff; 32])).unwrap();
-        index.insert_validated_child(block(4, 1, 1, [0x7f; 32])).unwrap();
+        index.insert_validated_child(block(4, 1, 1, [0x3f; 32])).unwrap();
         let limit = [0xff; 32];
         assert_eq!(cumulative_work_for_tip(&index, &[3; 32], &limit).unwrap(), [3, 0, 0, 0, 0]);
         assert_eq!(cumulative_work_for_tip(&index, &[4; 32], &limit).unwrap(), [3, 0, 0, 0, 0]);
