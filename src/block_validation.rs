@@ -707,6 +707,70 @@ mod tests {
     }
 
     #[test]
+    fn rejects_excess_transaction_count_before_pow_or_state_mutation() {
+        struct MustNotHash;
+        impl PowEngine for MustNotHash {
+            type Error = Infallible;
+
+            fn hash(&self, _key: &[u8], _input: &[u8]) -> Result<Hash256, Self::Error> {
+                panic!("proof of work must not run for an over-count block");
+            }
+        }
+
+        let mut index = index();
+        let before_index = index.clone();
+        let mut utxos = UtxoSet::new();
+        let before_utxos = utxos.clone();
+        let root = std::env::temp_dir().join(format!(
+            "spnd-over-count-block-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let store = crate::block_store::BlockStore::open(root.join("blocks")).unwrap();
+        let transactions = vec![coinbase(), coinbase()];
+        let header = BlockHeader {
+            version: 1,
+            previous_block_hash: [1; 32],
+            transaction_merkle_root: [0; 32],
+            timestamp: 1_001,
+            target: [0xff; 32],
+            nonce: 0,
+        };
+        let limits = crate::block::BlockEncodingLimits {
+            max_block_bytes: 1_000_000,
+            max_transactions: 1,
+            max_transaction_bytes: 100_000,
+        };
+
+        assert!(matches!(
+            validate_store_and_commit_block(
+                &MustNotHash,
+                &mut index,
+                &mut utxos,
+                &store,
+                root.join("chainstate.wal"),
+                &header,
+                &transactions,
+                &params(),
+                1_001,
+                &[0x51; NETWORK_ID_LENGTH],
+                limits,
+            ),
+            Err(BlockValidationError::BlockEncoding(
+                crate::block::BlockEncodingError::TooManyTransactions
+            ))
+        ));
+        assert_eq!(utxos, before_utxos);
+        assert_eq!(index, before_index);
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn block_store_failure_does_not_advance_journal_or_live_state() {
         let mut index = index();
         let mut utxos = UtxoSet::new();
