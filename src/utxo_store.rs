@@ -2860,6 +2860,18 @@ mod journal_tests {
             &mut active,
             [10; 32],
             9,
+            [77; 32],
+            400,
+        )
+        .is_err());
+        assert_eq!(active, before);
+        assert_eq!(fs::metadata(&path).unwrap().len(), before_len);
+
+        assert!(ChainstateJournal::disconnect_tip_and_commit_v2(
+            &path,
+            &mut active,
+            [10; 32],
+            9,
             [9; 32],
             399,
         )
