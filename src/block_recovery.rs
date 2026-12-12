@@ -10,7 +10,9 @@ use crate::block_store::{BlockStore, BlockStoreIoError};
 use crate::transaction::{Transaction, TransactionError};
 use crate::transaction_hash::TransactionEncodingLimits;
 use crate::utxo::{BlockUndo, UtxoSet};
-use crate::utxo_store::RecoveredChainstate;
+use std::path::Path;
+
+use crate::utxo_store::{ChainstateJournal, RecoveredChainstate, UtxoStoreError};
 
 #[derive(Debug)]
 pub enum BlockRecoveryError<E> {
@@ -20,6 +22,13 @@ pub enum BlockRecoveryError<E> {
     MetadataMismatch,
     TransactionDecode(TransactionError),
     CheckpointMismatch,
+    Journal(UtxoStoreError),
+    JournalCheckpointMissing,
+}
+impl<E> From<UtxoStoreError> for BlockRecoveryError<E> {
+    fn from(error: UtxoStoreError) -> Self {
+        Self::Journal(error)
+    }
 }
 impl<E> From<BlockStoreIoError> for BlockRecoveryError<E> {
     fn from(error: BlockStoreIoError) -> Self {
@@ -383,6 +392,80 @@ mod tests {
         ));
         fs::remove_dir_all(path).unwrap();
     }
+    #[test]
+    fn loads_journal_checkpoint_before_consensus_gated_replay() {
+        use crate::chainstate_transition::ChainTip;
+        use crate::transaction::{OutPoint, TxOutput};
+
+        let path = directory();
+        let block_directory = path.join("blocks");
+        let journal_path = path.join("chainstate.wal");
+        let store = BlockStore::open(&block_directory).unwrap();
+        let genesis = [1; 32];
+        let stored = block([0; 32], 1);
+        store.put_block(&genesis, &stored, limits()).unwrap();
+
+        let mut expected = UtxoSet::new();
+        expected
+            .insert_trusted(
+                OutPoint {
+                    transaction_id: genesis,
+                    output_index: 0,
+                },
+                TxOutput {
+                    value: 1,
+                    locking_script: vec![0x51],
+                },
+            )
+            .unwrap();
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal_path,
+            ChainTip {
+                height: 0,
+                hash: genesis,
+                cumulative_subsidy_issued: 0,
+            },
+            &expected,
+        )
+        .unwrap();
+
+        let recovered = recover_validated_chainstate_from_journal(
+            &store,
+            &journal_path,
+            &genesis,
+            limits(),
+            tx_limits(),
+            &UtxoSet::new(),
+            |id, stored, transactions, staged, parent| {
+                assert!(parent.is_none());
+                staged
+                    .insert_trusted(
+                        OutPoint {
+                            transaction_id: *id,
+                            output_index: 0,
+                        },
+                        transactions[0].outputs[0].clone(),
+                    )
+                    .unwrap();
+                Ok::<_, &'static str>((
+                    IndexedBlock {
+                        hash: *id,
+                        parent_hash: stored.header.previous_block_hash,
+                        height: 0,
+                        timestamp: stored.header.timestamp,
+                        target: stored.header.target,
+                        cumulative_subsidy_issued: 0,
+                    },
+                    BlockUndo::default(),
+                ))
+            },
+        )
+        .unwrap();
+        assert_eq!(recovered.utxos, expected);
+        assert_eq!(recovered.index.get(&genesis).unwrap().hash, genesis);
+        fs::remove_dir_all(path).unwrap();
+    }
+
 }
 
 /// Fully staged result of replaying stored blocks from a trusted genesis prestate.
@@ -490,4 +573,41 @@ where
         utxos: staged_utxos,
         tip_undo,
     })
+}
+
+
+/// Load the latest durable journal checkpoint and verify it against a full,
+/// consensus-gated replay from the caller's trusted pre-genesis UTXO state.
+///
+/// The journal reader may truncate an incomplete final frame as part of its
+/// documented torn-tail recovery. Complete invalid records remain hard errors.
+pub fn recover_validated_chainstate_from_journal<E, F>(
+    store: &BlockStore,
+    journal_path: impl AsRef<Path>,
+    genesis_id: &[u8; 32],
+    limits: BlockEncodingLimits,
+    transaction_limits: TransactionEncodingLimits,
+    initial_utxos: &UtxoSet,
+    validate_and_apply: F,
+) -> Result<RecoveredValidatedChainstate, BlockRecoveryError<E>>
+where
+    F: FnMut(
+        &[u8; 32],
+        &crate::block::Block,
+        &[Transaction],
+        &mut UtxoSet,
+        Option<&IndexedBlock>,
+    ) -> Result<(IndexedBlock, BlockUndo), E>,
+{
+    let checkpoint = ChainstateJournal::recover_mixed(journal_path)?
+        .ok_or(BlockRecoveryError::JournalCheckpointMissing)?;
+    recover_validated_chainstate(
+        store,
+        genesis_id,
+        limits,
+        transaction_limits,
+        initial_utxos,
+        &checkpoint,
+        validate_and_apply,
+    )
 }
