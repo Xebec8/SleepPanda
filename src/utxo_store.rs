@@ -1822,6 +1822,12 @@ impl ChainstateJournal {
         frame.extend_from_slice(JOURNAL_MAGIC);
         frame.extend_from_slice(&(body.len() as u64).to_le_bytes());
         frame.extend_from_slice(&body);
+        let current_len = match fs::metadata(path) {
+            Ok(metadata) => metadata.len(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => 0,
+            Err(error) => return Err(error.into()),
+        };
+        check_journal_growth(current_len, frame.len(), MAX_JOURNAL_BYTES)?;
         let mut file = OpenOptions::new().create(true).append(true).open(path)?;
         append_synced_frame(&mut file, &frame)?;
         Ok(sequence)
@@ -1841,11 +1847,7 @@ impl ChainstateJournal {
         if !path.exists() {
             return Ok(None);
         }
-        let metadata = fs::metadata(path)?;
-        if metadata.len() > MAX_SNAPSHOT_BYTES.saturating_mul(10) {
-            return Err(UtxoStoreError::Journal(JournalError::InvalidLength));
-        }
-        let bytes = fs::read(path)?;
+        let bytes = read_bounded_journal(path)?;
         let mut cursor = 0usize;
         let mut latest: Option<RecoveredChainstate> = None;
         while cursor < bytes.len() {
