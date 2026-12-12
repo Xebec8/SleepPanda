@@ -973,7 +973,8 @@ fn decode_reorganization_undo_bundle(
         let payload = bytes
             .get(cursor..payload_end)
             .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
-        if hash == [0; 32] || !hashes.insert(hash)
+        if hash == [0; 32]
+            || !hashes.insert(hash)
             || previous_height.is_some_and(|previous| previous.checked_add(1) != Some(height))
         {
             return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
