@@ -174,7 +174,7 @@ impl ChainstateTransition {
                         {
                             return Err(TransitionError::HeightDiscontinuity);
                         }
-                        if self.resulting_tip.hash == [0; 32] {
+                        if self.resulting_tip.hash == [0; 32] || self.resulting_tip.hash == tip.hash {
                             return Err(TransitionError::HashDiscontinuity);
                         }
                         if self.resulting_tip.cumulative_subsidy_issued
@@ -562,6 +562,28 @@ mod tests {
         assert_eq!(
             disconnect.validate_after(Some(1), Some(previous)),
             Err(TransitionError::SubsidyIncreasedOnDisconnect)
+        );
+    }
+
+    #[test]
+    fn connect_rejects_zero_or_unchanged_resulting_hash() {
+        let previous = tip(4, 1, 20);
+        let mut connect = ChainstateTransition {
+            sequence: 1,
+            kind: TransitionKind::Connect,
+            previous_tip: Some(previous),
+            transition_parent_hash: previous.hash,
+            resulting_tip: tip(5, 2, 25),
+        };
+        connect.resulting_tip.hash = [0; 32];
+        assert_eq!(
+            connect.validate_after(Some(0), Some(previous)),
+            Err(TransitionError::HashDiscontinuity)
+        );
+        connect.resulting_tip.hash = previous.hash;
+        assert_eq!(
+            connect.validate_after(Some(0), Some(previous)),
+            Err(TransitionError::HashDiscontinuity)
         );
     }
 
