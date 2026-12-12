@@ -497,7 +497,8 @@ mod tests {
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
         let recovery_path = path.clone();
-        let recovery = std::thread::spawn(move || {            ChainstateJournal::with_recovered_mixed(recovery_path, |_checkpoint| {
+        let recovery = std::thread::spawn(move || {
+            ChainstateJournal::with_recovered_mixed(recovery_path, |_checkpoint| {
                 entered_tx.send(()).unwrap();
                 release_rx.recv().unwrap();
                 Ok::<_, ()>(())
@@ -1495,7 +1496,8 @@ impl ChainstateJournal {
         active_utxos: &mut UtxoSet,
         height: u64,
         parent_block_hash: [u8; 32],
-        block_hash: [u8; 32],        cumulative_subsidy_issued_after_block: u128,
+        block_hash: [u8; 32],
+        cumulative_subsidy_issued_after_block: u128,
         coinbase_transaction_id: [u8; 32],
         coinbase_outputs: &[TxOutput],
         transactions: &[(&Transaction, [u8; 32])],
@@ -1994,7 +1996,8 @@ mod journal_tests {
                 durable: durable_prefix.clone(),
                 pending: Vec::new(),
                 fail_after: Some(write_boundary),
-                fail_sync: false,            };
+                fail_sync: false,
+            };
             assert!(append_synced_frame(&mut sink, &frame).is_err());
             let disk_image = sink_power_loss_image(&sink, sink.pending.len());
             fs::write(&path, &disk_image).unwrap();
@@ -2493,7 +2496,8 @@ mod journal_tests {
 
         fs::remove_file(&seed_path).unwrap();
         let mut seed_lock = seed_path.as_os_str().to_os_string();
-        seed_lock.push(".lock");        fs::remove_file(PathBuf::from(seed_lock)).unwrap();
+        seed_lock.push(".lock");
+        fs::remove_file(PathBuf::from(seed_lock)).unwrap();
     }
 
     #[test]
