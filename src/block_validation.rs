@@ -903,9 +903,11 @@ mod tests {
 
         assert_eq!(connected.block_hash, [9; 32]);
         assert_eq!(connected.height, 2);
-        assert!(utxos.get(&OutPoint {
-            transaction_id: txid,
-            output_index: 0,
-        }).is_some());
+        assert!(utxos
+            .get(&OutPoint {
+                transaction_id: txid,
+                output_index: 0,
+            })
+            .is_some());
     }
 }
