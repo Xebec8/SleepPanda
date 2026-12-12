@@ -393,6 +393,99 @@ mod tests {
         fs::remove_dir_all(path).unwrap();
     }
     #[test]
+    fn recovery_replays_sibling_forks_from_their_own_parent_state() {
+        use crate::transaction::{OutPoint, TxOutput};
+        use crate::utxo_store::RecoveredChainstate;
+
+        let path = directory();
+        let store = BlockStore::open(&path).unwrap();
+        let genesis = [1; 32];
+        let selected = [2; 32];
+        let sibling = [3; 32];
+        store
+            .put_block(&genesis, &block([0; 32], 1), limits())
+            .unwrap();
+        store
+            .put_block(&selected, &block(genesis, 2), limits())
+            .unwrap();
+        store
+            .put_block(&sibling, &block(genesis, 3), limits())
+            .unwrap();
+
+        let mut expected = UtxoSet::new();
+        expected
+            .insert_trusted(
+                OutPoint {
+                    transaction_id: genesis,
+                    output_index: 0,
+                },
+                TxOutput {
+                    value: 1,
+                    locking_script: vec![0x51],
+                },
+            )
+            .unwrap();
+        expected
+            .insert_trusted(
+                OutPoint {
+                    transaction_id: selected,
+                    output_index: 0,
+                },
+                TxOutput {
+                    value: 2,
+                    locking_script: vec![0x51],
+                },
+            )
+            .unwrap();
+        let checkpoint = RecoveredChainstate {
+            sequence: 1,
+            height: 1,
+            block_hash: selected,
+            cumulative_subsidy_issued: 5,
+            utxos: expected.clone(),
+            undo_payload: BlockUndo::default().serialize().unwrap(),
+        };
+
+        let recovered = recover_validated_chainstate(
+            &store,
+            &genesis,
+            limits(),
+            tx_limits(),
+            &UtxoSet::new(),
+            &checkpoint,
+            |id, stored, transactions, staged, parent| {
+                staged
+                    .insert_trusted(
+                        OutPoint {
+                            transaction_id: *id,
+                            output_index: 0,
+                        },
+                        transactions[0].outputs[0].clone(),
+                    )
+                    .unwrap();
+                Ok::<_, &'static str>((
+                    IndexedBlock {
+                        hash: *id,
+                        parent_hash: stored.header.previous_block_hash,
+                        height: parent.map_or(0, |p| p.height + 1),
+                        timestamp: stored.header.timestamp,
+                        target: stored.header.target,
+                        cumulative_subsidy_issued: parent
+                            .map_or(0, |p| p.cumulative_subsidy_issued + 5),
+                    },
+                    BlockUndo::default(),
+                ))
+            },
+        )
+        .unwrap();
+
+        assert_eq!(recovered.utxos, expected);
+        assert!(recovered.index.get(&selected).is_some());
+        assert!(recovered.index.get(&sibling).is_some());
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn loads_journal_checkpoint_before_consensus_gated_replay() {
         use crate::chainstate_transition::ChainTip;
         use crate::transaction::{OutPoint, TxOutput};
