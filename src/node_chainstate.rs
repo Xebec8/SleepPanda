@@ -164,11 +164,9 @@ impl NodeChainstate {
                 let parent = parent.expect("checked above");
                 let claimed_reward = transactions
                     .first()
-                    .ok_or(RecoveryConsensusError::Block(
-                        BlockValidationError::Merkle(
-                            crate::merkle::MerkleError::EmptyTransactionList,
-                        ),
-                    ))?
+                    .ok_or(RecoveryConsensusError::Block(BlockValidationError::Merkle(
+                        crate::merkle::MerkleError::EmptyTransactionList,
+                    )))?
                     .outputs
                     .iter()
                     .try_fold(0u128, |sum, output| {
@@ -200,9 +198,7 @@ impl NodeChainstate {
             },
         )
         .map_err(|error| match error {
-            NodeChainstateError::Recovery(recovery) => {
-                NodeChainstateError::Recovery(recovery)
-            }
+            NodeChainstateError::Recovery(recovery) => NodeChainstateError::Recovery(recovery),
             NodeChainstateError::Validation(validation) => {
                 NodeChainstateError::Validation(validation)
             }
