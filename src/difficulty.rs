@@ -608,6 +608,56 @@ mod tests {
     }
 
     #[test]
+    fn expected_boundary_target_uses_exact_parent_fork_and_its_committed_target() {
+        use crate::block_index::{BranchBlockIndex, IndexedBlock};
+
+        let mut index = BranchBlockIndex::new();
+        let make = |hash, parent, height, timestamp, target| IndexedBlock {
+            hash: [hash; 32],
+            parent_hash: [parent; 32],
+            height,
+            timestamp,
+            target,
+            cumulative_subsidy_issued: 0,
+        };
+        index
+            .insert_genesis(make(1, 0, 0, 1_000, [0x20; 32]))
+            .unwrap();
+        index
+            .insert_validated_child(make(2, 1, 1, 1_060, [0x20; 32]))
+            .unwrap();
+        index
+            .insert_validated_child(make(3, 2, 2, 1_120, [0x20; 32]))
+            .unwrap();
+        index
+            .insert_validated_child(make(4, 1, 1, 1_090, [0x30; 32]))
+            .unwrap();
+        index
+            .insert_validated_child(make(5, 4, 2, 1_180, [0x30; 32]))
+            .unwrap();
+
+        let pow_limit = [0x40; 32];
+        let main_expected = expected_target_for_candidate_branch(
+            &index, &[3; 32], 3, 3, &pow_limit, 120, 4,
+        )
+        .unwrap();
+        let fork_expected = expected_target_for_candidate_branch(
+            &index, &[5; 32], 3, 3, &pow_limit, 120, 4,
+        )
+        .unwrap();
+
+        assert_eq!(main_expected, [0x20; 32]);
+        assert_eq!(
+            fork_expected,
+            u256_to_target(
+                retarget_with_params(target_to_u256(&[0x30; 32]), 180, target_to_u256(&pow_limit), 120, 4)
+                    .unwrap()
+            )
+        );
+        assert_ne!(main_expected, fork_expected);
+    }
+
+    #[test]
     fn parameterized_retarget_uses_explicit_network_parameters() {
         assert_eq!(
             retarget_with_params([1_000, 0, 0, 0], 30, LIMIT, 120, 4),
