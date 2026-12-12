@@ -559,6 +559,103 @@ mod tests {
         fs::remove_dir_all(path).unwrap();
     }
     #[test]
+    fn journal_checkpoint_remains_active_when_uncommitted_descendant_is_stored() {
+        use crate::chainstate_transition::ChainTip;
+        use crate::transaction::{OutPoint, TxOutput};
+
+        let path = directory();
+        let block_directory = path.join("blocks");
+        let journal_path = path.join("chainstate.wal");
+        let store = BlockStore::open(&block_directory).unwrap();
+        let genesis = [1; 32];
+        let uncommitted_child = [2; 32];
+        store
+            .put_block(&genesis, &block([0; 32], 1), limits())
+            .unwrap();
+        // Model the crash window: the immutable body reached disk, but no
+        // corresponding active-tip journal transition was appended.
+        store
+            .put_block(&uncommitted_child, &block(genesis, 2), limits())
+            .unwrap();
+
+        let mut genesis_utxos = UtxoSet::new();
+        genesis_utxos
+            .insert_trusted(
+                OutPoint {
+                    transaction_id: genesis,
+                    output_index: 0,
+                },
+                TxOutput {
+                    value: 1,
+                    locking_script: vec![0x51],
+                },
+            )
+            .unwrap();
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal_path,
+            ChainTip {
+                height: 0,
+                hash: genesis,
+                cumulative_subsidy_issued: 0,
+            },
+            &genesis_utxos,
+        )
+        .unwrap();
+
+        let recovered = recover_validated_chainstate_from_journal(
+            &store,
+            &journal_path,
+            &genesis,
+            limits(),
+            tx_limits(),
+            &UtxoSet::new(),
+            |id, stored, transactions, staged, parent| {
+                let undo = match parent {
+                    None => {
+                        staged
+                            .insert_trusted(
+                                OutPoint {
+                                    transaction_id: *id,
+                                    output_index: 0,
+                                },
+                                transactions[0].outputs[0].clone(),
+                            )
+                            .unwrap();
+                        BlockUndo::default()
+                    }
+                    Some(_) => staged
+                        .apply_block(*id, &transactions[0].outputs, &[], 0)
+                        .unwrap()
+                        .1,
+                };
+                Ok::<_, &'static str>((
+                    IndexedBlock {
+                        hash: *id,
+                        parent_hash: stored.header.previous_block_hash,
+                        height: parent.map_or(0, |p| p.height + 1),
+                        timestamp: stored.header.timestamp,
+                        target: stored.header.target,
+                        cumulative_subsidy_issued: 0,
+                    },
+                    undo,
+                ))
+            },
+        )
+        .unwrap();
+
+        assert_eq!(recovered.active_tip.hash, genesis);
+        assert_eq!(recovered.active_tip.height, 0);
+        assert_eq!(recovered.utxos, genesis_utxos);
+        assert!(recovered.index.get(&uncommitted_child).is_some());
+        assert!(recovered.utxos.get(&OutPoint {
+            transaction_id: uncommitted_child,
+            output_index: 0,
+        }).is_none());
+
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn missing_journal_checkpoint_fails_before_consensus_replay() {
         let path = directory();
         let store = BlockStore::open(path.join("blocks")).unwrap();
