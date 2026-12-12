@@ -933,7 +933,7 @@ fn decode_reorganization_undo_bundle(
     let mut cursor = 16usize;
     let mut entries = Vec::with_capacity(count);
     let mut hashes = std::collections::BTreeSet::new();
-    let mut previous_height = None;
+    let mut previous_height: Option<u64> = None;
     for _ in 0..count {
         let fixed_end = cursor.checked_add(60)
             .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
