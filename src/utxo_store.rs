@@ -276,7 +276,11 @@ fn encode_snapshot(set: &UtxoSet) -> Result<Vec<u8>, SnapshotError> {
         if script.len() > MAX_SCRIPT_BYTES {
             return Err(SnapshotError::ScriptTooLarge);
         }
-        let origin_len = if utxo.coinbase_origin.is_some() { 41 } else { 1 };
+        let origin_len = if utxo.coinbase_origin.is_some() {
+            41
+        } else {
+            1
+        };
         let record_len = 48usize
             .checked_add(script.len())
             .and_then(|length| length.checked_add(origin_len))
