@@ -465,7 +465,6 @@ mod tests {
         assert_eq!(recovered.index.get(&genesis).unwrap().hash, genesis);
         fs::remove_dir_all(path).unwrap();
     }
-
 }
 
 /// Fully staged result of replaying stored blocks from a trusted genesis prestate.
@@ -574,7 +573,6 @@ where
         tip_undo,
     })
 }
-
 
 /// Load the latest durable journal checkpoint and verify it against a full,
 /// consensus-gated replay from the caller's trusted pre-genesis UTXO state.
