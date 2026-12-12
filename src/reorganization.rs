@@ -756,7 +756,11 @@ mod tests {
             &active,
         )
         .unwrap();
-        for (height, parent, hash) in [(1, [1; 32], [2; 32]), (2, [2; 32], [3; 32]), (3, [3; 32], [4; 32])] {
+        for (height, parent, hash) in [
+            (1, [1; 32], [2; 32]),
+            (2, [2; 32], [3; 32]),
+            (3, [3; 32], [4; 32]),
+        ] {
             ChainstateJournal::append_block_commit_v2(
                 &journal,
                 height,
@@ -799,9 +803,7 @@ mod tests {
         assert_eq!(sequence, 4);
         assert_eq!(active, staged.utxos);
         assert_eq!(active.len(), test_utxos().len() + 3);
-        let recovered = ChainstateJournal::recover_mixed(&journal)
-            .unwrap()
-            .unwrap();
+        let recovered = ChainstateJournal::recover_mixed(&journal).unwrap().unwrap();
         assert_eq!(recovered.height, 4);
         assert_eq!(recovered.block_hash, [7; 32]);
         assert_eq!(recovered.utxos, active);
