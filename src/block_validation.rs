@@ -56,6 +56,7 @@ pub enum BlockValidationError {
     TransactionHash(TransactionHashError),
     Merkle(MerkleError),
     MerkleRootMismatch,
+    BlockEncoding(crate::block::BlockEncodingError),
     ProofOfWorkEngineFailure,
     InsufficientProofOfWork,
     BlockTransaction(BlockTransactionTransitionError),
@@ -305,17 +306,9 @@ pub fn validate_store_and_commit_block<E: PowEngine>(
     network_id: &[u8; NETWORK_ID_LENGTH],
     block_limits: crate::block::BlockEncodingLimits,
 ) -> Result<(ConnectedBlock, u64), BlockValidationError> {
-    let mut preflight_utxos = active_utxos.clone();
-    let preflight = validate_and_connect_block(
-        engine,
-        index,
-        &mut preflight_utxos,
-        header,
-        transactions,
-        params,
-        adjusted_time,
-        network_id,
-    )?;
+    // Enforce the caller's block-envelope resource limits before hashing or
+    // proof of work. Oversized bodies must not consume consensus-validation
+    // work merely to be rejected by the block store afterward.
     let encoded_transactions = transactions
         .iter()
         .map(|transaction| {
@@ -328,6 +321,20 @@ pub fn validate_store_and_commit_block<E: PowEngine>(
         header: header.clone(),
         transactions: encoded_transactions,
     };
+    body.serialize(block_limits)
+        .map_err(BlockValidationError::BlockEncoding)?;
+
+    let mut preflight_utxos = active_utxos.clone();
+    let preflight = validate_and_connect_block(
+        engine,
+        index,
+        &mut preflight_utxos,
+        header,
+        transactions,
+        params,
+        adjusted_time,
+        network_id,
+    )?;
     // Keep the block-store lock through the journal append. Startup recovery
     // acquires locks in this same store-then-journal order, so it cannot observe
     // the body without also observing the matching committed tip transition.
@@ -631,6 +638,70 @@ mod tests {
         assert_eq!(recovered.block_hash, connected.block_hash);
         assert_eq!(recovered.height, 1);
         assert_eq!(recovered.utxos, utxos);
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_oversized_block_body_before_pow_or_state_mutation() {
+        struct MustNotHash;
+        impl PowEngine for MustNotHash {
+            type Error = Infallible;
+
+            fn hash(&self, _key: &[u8], _input: &[u8]) -> Result<Hash256, Self::Error> {
+                panic!("proof of work must not run for an oversized block body");
+            }
+        }
+
+        let mut index = index();
+        let before_index = index.clone();
+        let mut utxos = UtxoSet::new();
+        let before_utxos = utxos.clone();
+        let root = std::env::temp_dir().join(format!(
+            "spnd-oversized-block-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let store = crate::block_store::BlockStore::open(root.join("blocks")).unwrap();
+        let transactions = vec![coinbase()];
+        let header = BlockHeader {
+            version: 1,
+            previous_block_hash: [1; 32],
+            transaction_merkle_root: [0; 32],
+            timestamp: 1_001,
+            target: [0xff; 32],
+            nonce: 0,
+        };
+        let limits = crate::block::BlockEncodingLimits {
+            max_block_bytes: 1_000_000,
+            max_transactions: 10,
+            max_transaction_bytes: 1,
+        };
+
+        assert!(matches!(
+            validate_store_and_commit_block(
+                &MustNotHash,
+                &mut index,
+                &mut utxos,
+                &store,
+                root.join("chainstate.wal"),
+                &header,
+                &transactions,
+                &params(),
+                1_001,
+                &[0x51; NETWORK_ID_LENGTH],
+                limits,
+            ),
+            Err(BlockValidationError::BlockEncoding(
+                crate::block::BlockEncodingError::TransactionTooLarge
+            ))
+        ));
+        assert_eq!(utxos, before_utxos);
+        assert_eq!(index, before_index);
 
         std::fs::remove_dir_all(root).unwrap();
     }
