@@ -636,5 +636,5 @@ where
             &checkpoint,
             validate_and_apply,
         )
-    })??
+    })?
 }
