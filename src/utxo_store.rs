@@ -634,6 +634,72 @@ mod tests {
     }
 
     #[test]
+    fn reorganization_commit_rejects_inconsistent_undo_ancestry() {
+        for invalid_case in 0..2 {
+            let path = journal_path();
+            let mut active_utxos = state(1);
+            let (common_ancestor, active_tip) = seed_v2_active_tip(&path, &active_utxos);
+            let resulting_tip = ChainTip {
+                height: 2,
+                hash: [4; 32],
+                cumulative_subsidy_issued: 10,
+            };
+            let first_parent = if invalid_case == 0 {
+                [99; 32]
+            } else {
+                common_ancestor.hash
+            };
+            let undo_entries = vec![
+                (
+                    ChainTip {
+                        height: 1,
+                        hash: [3; 32],
+                        cumulative_subsidy_issued: 5,
+                    },
+                    first_parent,
+                    BlockUndo::default(),
+                ),
+                (
+                    if invalid_case == 1 {
+                        ChainTip {
+                            height: 2,
+                            hash: [8; 32],
+                            cumulative_subsidy_issued: 10,
+                        }
+                    } else {
+                        resulting_tip
+                    },
+                    [3; 32],
+                    BlockUndo::default(),
+                ),
+            ];
+            let before = active_utxos.clone();
+            let before_len = fs::metadata(&path).unwrap().len();
+
+            assert!(matches!(
+                ChainstateJournal::commit_reorganization_v2(
+                    &path,
+                    &mut active_utxos,
+                    active_tip,
+                    common_ancestor,
+                    resulting_tip,
+                    &state(4),
+                    &undo_entries,
+                ),
+                Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch))
+            ));
+            assert_eq!(active_utxos, before);
+            assert_eq!(fs::metadata(&path).unwrap().len(), before_len);
+            let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+            assert_eq!(recovered.block_hash, active_tip.hash);
+            let _ = fs::remove_file(&path);
+            let mut lock_path = path.as_os_str().to_os_string();
+            lock_path.push(".lock");
+            let _ = fs::remove_file(PathBuf::from(lock_path));
+        }
+    }
+
+    #[test]
     fn reorganization_commit_rejects_stale_in_memory_state_without_mutation() {
         let path = journal_path();
         let original = state(99);
