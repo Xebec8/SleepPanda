@@ -485,6 +485,53 @@ mod tests {
     }
 
     #[test]
+    fn journal_append_waits_until_recovery_validation_releases_lock() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let path = journal_path();
+        ChainstateJournal::append_v2_record(&path, &checkpoint_record()).unwrap();
+
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let recovery_path = path.clone();
+        let recovery = std::thread::spawn(move || {
+            ChainstateJournal::with_recovered_mixed(recovery_path, |_checkpoint| {
+                entered_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+                Ok::<_, ()>(())
+            })
+            .unwrap()
+            .unwrap();
+        });
+
+        entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let (attempted_tx, attempted_rx) = mpsc::channel();
+        let (finished_tx, finished_rx) = mpsc::channel();
+        let append_path = path.clone();
+        let append = std::thread::spawn(move || {
+            attempted_tx.send(()).unwrap();
+            let result = ChainstateJournal::append_v2_record(
+                append_path,
+                &next_connect_record(),
+            );
+            finished_tx.send(result.is_ok()).unwrap();
+        });
+
+        attempted_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(finished_rx.recv_timeout(Duration::from_millis(100)).is_err());
+        release_tx.send(()).unwrap();
+        recovery.join().unwrap();
+        assert!(finished_rx.recv_timeout(Duration::from_secs(2)).unwrap());
+        append.join().unwrap();
+
+        let _ = fs::remove_file(&path);
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        let _ = fs::remove_file(PathBuf::from(lock_path));
+    }
+
+    #[test]
     fn loads_undo_for_exact_historical_tip() {
         let path = journal_path();
         ChainstateJournal::append_v2_record(&path, &checkpoint_record()).unwrap();
