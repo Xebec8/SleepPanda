@@ -457,6 +457,12 @@ mod tests {
             &UtxoSet::new(),
             &checkpoint,
             |id, stored, transactions, index, staged, parent| {
+                if let Some(parent) = parent {
+                    assert_eq!(index.get(&parent.hash), Some(parent));
+                    assert_eq!(stored.header.previous_block_hash, parent.hash);
+                } else {
+                    assert_eq!(stored.header.previous_block_hash, [0; 32]);
+                }
                 let (_, undo) = staged
                     .apply_block(*id, &transactions[0].outputs, &[], 0)
                     .unwrap();
