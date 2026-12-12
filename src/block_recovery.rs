@@ -272,7 +272,7 @@ mod tests {
 
     #[test]
     fn replays_utxos_and_requires_exact_persisted_checkpoint_match() {
-        use crate::transaction::{OutPoint, TxOutput};
+        use crate::transaction::TxOutput;
         use crate::utxo_store::RecoveredChainstate;
 
         let path = directory();
@@ -415,27 +415,25 @@ mod tests {
 
         let mut expected = UtxoSet::new();
         expected
-            .insert_trusted(
-                OutPoint {
-                    transaction_id: genesis,
-                    output_index: 0,
-                },
-                TxOutput {
+            .apply_block(
+                genesis,
+                &[TxOutput {
                     value: 1,
                     locking_script: vec![0x51],
-                },
+                }],
+                &[],
+                0,
             )
             .unwrap();
         expected
-            .insert_trusted(
-                OutPoint {
-                    transaction_id: selected,
-                    output_index: 0,
-                },
-                TxOutput {
+            .apply_block(
+                selected,
+                &[TxOutput {
                     value: 2,
                     locking_script: vec![0x51],
-                },
+                }],
+                &[],
+                0,
             )
             .unwrap();
         let checkpoint = RecoveredChainstate {
@@ -455,14 +453,8 @@ mod tests {
             &UtxoSet::new(),
             &checkpoint,
             |id, stored, transactions, staged, parent| {
-                staged
-                    .insert_trusted(
-                        OutPoint {
-                            transaction_id: *id,
-                            output_index: 0,
-                        },
-                        transactions[0].outputs[0].clone(),
-                    )
+                let (_, undo) = staged
+                    .apply_block(*id, &transactions[0].outputs, &[], 0)
                     .unwrap();
                 Ok::<_, &'static str>((
                     IndexedBlock {
@@ -474,7 +466,7 @@ mod tests {
                         cumulative_subsidy_issued: parent
                             .map_or(0, |p| p.cumulative_subsidy_issued + 5),
                     },
-                    BlockUndo::default(),
+                    undo,
                 ))
             },
         )
