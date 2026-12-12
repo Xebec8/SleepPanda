@@ -1043,10 +1043,14 @@ impl ChainstateJournal {
         let mut latest_utxos = None;
         for record in &records {
             latest_utxos = Some(decode_snapshot(&record.snapshot)?);
-            if record.format_version == 2
-                && (record.kind == TransitionKind::Connect || !record.undo_payload.is_empty())
-            {
-                BlockUndo::deserialize(&record.undo_payload)?;
+            if record.format_version == 2 && !record.undo_payload.is_empty() {
+                if record.undo_payload.starts_with(REORG_UNDO_BUNDLE_MAGIC) {
+                    decode_reorganization_undo_bundle(&record.undo_payload)?;
+                } else {
+                    BlockUndo::deserialize(&record.undo_payload)?;
+                }
+            } else if record.format_version == 2 && record.kind == TransitionKind::Connect {
+                return Err(UtxoStoreError::Journal(JournalError::UndoNotFound));
             }
         }
         let utxos = latest_utxos.expect("non-empty record list has a final snapshot");
@@ -1211,7 +1215,16 @@ impl ChainstateJournal {
             return Err(UtxoStoreError::Journal(JournalError::UndoTooLarge));
         }
         decode_snapshot(&record.snapshot)?;
-        if record.transition.kind == TransitionKind::Connect || !record.undo_payload.is_empty() {
+        if record.undo_payload.is_empty() {
+            if record.transition.kind == TransitionKind::Connect {
+                return Err(UtxoStoreError::Journal(JournalError::UndoNotFound));
+            }
+        } else if record.undo_payload.starts_with(REORG_UNDO_BUNDLE_MAGIC) {
+            if record.transition.kind != TransitionKind::Reorganization {
+                return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+            }
+            decode_reorganization_undo_bundle(&record.undo_payload)?;
+        } else {
             BlockUndo::deserialize(&record.undo_payload)?;
         }
         let encoded = record
