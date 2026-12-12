@@ -22,6 +22,7 @@ pub enum BlockRecoveryError<E> {
     MetadataMismatch,
     TransactionDecode(TransactionError),
     CheckpointMismatch,
+    Disconnect(crate::utxo::UtxoError),
     Journal(UtxoStoreError),
     JournalCheckpointMissing,
 }
@@ -621,6 +622,11 @@ where
 {
     use std::collections::BTreeMap;
 
+    enum RecoveryEvent {
+        Enter([u8; 32], Option<IndexedBlock>),
+        Exit(BlockUndo),
+    }
+
     let ordered = store.load_linked_blocks_from_genesis(genesis_id, limits)?;
     let mut blocks = BTreeMap::new();
     let mut children: BTreeMap<[u8; 32], Vec<[u8; 32]>> = BTreeMap::new();
@@ -636,21 +642,77 @@ where
     }
 
     let mut index = BranchBlockIndex::new();
+    let mut staged_utxos = initial_utxos.clone();
     let mut checkpoint_state = None;
-    recover_branch_depth_first(
-        genesis_id,
-        None,
-        initial_utxos,
-        &blocks,
-        &children,
-        &mut index,
-        &mut checkpoint_state,
-        checkpoint.block_hash,
-        transaction_limits,
-        &mut validate_and_apply,
-    )?;
+    let mut visited = 0usize;
+    let mut events = vec![RecoveryEvent::Enter(*genesis_id, None)];
 
-    let (staged_utxos, tip_undo, tip) =
+    // Depth-first traversal uses each block's undo when backtracking. This
+    // keeps one mutable UTXO view instead of cloning the full set per fork,
+    // and avoids recursive call-stack growth on long chains.
+    while let Some(event) = events.pop() {
+        match event {
+            RecoveryEvent::Exit(undo) => staged_utxos
+                .disconnect_transactions(&undo)
+                .map_err(BlockRecoveryError::Disconnect)?,
+            RecoveryEvent::Enter(block_id, parent) => {
+                let block = blocks
+                    .get(&block_id)
+                    .ok_or(BlockRecoveryError::MetadataMismatch)?;
+                if parent.is_none() && block.header.previous_block_hash != [0; 32] {
+                    return Err(BlockRecoveryError::MetadataMismatch);
+                }
+                let transactions = block
+                    .transactions
+                    .iter()
+                    .map(|bytes| {
+                        Transaction::deserialize(bytes, transaction_limits)
+                            .map_err(BlockRecoveryError::TransactionDecode)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+
+                let (metadata, undo) = validate_and_apply(
+                    &block_id,
+                    block,
+                    &transactions,
+                    &mut staged_utxos,
+                    parent.as_ref(),
+                )
+                .map_err(BlockRecoveryError::Validation)?;
+                if metadata.hash != block_id
+                    || metadata.parent_hash != block.header.previous_block_hash
+                    || metadata.timestamp != block.header.timestamp
+                    || metadata.target != block.header.target
+                    || metadata.height != parent.map_or(0, |p| p.height.saturating_add(1))
+                {
+                    return Err(BlockRecoveryError::MetadataMismatch);
+                }
+
+                match parent {
+                    None => index.insert_genesis(metadata)?,
+                    Some(_) => index.insert_validated_child(metadata)?,
+                }
+                visited = visited.saturating_add(1);
+                if metadata.hash == checkpoint.block_hash {
+                    checkpoint_state = Some((staged_utxos.clone(), undo.clone(), metadata));
+                }
+
+                // Exit the current block after all its children have been
+                // explored, restoring the exact parent-branch UTXO state.
+                events.push(RecoveryEvent::Exit(undo));
+                if let Some(child_ids) = children.get(&block_id) {
+                    for child_id in child_ids.iter().rev() {
+                        events.push(RecoveryEvent::Enter(*child_id, Some(metadata)));
+                    }
+                }
+            }
+        }
+    }
+
+    if visited != blocks.len() {
+        return Err(BlockRecoveryError::MetadataMismatch);
+    }
+    let (recovered_utxos, tip_undo, tip) =
         checkpoint_state.ok_or(BlockRecoveryError::CheckpointMismatch)?;
     let undo_matches = if checkpoint.undo_payload.is_empty() {
         checkpoint.height == 0 && tip_undo == BlockUndo::default()
@@ -664,7 +726,7 @@ where
     if tip.hash != checkpoint.block_hash
         || tip.height != checkpoint.height
         || tip.cumulative_subsidy_issued != checkpoint.cumulative_subsidy_issued
-        || staged_utxos != checkpoint.utxos
+        || recovered_utxos != checkpoint.utxos
         || !undo_matches
     {
         return Err(BlockRecoveryError::CheckpointMismatch);
@@ -672,93 +734,9 @@ where
 
     Ok(RecoveredValidatedChainstate {
         index,
-        utxos: staged_utxos,
+        utxos: recovered_utxos,
         tip_undo,
     })
-}
-
-#[allow(clippy::too_many_arguments)]
-fn recover_branch_depth_first<E, F>(
-    block_id: &[u8; 32],
-    parent: Option<IndexedBlock>,
-    parent_utxos: &UtxoSet,
-    blocks: &std::collections::BTreeMap<[u8; 32], crate::block::Block>,
-    children: &std::collections::BTreeMap<[u8; 32], Vec<[u8; 32]>>,
-    index: &mut BranchBlockIndex,
-    checkpoint_state: &mut Option<(UtxoSet, BlockUndo, IndexedBlock)>,
-    checkpoint_hash: [u8; 32],
-    transaction_limits: TransactionEncodingLimits,
-    validate_and_apply: &mut F,
-) -> Result<(), BlockRecoveryError<E>>
-where
-    F: FnMut(
-        &[u8; 32],
-        &crate::block::Block,
-        &[Transaction],
-        &mut UtxoSet,
-        Option<&IndexedBlock>,
-    ) -> Result<(IndexedBlock, BlockUndo), E>,
-{
-    let block = blocks
-        .get(block_id)
-        .ok_or(BlockRecoveryError::MetadataMismatch)?;
-    if parent.is_none() && block.header.previous_block_hash != [0; 32] {
-        return Err(BlockRecoveryError::MetadataMismatch);
-    }
-    let transactions = block
-        .transactions
-        .iter()
-        .map(|bytes| {
-            Transaction::deserialize(bytes, transaction_limits)
-                .map_err(BlockRecoveryError::TransactionDecode)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-
-    // Every fork gets an isolated copy of its own parent's state. Sibling
-    // branches must never be applied sequentially to one shared UTXO set.
-    let mut branch_utxos = parent_utxos.clone();
-    let (metadata, undo) = validate_and_apply(
-        block_id,
-        block,
-        &transactions,
-        &mut branch_utxos,
-        parent.as_ref(),
-    )
-    .map_err(BlockRecoveryError::Validation)?;
-    if metadata.hash != *block_id
-        || metadata.parent_hash != block.header.previous_block_hash
-        || metadata.timestamp != block.header.timestamp
-        || metadata.target != block.header.target
-        || metadata.height != parent.map_or(0, |p| p.height.saturating_add(1))
-    {
-        return Err(BlockRecoveryError::MetadataMismatch);
-    }
-
-    match parent {
-        None => index.insert_genesis(metadata)?,
-        Some(_) => index.insert_validated_child(metadata)?,
-    }
-    if metadata.hash == checkpoint_hash {
-        *checkpoint_state = Some((branch_utxos.clone(), undo.clone(), metadata));
-    }
-
-    if let Some(child_ids) = children.get(block_id) {
-        for child_id in child_ids {
-            recover_branch_depth_first(
-                child_id,
-                Some(metadata),
-                &branch_utxos,
-                blocks,
-                children,
-                index,
-                checkpoint_state,
-                checkpoint_hash,
-                transaction_limits,
-                validate_and_apply,
-            )?;
-        }
-    }
-    Ok(())
 }
 
 /// Load the latest durable journal checkpoint and verify it against a full,
