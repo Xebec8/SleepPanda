@@ -170,7 +170,8 @@ mod tests {
     use crate::block_index::IndexedBlock;
     use crate::chainstate_transition::ChainTip;
     use crate::header::BlockHeader;
-    use crate::transaction::{Transaction, TxOutput};
+    use crate::transaction::{Transaction, TxInput, TxOutput};
+    use crate::transaction_hash::{transaction_id, transaction_merkle_root};
     use crate::transaction_hash::TransactionEncodingLimits;
     use crate::utxo_store::ChainstateJournal;
     use std::fs;
@@ -279,6 +280,134 @@ mod tests {
                 BlockRecoveryError::Validation("invalid genesis")
             ))
         ));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn replay_block(
+        hash: &[u8; 32],
+        block: &Block,
+        transactions: &[Transaction],
+        utxos: &mut UtxoSet,
+        parent: Option<&IndexedBlock>,
+    ) -> Result<(IndexedBlock, BlockUndo), String> {
+        let height = parent.map_or(0, |metadata| metadata.height + 1);
+        let mut cumulative_subsidy_issued =
+            parent.map_or(0, |metadata| metadata.cumulative_subsidy_issued);
+        let undo = if parent.is_some() {
+            let coinbase = transactions
+                .first()
+                .ok_or_else(|| "missing coinbase".to_string())?;
+            let txid = transaction_id(coinbase, validation().transaction_limits)
+                .map_err(|error| format!("{error:?}"))?;
+            let (_, undo) = utxos
+                .apply_block_with_context(
+                    txid,
+                    &coinbase.outputs,
+                    &[],
+                    cumulative_subsidy_issued,
+                    *hash,
+                    height,
+                )
+                .map_err(|error| format!("{error:?}"))?;
+            let subsidy = coinbase.outputs.iter().try_fold(0u128, |sum, output| {
+                sum.checked_add(u128::from(output.value))
+                    .ok_or_else(|| "subsidy overflow".to_string())
+            })?;
+            cumulative_subsidy_issued = cumulative_subsidy_issued
+                .checked_add(subsidy)
+                .ok_or_else(|| "subsidy overflow".to_string())?;
+            undo
+        } else {
+            BlockUndo::default()
+        };
+        Ok((
+            IndexedBlock {
+                hash: *hash,
+                parent_hash: block.header.previous_block_hash,
+                height,
+                timestamp: block.header.timestamp,
+                target: block.header.target,
+                cumulative_subsidy_issued,
+            },
+            undo,
+        ))
+    }
+
+    #[test]
+    fn accepted_block_is_recovered_with_identical_active_tip_and_utxos() {
+        let root = root();
+        let store_path = root.join("blocks");
+        let journal = root.join("chainstate.wal");
+        let genesis = [7; 32];
+        let store = BlockStore::open(&store_path).unwrap();
+        store
+            .put_block(&genesis, &genesis_block(), limits())
+            .unwrap();
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal,
+            ChainTip {
+                height: 0,
+                hash: genesis,
+                cumulative_subsidy_issued: 0,
+            },
+            &UtxoSet::new(),
+        )
+        .unwrap();
+
+        let mut node = NodeChainstate::recover(
+            store,
+            &journal,
+            config(genesis),
+            &UtxoSet::new(),
+            replay_block,
+        )
+        .unwrap();
+        let coinbase = Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: crate::block_transactions::COINBASE_NULL_OUTPOINT,
+                unlocking_data: vec![],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput {
+                value: 500_000_000,
+                locking_script: vec![0x51],
+            }],
+            lock_time: 0,
+        };
+        let txid = transaction_id(&coinbase, validation().transaction_limits).unwrap();
+        let header = BlockHeader {
+            version: 1,
+            previous_block_hash: genesis,
+            transaction_merkle_root: transaction_merkle_root(&[txid]).unwrap(),
+            timestamp: 1_700_000_001,
+            target: [0xff; 32],
+            nonce: 0,
+        };
+        let (connected, sequence) = node
+            .accept_block(&AcceptAll, &header, &[coinbase], header.timestamp)
+            .unwrap();
+        assert_eq!(sequence, 1);
+        assert_eq!(connected.block_hash, [1; 32]);
+        let accepted_tip = *node.active_tip();
+        let accepted_utxos = node.utxos().clone();
+        let accepted_undo = node.tip_undo().clone();
+        assert_eq!(accepted_tip.height, 1);
+        assert_eq!(accepted_utxos.len(), 1);
+
+        drop(node);
+        let store = BlockStore::open(&store_path).unwrap();
+        let recovered = NodeChainstate::recover(
+            store,
+            &journal,
+            config(genesis),
+            &UtxoSet::new(),
+            replay_block,
+        )
+        .unwrap();
+        assert_eq!(*recovered.active_tip(), accepted_tip);
+        assert_eq!(*recovered.utxos(), accepted_utxos);
+        assert_eq!(*recovered.tip_undo(), accepted_undo);
         fs::remove_dir_all(root).unwrap();
     }
 
