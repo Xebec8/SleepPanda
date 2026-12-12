@@ -545,14 +545,34 @@ mod tests {
                 1,
             )
             .unwrap();
+        let (_, expected_undo) = expected_utxos
+            .apply_block_with_context(
+                txid,
+                &coinbase.outputs,
+                &[],
+                0,
+                child_id,
+                1,
+            )
+            .unwrap();
         ChainstateJournal::initialize_v2_checkpoint(
             &journal,
             ChainTip {
-                height: 1,
-                hash: child_id,
-                cumulative_subsidy_issued: 500_000_000,
+                height: 0,
+                hash: genesis,
+                cumulative_subsidy_issued: 0,
             },
+            &UtxoSet::new(),
+        )
+        .unwrap();
+        ChainstateJournal::append_block_commit_v2(
+            &journal,
+            1,
+            genesis,
+            child_id,
+            500_000_000,
             &expected_utxos,
+            &expected_undo,
         )
         .unwrap();
 
