@@ -318,7 +318,7 @@ pub(crate) fn stage_and_commit_indexed_reorganization<UndoError, ConnectError>(
     if undo_hash != target_tip_hash {
         return Err(ReorganizationCommitError::MissingResultingUndo);
     }
-    let reorganization_undos: Vec<(ChainTip, BlockUndo)> = staged
+    let reorganization_undos: Vec<(ChainTip, [u8; 32], BlockUndo)> = staged
         .connected_undo
         .iter()
         .map(|(hash, undo)| {
@@ -328,7 +328,7 @@ pub(crate) fn stage_and_commit_indexed_reorganization<UndoError, ConnectError>(
                 height: block.height,
                 hash: block.hash,
                 cumulative_subsidy_issued: block.cumulative_subsidy_issued,
-            }, undo.clone()))
+            }, block.parent_hash, undo.clone()))
         })
         .collect::<Result<_, _>>()?;
 

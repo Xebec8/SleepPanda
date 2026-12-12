@@ -612,7 +612,7 @@ mod tests {
             common_ancestor,
             resulting_tip,
             &staged_utxos,
-            &[(resulting_tip, BlockUndo::default())],
+            &[(resulting_tip, common_ancestor.hash, BlockUndo::default())],
         )
         .unwrap();
         assert_eq!(sequence, 2);
@@ -656,6 +656,7 @@ mod tests {
                     hash: [3; 32],
                     cumulative_subsidy_issued: 5,
                 },
+                common_ancestor.hash,
                 BlockUndo::default(),
             )],
         );
@@ -887,7 +888,7 @@ const MAX_REORG_UNDO_BUNDLE_ITEMS: usize = 100_000;
 const MAX_REORG_UNDO_BUNDLE_BYTES: usize = 64 * 1024 * 1024;
 
 fn encode_reorganization_undo_bundle(
-    entries: &[(ChainTip, BlockUndo)],
+    entries: &[(ChainTip, [u8; 32], BlockUndo)],
 ) -> Result<Vec<u8>, UtxoStoreError> {
     if entries.is_empty() || entries.len() > MAX_REORG_UNDO_BUNDLE_ITEMS {
         return Err(UtxoStoreError::Journal(JournalError::UndoTooLarge));
@@ -898,7 +899,7 @@ fn encode_reorganization_undo_bundle(
     bytes.extend_from_slice(&(entries.len() as u32).to_le_bytes());
     let mut previous_height: Option<u64> = None;
     let mut hashes = std::collections::BTreeSet::new();
-    for (tip, undo) in entries {
+    for (tip, parent_hash, undo) in entries {
         if tip.hash == [0; 32]
             || !hashes.insert(tip.hash)
             || previous_height.is_some_and(|height| height.checked_add(1) != Some(tip.height))
@@ -912,6 +913,7 @@ fn encode_reorganization_undo_bundle(
         bytes.extend_from_slice(&tip.height.to_le_bytes());
         bytes.extend_from_slice(&tip.hash);
         bytes.extend_from_slice(&tip.cumulative_subsidy_issued.to_le_bytes());
+        bytes.extend_from_slice(parent_hash);
         bytes.extend_from_slice(&payload_len.to_le_bytes());
         bytes.extend_from_slice(&payload);
         if bytes.len() > MAX_REORG_UNDO_BUNDLE_BYTES {
@@ -923,7 +925,7 @@ fn encode_reorganization_undo_bundle(
 
 fn decode_reorganization_undo_bundle(
     bytes: &[u8],
-) -> Result<Vec<(ChainTip, BlockUndo)>, UtxoStoreError> {
+) -> Result<Vec<(ChainTip, [u8; 32], BlockUndo)>, UtxoStoreError> {
     if bytes.len() > MAX_REORG_UNDO_BUNDLE_BYTES || bytes.len() < 16
         || &bytes[..8] != REORG_UNDO_BUNDLE_MAGIC
     {
@@ -942,14 +944,15 @@ fn decode_reorganization_undo_bundle(
     let mut hashes = std::collections::BTreeSet::new();
     let mut previous_height: Option<u64> = None;
     for _ in 0..count {
-        let fixed_end = cursor.checked_add(60)
+        let fixed_end = cursor.checked_add(92)
             .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
         let fixed = bytes.get(cursor..fixed_end)
             .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
         let height = u64::from_le_bytes(fixed[0..8].try_into().unwrap());
         let hash: [u8; 32] = fixed[8..40].try_into().unwrap();
         let cumulative_subsidy_issued = u128::from_le_bytes(fixed[40..56].try_into().unwrap());
-        let payload_len = u32::from_le_bytes(fixed[56..60].try_into().unwrap()) as usize;
+        let parent_hash: [u8; 32] = fixed[56..88].try_into().unwrap();
+        let payload_len = u32::from_le_bytes(fixed[88..92].try_into().unwrap()) as usize;
         cursor = fixed_end;
         let payload_end = cursor.checked_add(payload_len)
             .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
@@ -962,7 +965,7 @@ fn decode_reorganization_undo_bundle(
         }
         previous_height = Some(height);
         let undo = BlockUndo::deserialize(payload)?;
-        entries.push((ChainTip { height, hash, cumulative_subsidy_issued }, undo));
+        entries.push((ChainTip { height, hash, cumulative_subsidy_issued }, parent_hash, undo));
         cursor = payload_end;
     }
     if cursor != bytes.len() {
@@ -1079,7 +1082,7 @@ impl ChainstateJournal {
             }
             if record.undo_payload.starts_with(REORG_UNDO_BUNDLE_MAGIC) {
                 let entries = decode_reorganization_undo_bundle(&record.undo_payload)?;
-                if let Some((tip, undo)) = entries.into_iter().find(|(tip, _)| tip.hash == expected_tip.hash) {
+                if let Some((tip, undo)) = entries.into_iter().find(|(tip, _, _)| tip.hash == expected_tip.hash) {
                     if tip != expected_tip {
                         return Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch));
                     }
@@ -1302,6 +1305,57 @@ impl ChainstateJournal {
     /// durably append the v2 after-image before publishing it in memory.
     /// The caller supplies the parent tip metadata obtained from validated
     /// block-chain state; this method checks it against the undo transition.
+    fn undo_for_tip_in_history(
+        history: &[MixedJournalRecord],
+        expected_tip: ChainTip,
+    ) -> Result<BlockUndo, UtxoStoreError> {
+        for record in history.iter().rev() {
+            if record.undo_payload.starts_with(REORG_UNDO_BUNDLE_MAGIC) {
+                if let Some((tip, _, undo)) = decode_reorganization_undo_bundle(&record.undo_payload)?
+                    .into_iter()
+                    .find(|(tip, _, _)| tip.hash == expected_tip.hash)
+                {
+                    if tip != expected_tip {
+                        return Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch));
+                    }
+                    return Ok(undo);
+                }
+            } else if record.resulting_tip.hash == expected_tip.hash && !record.undo_payload.is_empty() {
+                if record.resulting_tip != expected_tip {
+                    return Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch));
+                }
+                return Ok(BlockUndo::deserialize(&record.undo_payload)?);
+            }
+        }
+        Err(UtxoStoreError::Journal(JournalError::UndoNotFound))
+    }
+
+    fn parent_hash_for_tip_in_history(
+        history: &[MixedJournalRecord],
+        expected_tip: ChainTip,
+    ) -> Result<[u8; 32], UtxoStoreError> {
+        for record in history.iter().rev() {
+            if record.undo_payload.starts_with(REORG_UNDO_BUNDLE_MAGIC) {
+                if let Some((tip, parent_hash, _)) =
+                    decode_reorganization_undo_bundle(&record.undo_payload)?
+                        .into_iter()
+                        .find(|(tip, _, _)| tip.hash == expected_tip.hash)
+                {
+                    if tip != expected_tip {
+                        return Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch));
+                    }
+                    return Ok(parent_hash);
+                }
+            }
+            if record.resulting_tip == expected_tip {
+                if let Some(parent) = record.previous_tip {
+                    return Ok(parent.hash);
+                }
+            }
+        }
+        Err(UtxoStoreError::Journal(JournalError::UndoNotFound))
+    }
+
     pub(crate) fn disconnect_tip_and_commit_v2(
         path: impl AsRef<Path>,
         active_utxos: &mut UtxoSet,
@@ -1329,25 +1383,18 @@ impl ChainstateJournal {
             hash: resulting_parent_hash,
             cumulative_subsidy_issued: resulting_cumulative_subsidy_issued,
         };
-        let active_tip_record = history
-            .iter()
-            .rev()
-            .find(|record| {
-                record.kind == TransitionKind::Connect
-                    && record.resulting_tip.height == current.height
-                    && record.resulting_tip.hash == current.block_hash
-            })
-            .ok_or(UtxoStoreError::Journal(JournalError::ParentHashMismatch))?;
-        if active_tip_record.previous_tip != Some(expected_parent) {
+        let active_tip = ChainTip {
+            height: current.height,
+            hash: current.block_hash,
+            cumulative_subsidy_issued: current.cumulative_subsidy_issued,
+        };
+        let recorded_parent_hash = Self::parent_hash_for_tip_in_history(&history, active_tip)?;
+        if recorded_parent_hash != expected_parent.hash {
             return Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch));
         }
-        let parent_record = history
-            .iter()
-            .rev()
-            .find(|record| record.resulting_tip == expected_parent)
-            .ok_or(UtxoStoreError::Journal(JournalError::ParentHashMismatch))?;
-        let parent_undo_payload = parent_record.undo_payload.clone();
-        let undo = current.decode_undo()?;
+        let undo = Self::undo_for_tip_in_history(&history, active_tip)?;
+        let parent_undo = Self::undo_for_tip_in_history(&history, expected_parent)?;
+        let parent_undo_payload = parent_undo.serialize()?;
         let mut staged = active_utxos.clone();
         staged.disconnect_transactions(&undo)?;
         let transition = ChainstateTransition {
