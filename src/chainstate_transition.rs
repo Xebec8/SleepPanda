@@ -526,6 +526,46 @@ mod tests {
     }
 
     #[test]
+    fn disconnect_rejects_invalid_parent_hash_same_tip_zero_hash_and_subsidy_increase() {
+        let previous = tip(10, 1, 50);
+        let valid_parent = tip(9, 2, 45);
+        let mut disconnect = ChainstateTransition {
+            sequence: 2,
+            kind: TransitionKind::Disconnect,
+            previous_tip: Some(previous),
+            transition_parent_hash: valid_parent.hash,
+            resulting_tip: valid_parent,
+        };
+
+        disconnect.transition_parent_hash = [3; 32];
+        assert_eq!(
+            disconnect.validate_after(Some(1), Some(previous)),
+            Err(TransitionError::HashDiscontinuity)
+        );
+
+        disconnect.transition_parent_hash = previous.hash;
+        disconnect.resulting_tip = tip(9, 1, 45);
+        assert_eq!(
+            disconnect.validate_after(Some(1), Some(previous)),
+            Err(TransitionError::HashDiscontinuity)
+        );
+
+        disconnect.transition_parent_hash = [0; 32];
+        disconnect.resulting_tip = tip(9, 0, 45);
+        assert_eq!(
+            disconnect.validate_after(Some(1), Some(previous)),
+            Err(TransitionError::HashDiscontinuity)
+        );
+
+        disconnect.transition_parent_hash = valid_parent.hash;
+        disconnect.resulting_tip = tip(9, 2, 51);
+        assert_eq!(
+            disconnect.validate_after(Some(1), Some(previous)),
+            Err(TransitionError::SubsidyIncreasedOnDisconnect)
+        );
+    }
+
+    #[test]
     fn rejects_connect_with_wrong_parent_hash() {
         let previous = tip(4, 1, 20);
         let connect = ChainstateTransition {
