@@ -1019,6 +1019,11 @@ fn decode_reorganization_undo_bundle(
         return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
     }
     let mut cursor = 16usize;
+    let fixed_bytes = if version == 1 { 60 } else { 92 };
+    // Do not reserve entries that cannot possibly fit in the remaining frame.
+    if count > (bytes.len() - cursor) / fixed_bytes {
+        return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+    }
     let mut entries = Vec::with_capacity(count);
     let mut hashes = std::collections::BTreeSet::new();
     let mut previous_height: Option<u64> = None;
@@ -3077,6 +3082,15 @@ mod journal_tests {
                 "truncated bundle unexpectedly accepted at byte {end}"
             );
         }
+    }
+
+    #[test]
+    fn reorganization_bundle_decoder_rejects_impossible_count_before_allocation() {
+        let mut bundle = Vec::new();
+        bundle.extend_from_slice(REORG_UNDO_BUNDLE_MAGIC);
+        bundle.extend_from_slice(&REORG_UNDO_BUNDLE_VERSION.to_le_bytes());
+        bundle.extend_from_slice(&(MAX_REORG_UNDO_BUNDLE_ITEMS as u32).to_le_bytes());
+        assert!(decode_reorganization_undo_bundle(&bundle).is_err());
     }
 
     #[test]
