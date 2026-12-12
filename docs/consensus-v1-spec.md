@@ -189,6 +189,21 @@ A reorganization MUST disconnect the old branch and connect the new branch using
 
 ### 11.2 Parameters not settled by the ten approvals
 
+#### Retarget sampling decision record (not yet approved)
+
+The current code implements a Bitcoin-style boundary proposal:
+
+- A retarget is due when the candidate height is an exact multiple of the interval (currently 2,016).
+- For candidate height 2,016, the measured endpoints are the timestamp of its parent at height 2,015 and the timestamp of the ancestor at height 0.
+- The measured elapsed time therefore covers 2,015 timestamp gaps, while the current target-timespan proposal is 2,016 × 60 = 120,960 seconds.
+- The same pattern repeats at later boundaries. Timestamp selection follows the candidate's exact parent branch.
+
+This is the familiar Bitcoin boundary convention: the interval constant describes the number of blocks in the epoch, while the timestamp difference between the sampled endpoint blocks spans one fewer gap. It is not an arithmetic off-by-one in the timestamp subtraction. Nevertheless, it is a consensus choice and must not be frozen merely because the prototype currently implements it.
+
+The alternative is to define retarget epochs by exactly 2,016 elapsed gaps. One straightforward formulation would place the first retarget at candidate height 2,017, measuring from parent height 2,016 back to height 0, and then repeat every 2,016 candidates. That shifts the first boundary by one block and changes all later boundary heights relative to the current prototype.
+
+Before selecting either convention, the project owner must approve all of the following together: first retarget candidate height, subsequent boundary rule, sampled endpoint heights, target-timespan denominator, treatment of missing/early-chain history, and clamp/rounding behavior. Tests must pin the first two boundaries and at least one fork-specific boundary. No production consensus value is selected by this decision record.
+
 The following remain separate decisions or engineering launch gates and are not invented by this document:
 
 - confirmation of the proposed maximum 256-bit network proof-of-work limit (`ff` repeated 32 times) and its permitted use only as a development/initial profile; this value accepts every possible 256-bit digest and MUST NOT be treated as a secure public-network launch difficulty;
