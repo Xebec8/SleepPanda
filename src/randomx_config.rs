@@ -1,8 +1,9 @@
 //! Consensus-facing configuration for evaluating RandomX v2.
 //!
 //! These constants pin the current *candidate* implementation and input
-//! contract. They do not mean the RandomX C++ library is linked yet, and
-//! changing this candidate after launch would require a consensus upgrade.
+//! contract. The native RandomX library is linked by the build script, but
+//! this candidate profile is not yet a frozen network-consensus parameter set.
+//! Changing the profile after launch would require a consensus upgrade.
 
 use crate::pow::Hash256;
 
