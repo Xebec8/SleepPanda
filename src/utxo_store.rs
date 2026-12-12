@@ -847,9 +847,23 @@ impl ChainstateJournal {
     pub fn recover_mixed(
         path: impl AsRef<Path>,
     ) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
+        Self::with_recovered_mixed(path, Ok)
+    }
+
+    /// Keep the journal's exclusive lock held while the caller validates the
+    /// recovered checkpoint against other durable state. Writers using this
+    /// journal API cannot append a newer checkpoint during that validation.
+    pub fn with_recovered_mixed<R, E, F>(
+        path: impl AsRef<Path>,
+        validate: F,
+    ) -> Result<Result<R, E>, UtxoStoreError>
+    where
+        F: FnOnce(Option<RecoveredChainstate>) -> Result<R, E>,
+    {
         let path = path.as_ref();
         let _lock = acquire_journal_lock(path)?;
-        Self::recover_mixed_unlocked(path)
+        let checkpoint = Self::recover_mixed_unlocked(path)?;
+        Ok(validate(checkpoint))
     }
 
     fn recover_mixed_unlocked(path: &Path) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {

@@ -67,6 +67,18 @@ pub struct BlockStore {
 }
 
 impl BlockStore {
+    /// Hold an exclusive store-wide lock while taking a consistent recovery
+    /// snapshot. All writes through this API acquire the same lock first.
+    pub fn lock_exclusive(&self) -> Result<File, BlockStoreIoError> {
+        let lock = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .open(self.directory.join(".store.lock"))?;
+        lock.lock()?;
+        Ok(lock)
+    }
+
     pub fn open(directory: impl AsRef<Path>) -> Result<Self, BlockStoreIoError> {
         fs::create_dir_all(directory.as_ref())?;
         if !directory.as_ref().is_dir() {
@@ -91,6 +103,9 @@ impl BlockStore {
         if payload.is_empty() || payload.len() > max_payload_bytes {
             return Err(BlockStoreError::PayloadTooLarge.into());
         }
+        // Serialize inserts against a whole-store recovery scan. The lock file
+        // is stable across processes and is never renamed or removed.
+        let _store_lock = self.lock_exclusive()?;
         let destination = self.block_path(block_id);
         let lock = OpenOptions::new()
             .create(true)

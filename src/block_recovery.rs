@@ -621,15 +621,21 @@ where
         Option<&IndexedBlock>,
     ) -> Result<(IndexedBlock, BlockUndo), E>,
 {
-    let checkpoint = ChainstateJournal::recover_mixed(journal_path)?
-        .ok_or(BlockRecoveryError::JournalCheckpointMissing)?;
-    recover_validated_chainstate(
-        store,
-        genesis_id,
-        limits,
-        transaction_limits,
-        initial_utxos,
-        &checkpoint,
-        validate_and_apply,
-    )
+    // Lock order is block store, then journal. Block inserts and journal
+    // transitions are excluded until the checkpoint has been fully replayed.
+    let _store_lock = store.lock_exclusive()?;
+    ChainstateJournal::with_recovered_mixed(journal_path, |checkpoint| {
+        let checkpoint =
+            checkpoint.ok_or(BlockRecoveryError::JournalCheckpointMissing)?;
+        recover_validated_chainstate(
+            store,
+            genesis_id,
+            limits,
+            transaction_limits,
+            initial_utxos,
+            &checkpoint,
+            validate_and_apply,
+        )
+    })?
+    .map_err(BlockRecoveryError::Validation)?
 }
