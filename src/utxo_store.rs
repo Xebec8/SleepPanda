@@ -3120,7 +3120,7 @@ mod journal_tests {
             .copy_from_slice(&8u64.to_le_bytes());
         invalid.push(discontinuous_height);
 
-        let mut trailing_bytes = bundle;
+        let mut trailing_bytes = bundle.clone();
         trailing_bytes.push(0);
         invalid.push(trailing_bytes);
 
