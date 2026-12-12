@@ -931,9 +931,9 @@ mod tests {
 
         assert!(matches!(
             result,
-            Err(ReorganizationCommitError::Journal(
-                UtxoStoreError::Journal(crate::utxo_store::JournalError::CorruptRecord)
-            ))
+            Err(ReorganizationCommitError::Journal(UtxoStoreError::Journal(
+                crate::utxo_store::JournalError::CorruptRecord
+            )))
         ));
         assert_eq!(active, original);
         assert!(!journal.exists());
