@@ -447,6 +447,35 @@ mod tests {
     }
 
     #[test]
+    fn connect_rejects_sequence_and_height_overflow() {
+        let previous = tip(u64::MAX, 1, 50);
+        let connect = ChainstateTransition {
+            sequence: 1,
+            kind: TransitionKind::Connect,
+            previous_tip: Some(previous),
+            transition_parent_hash: previous.hash,
+            resulting_tip: tip(0, 2, 55),
+        };
+        assert_eq!(
+            connect.validate_after(Some(0), Some(previous)),
+            Err(TransitionError::HeightDiscontinuity)
+        );
+
+        let previous = tip(10, 1, 50);
+        let connect = ChainstateTransition {
+            sequence: 0,
+            kind: TransitionKind::Connect,
+            previous_tip: Some(previous),
+            transition_parent_hash: previous.hash,
+            resulting_tip: tip(11, 2, 55),
+        };
+        assert_eq!(
+            connect.validate_after(Some(u64::MAX), Some(previous)),
+            Err(TransitionError::SequenceDiscontinuity)
+        );
+    }
+
+    #[test]
     fn connect_advances_height_and_journal_sequence() {
         let previous = tip(100, 1, 500);
         let connect = ChainstateTransition {
