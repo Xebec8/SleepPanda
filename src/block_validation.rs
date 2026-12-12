@@ -178,8 +178,14 @@ pub fn validate_and_connect_block<E: PowEngine>(
 
 /// Validate a block on staged state, durably journal it, then publish the
 /// resulting UTXO set and branch-index entry to the caller.
+///
+/// This journal-only primitive is crate-private deliberately: production block
+/// acceptance must go through `validate_store_and_commit_block`, which persists
+/// the immutable body and holds the block-store lock through the journal append.
+/// Exposing this function publicly would allow callers to select a tip whose
+/// body is absent from durable block storage.
 #[allow(clippy::too_many_arguments)]
-pub fn validate_connect_and_commit_block<E: PowEngine>(
+pub(crate) fn validate_connect_and_commit_block<E: PowEngine>(
     engine: &E,
     index: &mut BranchBlockIndex,
     active_utxos: &mut UtxoSet,
