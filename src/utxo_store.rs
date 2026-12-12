@@ -6,7 +6,7 @@
 //! metadata, block undo records, or a chain tip.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -22,6 +22,7 @@ const CHECKSUM_BYTES: usize = 8;
 const MAX_RECORDS: u64 = 10_000_000;
 const MAX_SCRIPT_BYTES: usize = 1_048_576;
 const MAX_SNAPSHOT_BYTES: u64 = 1_073_741_824;
+const MAX_JOURNAL_BYTES: u64 = MAX_SNAPSHOT_BYTES * 10;
 
 /// Snapshot decoding failures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +104,23 @@ impl JournalSync for File {
 fn append_synced_frame<W: JournalSync>(writer: &mut W, frame: &[u8]) -> io::Result<()> {
     writer.write_all(frame)?;
     writer.sync_data()
+}
+
+/// Read a journal without allowing a concurrent file growth to bypass its size cap.
+fn read_bounded_journal(path: &Path) -> Result<Vec<u8>, UtxoStoreError> {
+    let metadata = fs::metadata(path)?;
+    if metadata.len() > MAX_JOURNAL_BYTES {
+        return Err(UtxoStoreError::Journal(JournalError::InvalidLength));
+    }
+    let read_limit = MAX_JOURNAL_BYTES
+        .checked_add(1)
+        .ok_or(UtxoStoreError::Journal(JournalError::InvalidLength))?;
+    let mut bytes = Vec::new();
+    File::open(path)?.take(read_limit).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_JOURNAL_BYTES {
+        return Err(UtxoStoreError::Journal(JournalError::InvalidLength));
+    }
+    Ok(bytes)
 }
 
 fn acquire_journal_lock(path: &Path) -> io::Result<File> {
@@ -1131,11 +1149,7 @@ impl ChainstateJournal {
         if !path.exists() {
             return Ok(None);
         }
-        let metadata = fs::metadata(path)?;
-        if metadata.len() > MAX_SNAPSHOT_BYTES.saturating_mul(10) {
-            return Err(UtxoStoreError::Journal(JournalError::InvalidLength));
-        }
-        let bytes = fs::read(path)?;
+        let bytes = read_bounded_journal(path)?;
         let (records, valid_end) = scan_mixed_journal(&bytes)?;
         if valid_end < bytes.len() {
             let file = OpenOptions::new().write(true).open(path)?;
@@ -1183,7 +1197,7 @@ impl ChainstateJournal {
     ) -> Result<BlockUndo, UtxoStoreError> {
         let path = path.as_ref();
         let _lock = acquire_journal_lock(path)?;
-        let bytes = fs::read(path)?;
+        let bytes = read_bounded_journal(path)?;
         let (records, valid_end) = scan_mixed_journal(&bytes)?;
         if valid_end != bytes.len() {
             return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
@@ -1399,7 +1413,7 @@ impl ChainstateJournal {
         // Require the common ancestor's exact metadata to be represented in
         // the retained journal. The block index must additionally prove that
         // it is an ancestor of both branch tips.
-        let journal_bytes = fs::read(path)?;
+        let journal_bytes = read_bounded_journal(path)?;
         let (history, _) = scan_mixed_journal(&journal_bytes)?;
         if !history
             .iter()
@@ -1540,7 +1554,7 @@ impl ChainstateJournal {
         }
         // A checkpoint is not disconnectable: require the exact parent
         // tip to exist in retained history and use its recorded subsidy/undo.
-        let journal_bytes = fs::read(path)?;
+        let journal_bytes = read_bounded_journal(path)?;
         let (history, _) = scan_mixed_journal(&journal_bytes)?;
         let expected_parent = ChainTip {
             height: resulting_parent_height,
