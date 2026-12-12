@@ -883,7 +883,7 @@ pub enum JournalError {
 }
 
 const REORG_UNDO_BUNDLE_MAGIC: &[u8; 8] = b"SPNDURB1";
-const REORG_UNDO_BUNDLE_VERSION: u32 = 1;
+const REORG_UNDO_BUNDLE_VERSION: u32 = 2;
 const MAX_REORG_UNDO_BUNDLE_ITEMS: usize = 100_000;
 const MAX_REORG_UNDO_BUNDLE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -932,7 +932,7 @@ fn decode_reorganization_undo_bundle(
         return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
     }
     let version = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
-    if version != REORG_UNDO_BUNDLE_VERSION {
+    if version != 1 && version != REORG_UNDO_BUNDLE_VERSION {
         return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
     }
     let count = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
@@ -944,15 +944,19 @@ fn decode_reorganization_undo_bundle(
     let mut hashes = std::collections::BTreeSet::new();
     let mut previous_height: Option<u64> = None;
     for _ in 0..count {
-        let fixed_end = cursor.checked_add(92)
+        let fixed_bytes = if version == 1 { 60 } else { 92 };
+        let fixed_end = cursor.checked_add(fixed_bytes)
             .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
         let fixed = bytes.get(cursor..fixed_end)
             .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
         let height = u64::from_le_bytes(fixed[0..8].try_into().unwrap());
         let hash: [u8; 32] = fixed[8..40].try_into().unwrap();
         let cumulative_subsidy_issued = u128::from_le_bytes(fixed[40..56].try_into().unwrap());
-        let parent_hash: [u8; 32] = fixed[56..88].try_into().unwrap();
-        let payload_len = u32::from_le_bytes(fixed[88..92].try_into().unwrap()) as usize;
+        let (parent_hash, payload_len) = if version == 1 {
+            ([0; 32], u32::from_le_bytes(fixed[56..60].try_into().unwrap()) as usize)
+        } else {
+            (fixed[56..88].try_into().unwrap(), u32::from_le_bytes(fixed[88..92].try_into().unwrap()) as usize)
+        };
         cursor = fixed_end;
         let payload_end = cursor.checked_add(payload_len)
             .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
@@ -1082,7 +1086,7 @@ impl ChainstateJournal {
             }
             if record.undo_payload.starts_with(REORG_UNDO_BUNDLE_MAGIC) {
                 let entries = decode_reorganization_undo_bundle(&record.undo_payload)?;
-                if let Some((tip, undo)) = entries.into_iter().find(|(tip, _, _)| tip.hash == expected_tip.hash) {
+                if let Some((tip, _, undo)) = entries.into_iter().find(|(tip, _, _)| tip.hash == expected_tip.hash) {
                     if tip != expected_tip {
                         return Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch));
                     }
