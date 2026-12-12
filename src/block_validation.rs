@@ -833,4 +833,79 @@ mod tests {
         ));
         assert_eq!(utxos, before);
     }
+
+    struct AcceptFork;
+    impl PowEngine for AcceptFork {
+        type Error = Infallible;
+        fn hash(&self, _key: &[u8], _input: &[u8]) -> Result<Hash256, Self::Error> {
+            Ok([9; 32])
+        }
+    }
+
+    #[test]
+    fn validates_timestamp_against_candidate_fork_not_competing_tip() {
+        let mut index = BranchBlockIndex::new();
+        index
+            .insert_genesis(IndexedBlock {
+                hash: [1; 32],
+                parent_hash: [0; 32],
+                height: 0,
+                timestamp: 1_000,
+                target: [0xff; 32],
+                cumulative_subsidy_issued: 0,
+            })
+            .unwrap();
+        index
+            .insert_validated_child(IndexedBlock {
+                hash: [2; 32],
+                parent_hash: [1; 32],
+                height: 1,
+                timestamp: 1_100,
+                target: [0xff; 32],
+                cumulative_subsidy_issued: 0,
+            })
+            .unwrap();
+        // This competing branch has a later timestamp, but is not the
+        // candidate's parent and must not influence its median-time-past.
+        index
+            .insert_validated_child(IndexedBlock {
+                hash: [3; 32],
+                parent_hash: [1; 32],
+                height: 1,
+                timestamp: 5_000,
+                target: [0xff; 32],
+                cumulative_subsidy_issued: 0,
+            })
+            .unwrap();
+
+        let transactions = vec![coinbase()];
+        let txid = transaction_id(&transactions[0], params().transaction_limits).unwrap();
+        let header = BlockHeader {
+            version: 1,
+            previous_block_hash: [2; 32],
+            transaction_merkle_root: transaction_merkle_root(&[txid]).unwrap(),
+            timestamp: 1_101,
+            target: [0xff; 32],
+            nonce: 0,
+        };
+        let mut utxos = UtxoSet::new();
+        let connected = validate_and_connect_block(
+            &AcceptFork,
+            &index,
+            &mut utxos,
+            &header,
+            &transactions,
+            &params(),
+            1_101,
+            &[0x51; NETWORK_ID_LENGTH],
+        )
+        .unwrap();
+
+        assert_eq!(connected.block_hash, [9; 32]);
+        assert_eq!(connected.height, 2);
+        assert!(utxos.get(&OutPoint {
+            transaction_id: txid,
+            output_index: 0,
+        }).is_some());
+    }
 }
