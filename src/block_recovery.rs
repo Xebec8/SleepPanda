@@ -403,6 +403,7 @@ mod tests {
         let genesis = [1; 32];
         let selected = [2; 32];
         let sibling = [3; 32];
+        let uncommitted_tip = [4; 32];
         store
             .put_block(&genesis, &block([0; 32], 1), limits())
             .unwrap();
@@ -411,6 +412,9 @@ mod tests {
             .unwrap();
         store
             .put_block(&sibling, &block(genesis, 3), limits())
+            .unwrap();
+        store
+            .put_block(&uncommitted_tip, &block(sibling, 4), limits())
             .unwrap();
 
         let mut expected = UtxoSet::new();
@@ -473,8 +477,11 @@ mod tests {
         .unwrap();
 
         assert_eq!(recovered.utxos, expected);
+        assert_eq!(recovered.active_tip.hash, selected);
+        assert_eq!(recovered.active_tip.height, 1);
         assert!(recovered.index.get(&selected).is_some());
         assert!(recovered.index.get(&sibling).is_some());
+        assert!(recovered.index.get(&uncommitted_tip).is_some());
         fs::remove_dir_all(path).unwrap();
     }
 
@@ -580,7 +587,11 @@ mod tests {
 /// Fully staged result of replaying stored blocks from a trusted genesis prestate.
 #[derive(Debug)]
 pub struct RecoveredValidatedChainstate {
+    /// Metadata for every fully validated stored branch, including side branches.
     pub index: BranchBlockIndex,
+    /// The journal-selected active tip. Stored descendants not committed to the
+    /// journal remain indexed but do not become active during startup recovery.
+    pub active_tip: IndexedBlock,
     pub utxos: UtxoSet,
     pub tip_undo: BlockUndo,
 }
@@ -726,6 +737,7 @@ where
 
     Ok(RecoveredValidatedChainstate {
         index,
+        active_tip: tip,
         utxos: recovered_utxos,
         tip_undo,
     })
