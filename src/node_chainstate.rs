@@ -171,7 +171,8 @@ mod tests {
     use crate::chainstate_transition::ChainTip;
     use crate::header::BlockHeader;
     use crate::transaction::{Transaction, TxInput, TxOutput};
-    use crate::transaction_hash::{transaction_id, transaction_merkle_root};
+    use crate::transaction_hash::transaction_id;
+    use crate::merkle::transaction_merkle_root;
     use crate::transaction_hash::TransactionEncodingLimits;
     use crate::utxo_store::ChainstateJournal;
     use std::fs;
