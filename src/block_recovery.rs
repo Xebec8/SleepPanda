@@ -465,6 +465,31 @@ mod tests {
         assert_eq!(recovered.index.get(&genesis).unwrap().hash, genesis);
         fs::remove_dir_all(path).unwrap();
     }
+    #[test]
+    fn missing_journal_checkpoint_fails_before_consensus_replay() {
+        let path = directory();
+        let store = BlockStore::open(path.join("blocks")).unwrap();
+        let missing_journal = path.join("missing-chainstate.wal");
+
+        let result = recover_validated_chainstate_from_journal(
+            &store,
+            &missing_journal,
+            &[1; 32],
+            limits(),
+            tx_limits(),
+            &UtxoSet::new(),
+            |_, _, _, _, _| -> Result<(IndexedBlock, BlockUndo), &'static str> {
+                panic!("consensus replay must not run without a journal checkpoint")
+            },
+        );
+
+        assert!(matches!(
+            result,
+            Err(BlockRecoveryError::JournalCheckpointMissing)
+        ));
+        fs::remove_dir_all(path).unwrap();
+    }
+
 }
 
 /// Fully staged result of replaying stored blocks from a trusted genesis prestate.
