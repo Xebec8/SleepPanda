@@ -357,6 +357,85 @@ mod tests {
     }
 
     #[test]
+    fn consensus_recovery_accepts_valid_descendant_and_restores_checkpoint() {
+        let root = root();
+        let store = BlockStore::open(root.join("blocks")).unwrap();
+        let journal = root.join("chainstate.wal");
+        let genesis = [7; 32];
+        let child_id = [1; 32];
+        store
+            .put_block(&genesis, &genesis_block(), limits())
+            .unwrap();
+
+        let coinbase = Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: crate::block_transactions::COINBASE_NULL_OUTPOINT,
+                unlocking_data: vec![],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput {
+                value: 500_000_000,
+                locking_script: vec![0x51],
+            }],
+            lock_time: 0,
+        };
+        let txid = transaction_id(&coinbase, validation().transaction_limits).unwrap();
+        let child = Block {
+            header: BlockHeader {
+                version: 1,
+                previous_block_hash: genesis,
+                transaction_merkle_root: transaction_merkle_root(&[txid]).unwrap(),
+                timestamp: 1_700_000_001,
+                target: [0xff; 32],
+                nonce: 0,
+            },
+            transactions: vec![coinbase.serialize().unwrap()],
+        };
+        store.put_block(&child_id, &child, limits()).unwrap();
+
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal,
+            ChainTip {
+                height: 0,
+                hash: genesis,
+                cumulative_subsidy_issued: 0,
+            },
+            &UtxoSet::new(),
+        )
+        .unwrap();
+
+        let recovered = NodeChainstate::recover_with_consensus(
+            store,
+            &journal,
+            config(genesis),
+            &UtxoSet::new(),
+            &AcceptAll,
+            1_700_000_100,
+            |id, block, _transactions, _utxos| {
+                Ok::<_, &'static str>((
+                    IndexedBlock {
+                        hash: *id,
+                        parent_hash: block.header.previous_block_hash,
+                        height: 0,
+                        timestamp: block.header.timestamp,
+                        target: block.header.target,
+                        cumulative_subsidy_issued: 0,
+                    },
+                    BlockUndo::default(),
+                ))
+            },
+        )
+        .unwrap();
+
+        assert_eq!(recovered.active_tip().hash, genesis);
+        assert_eq!(recovered.active_tip().height, 0);
+        assert_eq!(recovered.index().get(&child_id).unwrap().height, 1);
+        assert!(recovered.utxos().is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn consensus_recovery_rejects_invalid_descendant_header() {
         let root = root();
         let store = BlockStore::open(root.join("blocks")).unwrap();
