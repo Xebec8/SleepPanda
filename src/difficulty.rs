@@ -662,6 +662,64 @@ mod tests {
     }
 
     #[test]
+    fn boundary_header_must_carry_retargeted_parent_branch_target() {
+        use crate::block_index::{BranchBlockIndex, IndexedBlock};
+
+        let mut index = BranchBlockIndex::new();
+        let make = |hash, parent, height, timestamp| IndexedBlock {
+            hash: [hash; 32],
+            parent_hash: [parent; 32],
+            height,
+            timestamp,
+            target: [0x20; 32],
+            cumulative_subsidy_issued: 0,
+        };
+        index
+            .insert_genesis(make(1, 0, 0, 1_000))
+            .unwrap();
+        index
+            .insert_validated_child(make(2, 1, 1, 1_060))
+            .unwrap();
+        index
+            .insert_validated_child(make(3, 2, 2, 1_180))
+            .unwrap();
+
+        let pow_limit = [0x60; 32];
+        let expected = expected_target_for_candidate_branch(
+            &index,
+            &[3; 32],
+            3,
+            3,
+            &pow_limit,
+            120,
+            4,
+        )
+        .unwrap();
+        assert_ne!(expected, [0x20; 32]);
+
+        let mut header = BlockHeader {
+            version: 1,
+            previous_block_hash: [3; 32],
+            transaction_merkle_root: [4; 32],
+            timestamp: 1_240,
+            target: [0x20; 32],
+            nonce: 0,
+        };
+        assert_eq!(
+            validate_candidate_header_target(&index, &header, 3, 3, &pow_limit, 120, 4),
+            Err(BranchRetargetError::HeaderTarget(
+                HeaderTargetError::UnexpectedTarget
+            ))
+        );
+
+        header.target = expected;
+        assert_eq!(
+            validate_candidate_header_target(&index, &header, 3, 3, &pow_limit, 120, 4),
+            Ok(())
+        );
+    }
+
+    #[test]
     fn parameterized_retarget_uses_explicit_network_parameters() {
         assert_eq!(
             retarget_with_params([1_000, 0, 0, 0], 30, LIMIT, 120, 4),
