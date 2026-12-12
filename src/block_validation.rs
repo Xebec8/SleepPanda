@@ -9,6 +9,7 @@ use crate::block_index::{BlockIndexError, BranchBlockIndex, IndexedBlock};
 use crate::block_transaction_transition::{
     apply_validated_block_transactions_with_context, BlockTransactionTransitionError,
 };
+use crate::block_transactions::{validate_block_transactions, BlockTransactionError};
 use crate::difficulty::{expected_target_for_candidate_branch, BranchRetargetError};
 use crate::header::{BlockHeader, HeaderTargetError};
 use crate::merkle::{transaction_merkle_root, MerkleError};
@@ -93,6 +94,13 @@ pub fn validate_and_connect_block<E: PowEngine>(
             header.version,
         ));
     }
+
+    // Reject malformed transaction structure before hashing transactions or
+    // invoking the proof-of-work engine. The transition layer repeats this
+    // check at its own public boundary.
+    validate_block_transactions(transactions).map_err(|error| {
+        BlockValidationError::BlockTransaction(BlockTransactionTransitionError::Structure(error))
+    })?;
     let parent = index
         .get(&header.previous_block_hash)
         .ok_or(BlockValidationError::UnknownParent)?;
@@ -758,6 +766,55 @@ mod tests {
                 &[0x51; NETWORK_ID_LENGTH],
             ),
             Err(BlockValidationError::MerkleRootMismatch)
+        ));
+        assert_eq!(utxos, before);
+    }
+
+    #[test]
+    fn rejects_malformed_transaction_structure_before_pow_or_state_mutation() {
+        struct MustNotHash;
+        impl PowEngine for MustNotHash {
+            type Error = Infallible;
+
+            fn hash(&self, _key: &[u8], _input: &[u8]) -> Result<Hash256, Self::Error> {
+                panic!("proof of work must not run for malformed transactions");
+            }
+        }
+
+        let index = index();
+        let mut malformed_coinbase = coinbase();
+        malformed_coinbase.version = 2;
+        let transactions = vec![malformed_coinbase];
+        let header = BlockHeader {
+            version: 1,
+            previous_block_hash: [1; 32],
+            transaction_merkle_root: [0; 32],
+            timestamp: 1_001,
+            target: [0xff; 32],
+            nonce: 0,
+        };
+        let mut utxos = UtxoSet::new();
+        let before = utxos.clone();
+
+        assert!(matches!(
+            validate_and_connect_block(
+                &MustNotHash,
+                &index,
+                &mut utxos,
+                &header,
+                &transactions,
+                &params(),
+                1_001,
+                &[0x51; NETWORK_ID_LENGTH],
+            ),
+            Err(BlockValidationError::BlockTransaction(
+                BlockTransactionTransitionError::Structure(
+                    BlockTransactionError::UnsupportedTransactionVersion {
+                        transaction_index: 0,
+                        version: 2,
+                    }
+                )
+            ))
         ));
         assert_eq!(utxos, before);
     }
