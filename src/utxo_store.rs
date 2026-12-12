@@ -246,6 +246,21 @@ impl UtxoStore {
     }
 }
 
+fn check_snapshot_growth(
+    current_len: usize,
+    additional_len: usize,
+    max_bytes: u64,
+) -> Result<(), SnapshotError> {
+    let final_len = current_len
+        .checked_add(additional_len)
+        .and_then(|length| length.checked_add(CHECKSUM_BYTES))
+        .ok_or(SnapshotError::LengthOverflow)?;
+    if u64::try_from(final_len).map_err(|_| SnapshotError::LengthOverflow)? > max_bytes {
+        return Err(SnapshotError::TooManyRecords);
+    }
+    Ok(())
+}
+
 fn encode_snapshot(set: &UtxoSet) -> Result<Vec<u8>, SnapshotError> {
     let count = u64::try_from(set.len()).map_err(|_| SnapshotError::LengthOverflow)?;
     if count > MAX_RECORDS {
@@ -255,11 +270,18 @@ fn encode_snapshot(set: &UtxoSet) -> Result<Vec<u8>, SnapshotError> {
     bytes.extend_from_slice(MAGIC);
     bytes.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
     bytes.extend_from_slice(&count.to_le_bytes());
+    check_snapshot_growth(bytes.len(), 0, MAX_SNAPSHOT_BYTES)?;
     for (outpoint, utxo) in set.snapshot_entries() {
         let script = &utxo.output.locking_script;
         if script.len() > MAX_SCRIPT_BYTES {
             return Err(SnapshotError::ScriptTooLarge);
         }
+        let origin_len = if utxo.coinbase_origin.is_some() { 41 } else { 1 };
+        let record_len = 48usize
+            .checked_add(script.len())
+            .and_then(|length| length.checked_add(origin_len))
+            .ok_or(SnapshotError::LengthOverflow)?;
+        check_snapshot_growth(bytes.len(), record_len, MAX_SNAPSHOT_BYTES)?;
         let script_len = u32::try_from(script.len()).map_err(|_| SnapshotError::LengthOverflow)?;
         bytes.extend_from_slice(&outpoint.transaction_id);
         bytes.extend_from_slice(&outpoint.output_index.to_le_bytes());
@@ -515,6 +537,15 @@ mod tests {
         };
         ChainstateJournal::append_v2_record(path, &connect).unwrap();
         (genesis, active)
+    }
+
+    #[test]
+    fn snapshot_growth_check_rejects_oversized_record_before_append() {
+        assert_eq!(
+            check_snapshot_growth(20, 12, 39),
+            Err(SnapshotError::TooManyRecords)
+        );
+        assert_eq!(check_snapshot_growth(20, 11, 39), Ok(()));
     }
 
     #[test]
