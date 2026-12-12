@@ -812,6 +812,79 @@ mod tests {
     }
 
     #[test]
+    fn failed_indexed_reorganization_keeps_active_state_and_journal_unchanged() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "sleep-panda-reorganization-failure-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let journal = directory.join("chainstate.wal");
+
+        let index = forked_index();
+        let mut active = test_utxos();
+        let original = active.clone();
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal,
+            ChainTip {
+                height: 0,
+                hash: [1; 32],
+                cumulative_subsidy_issued: 0,
+            },
+            &active,
+        )
+        .unwrap();
+        for (height, parent, hash) in [
+            (1, [1; 32], [2; 32]),
+            (2, [2; 32], [3; 32]),
+            (3, [3; 32], [4; 32]),
+        ] {
+            ChainstateJournal::append_block_commit_v2(
+                &journal,
+                height,
+                parent,
+                hash,
+                0,
+                &active,
+                &BlockUndo::default(),
+            )
+            .unwrap();
+        }
+        let before = ChainstateJournal::recover_mixed(&journal).unwrap().unwrap();
+
+        let result = stage_and_commit_indexed_reorganization(
+            &index,
+            &[4; 32],
+            &[7; 32],
+            &[0xff; 32],
+            &mut active,
+            &journal,
+            |_| Ok::<_, &'static str>(BlockUndo::default()),
+            |_, _, _| Err("replacement branch validation failed"),
+        );
+
+        assert!(matches!(
+            result,
+            Err(ReorganizationCommitError::Stage(
+                ReorganizationStageError::Connect("replacement branch validation failed")
+            ))
+        ));
+        assert_eq!(active, original);
+        let after = ChainstateJournal::recover_mixed(&journal).unwrap().unwrap();
+        assert_eq!(after.sequence, before.sequence);
+        assert_eq!(after.height, before.height);
+        assert_eq!(after.block_hash, before.block_hash);
+        assert_eq!(after.utxos, before.utxos);
+
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn planner_orders_disconnect_and_connect_paths() {
         let index = forked_index();
         let plan = plan_reorganization(&index, &[4; 32], &[7; 32]).unwrap();
