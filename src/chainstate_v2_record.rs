@@ -17,9 +17,11 @@ const MAX_SNAPSHOT_BYTES: u64 = 1_073_741_824;
 const MAX_UNDO_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Maximum encoded record size, including header and checksum.
-pub const MAX_V2_RECORD_BYTES: usize =
-    HEADER_BYTES + MAX_METADATA_BYTES + MAX_SNAPSHOT_BYTES as usize
-        + MAX_UNDO_BYTES as usize + CHECKSUM_BYTES;
+pub const MAX_V2_RECORD_BYTES: usize = HEADER_BYTES
+    + MAX_METADATA_BYTES
+    + MAX_SNAPSHOT_BYTES as usize
+    + MAX_UNDO_BYTES as usize
+    + CHECKSUM_BYTES;
 
 /// One complete version-2 chainstate transition envelope.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,10 +61,14 @@ impl ChainstateV2Record {
         if metadata.len() > MAX_METADATA_BYTES {
             return Err(V2RecordError::MetadataTooLarge);
         }
-        if u64::try_from(self.snapshot.len()).map_err(|_| V2RecordError::LengthOverflow)? > MAX_SNAPSHOT_BYTES {
+        if u64::try_from(self.snapshot.len()).map_err(|_| V2RecordError::LengthOverflow)?
+            > MAX_SNAPSHOT_BYTES
+        {
             return Err(V2RecordError::SnapshotTooLarge);
         }
-        if u64::try_from(self.undo_payload.len()).map_err(|_| V2RecordError::LengthOverflow)? > MAX_UNDO_BYTES {
+        if u64::try_from(self.undo_payload.len()).map_err(|_| V2RecordError::LengthOverflow)?
+            > MAX_UNDO_BYTES
+        {
             return Err(V2RecordError::UndoTooLarge);
         }
 
@@ -76,12 +82,12 @@ impl ChainstateV2Record {
             return Err(V2RecordError::LengthOverflow);
         }
 
-        let metadata_len = u32::try_from(metadata.len())
-            .map_err(|_| V2RecordError::LengthOverflow)?;
-        let snapshot_len = u64::try_from(self.snapshot.len())
-            .map_err(|_| V2RecordError::LengthOverflow)?;
-        let undo_len = u64::try_from(self.undo_payload.len())
-            .map_err(|_| V2RecordError::LengthOverflow)?;
+        let metadata_len =
+            u32::try_from(metadata.len()).map_err(|_| V2RecordError::LengthOverflow)?;
+        let snapshot_len =
+            u64::try_from(self.snapshot.len()).map_err(|_| V2RecordError::LengthOverflow)?;
+        let undo_len =
+            u64::try_from(self.undo_payload.len()).map_err(|_| V2RecordError::LengthOverflow)?;
 
         let mut bytes = Vec::with_capacity(total);
         bytes.extend_from_slice(MAGIC);
@@ -135,10 +141,9 @@ impl ChainstateV2Record {
         if undo_len > MAX_UNDO_BYTES {
             return Err(V2RecordError::UndoTooLarge);
         }
-        let snapshot_len = usize::try_from(snapshot_len)
-            .map_err(|_| V2RecordError::LengthOverflow)?;
-        let undo_len =
-            usize::try_from(undo_len).map_err(|_| V2RecordError::LengthOverflow)?;
+        let snapshot_len =
+            usize::try_from(snapshot_len).map_err(|_| V2RecordError::LengthOverflow)?;
+        let undo_len = usize::try_from(undo_len).map_err(|_| V2RecordError::LengthOverflow)?;
         let payload_end = bytes.len() - CHECKSUM_BYTES;
         let expected_end = cursor
             .checked_add(metadata_len)
@@ -158,7 +163,11 @@ impl ChainstateV2Record {
         let snapshot = bytes[cursor..cursor + snapshot_len].to_vec();
         cursor += snapshot_len;
         let undo_payload = bytes[cursor..cursor + undo_len].to_vec();
-        Ok(Self { transition, snapshot, undo_payload })
+        Ok(Self {
+            transition,
+            snapshot,
+            undo_payload,
+        })
     }
 }
 
@@ -166,14 +175,18 @@ fn read_u32(bytes: &[u8], cursor: &mut usize) -> Result<u32, V2RecordError> {
     let end = cursor.checked_add(4).ok_or(V2RecordError::LengthOverflow)?;
     let slice = bytes.get(*cursor..end).ok_or(V2RecordError::Truncated)?;
     *cursor = end;
-    Ok(u32::from_le_bytes(slice.try_into().map_err(|_| V2RecordError::Truncated)?))
+    Ok(u32::from_le_bytes(
+        slice.try_into().map_err(|_| V2RecordError::Truncated)?,
+    ))
 }
 
 fn read_u64(bytes: &[u8], cursor: &mut usize) -> Result<u64, V2RecordError> {
     let end = cursor.checked_add(8).ok_or(V2RecordError::LengthOverflow)?;
     let slice = bytes.get(*cursor..end).ok_or(V2RecordError::Truncated)?;
     *cursor = end;
-    Ok(u64::from_le_bytes(slice.try_into().map_err(|_| V2RecordError::Truncated)?))
+    Ok(u64::from_le_bytes(
+        slice.try_into().map_err(|_| V2RecordError::Truncated)?,
+    ))
 }
 
 // Accidental-corruption checksum only; not a cryptographic authenticator.
@@ -183,36 +196,51 @@ fn checksum64(bytes: &[u8]) -> u64 {
     })
 }
 
-
 impl ChainstateV2Record {
     /// Determine the complete encoded record length from its fixed header.
     /// A journal scanner can use this before allocating or decoding a payload.
     pub fn encoded_len_from_prefix(prefix: &[u8]) -> Result<usize, V2RecordError> {
-        if prefix.len() < HEADER_BYTES { return Err(V2RecordError::Truncated); }
-        if &prefix[..8] != MAGIC { return Err(V2RecordError::InvalidMagic); }
+        if prefix.len() < HEADER_BYTES {
+            return Err(V2RecordError::Truncated);
+        }
+        if &prefix[..8] != MAGIC {
+            return Err(V2RecordError::InvalidMagic);
+        }
         let mut cursor = 8usize;
         let version = read_u32(prefix, &mut cursor)?;
-        if version != VERSION { return Err(V2RecordError::UnsupportedVersion(version)); }
+        if version != VERSION {
+            return Err(V2RecordError::UnsupportedVersion(version));
+        }
         let metadata_len = read_u32(prefix, &mut cursor)? as usize;
         let snapshot_len = read_u64(prefix, &mut cursor)?;
         let undo_len = read_u64(prefix, &mut cursor)?;
-        if metadata_len > MAX_METADATA_BYTES { return Err(V2RecordError::MetadataTooLarge); }
-        if snapshot_len > MAX_SNAPSHOT_BYTES { return Err(V2RecordError::SnapshotTooLarge); }
-        if undo_len > MAX_UNDO_BYTES { return Err(V2RecordError::UndoTooLarge); }
+        if metadata_len > MAX_METADATA_BYTES {
+            return Err(V2RecordError::MetadataTooLarge);
+        }
+        if snapshot_len > MAX_SNAPSHOT_BYTES {
+            return Err(V2RecordError::SnapshotTooLarge);
+        }
+        if undo_len > MAX_UNDO_BYTES {
+            return Err(V2RecordError::UndoTooLarge);
+        }
         let total = HEADER_BYTES
             .checked_add(metadata_len)
             .and_then(|n| n.checked_add(usize::try_from(snapshot_len).ok()?))
             .and_then(|n| n.checked_add(usize::try_from(undo_len).ok()?))
             .and_then(|n| n.checked_add(CHECKSUM_BYTES))
             .ok_or(V2RecordError::LengthOverflow)?;
-        if total > MAX_V2_RECORD_BYTES { return Err(V2RecordError::LengthOverflow); }
+        if total > MAX_V2_RECORD_BYTES {
+            return Err(V2RecordError::LengthOverflow);
+        }
         Ok(total)
     }
 
     /// Decode the first record in a byte stream and return bytes consumed.
     pub fn decode_prefix(bytes: &[u8]) -> Result<(Self, usize), V2RecordError> {
         let record_len = Self::encoded_len_from_prefix(bytes)?;
-        if bytes.len() < record_len { return Err(V2RecordError::Truncated); }
+        if bytes.len() < record_len {
+            return Err(V2RecordError::Truncated);
+        }
         let record = Self::deserialize(&bytes[..record_len])?;
         Ok((record, record_len))
     }
@@ -224,7 +252,11 @@ mod tests {
     use crate::chainstate_transition::{ChainTip, TransitionKind};
 
     fn sample() -> ChainstateV2Record {
-        let tip = ChainTip { height: 7, hash: [7; 32], cumulative_subsidy_issued: 35 };
+        let tip = ChainTip {
+            height: 7,
+            hash: [7; 32],
+            cumulative_subsidy_issued: 35,
+        };
         ChainstateV2Record {
             transition: ChainstateTransition {
                 sequence: 0,
@@ -238,18 +270,21 @@ mod tests {
         }
     }
 
-
     #[test]
     fn prefix_decoder_finds_record_boundary_and_allows_following_record() {
         let first = sample().serialize().unwrap();
         let second = sample().serialize().unwrap();
         let mut stream = first.clone();
         stream.extend_from_slice(&second);
-        assert_eq!(ChainstateV2Record::encoded_len_from_prefix(&stream[..HEADER_BYTES]).unwrap(), first.len());
+        assert_eq!(
+            ChainstateV2Record::encoded_len_from_prefix(&stream[..HEADER_BYTES]).unwrap(),
+            first.len()
+        );
         let (decoded, consumed) = ChainstateV2Record::decode_prefix(&stream).unwrap();
         assert_eq!(decoded, sample());
         assert_eq!(consumed, first.len());
-        let (decoded_second, consumed_second) = ChainstateV2Record::decode_prefix(&stream[consumed..]).unwrap();
+        let (decoded_second, consumed_second) =
+            ChainstateV2Record::decode_prefix(&stream[consumed..]).unwrap();
         assert_eq!(decoded_second, sample());
         assert_eq!(consumed_second, second.len());
     }
@@ -257,14 +292,23 @@ mod tests {
     #[test]
     fn prefix_decoder_treats_partial_final_record_as_truncated() {
         let encoded = sample().serialize().unwrap();
-        assert_eq!(ChainstateV2Record::decode_prefix(&encoded[..HEADER_BYTES - 1]), Err(V2RecordError::Truncated));
-        assert_eq!(ChainstateV2Record::decode_prefix(&encoded[..encoded.len() - 1]), Err(V2RecordError::Truncated));
+        assert_eq!(
+            ChainstateV2Record::decode_prefix(&encoded[..HEADER_BYTES - 1]),
+            Err(V2RecordError::Truncated)
+        );
+        assert_eq!(
+            ChainstateV2Record::decode_prefix(&encoded[..encoded.len() - 1]),
+            Err(V2RecordError::Truncated)
+        );
     }
 
     #[test]
     fn v2_record_roundtrips_all_components() {
         let record = sample();
-        assert_eq!(ChainstateV2Record::deserialize(&record.serialize().unwrap()), Ok(record));
+        assert_eq!(
+            ChainstateV2Record::deserialize(&record.serialize().unwrap()),
+            Ok(record)
+        );
     }
 
     #[test]
@@ -280,7 +324,10 @@ mod tests {
         let checksum = checksum64(&trailing[..trailing.len() - CHECKSUM_BYTES]);
         let end = trailing.len();
         trailing[end - CHECKSUM_BYTES..].copy_from_slice(&checksum.to_le_bytes());
-        assert_eq!(ChainstateV2Record::deserialize(&trailing), Err(V2RecordError::TrailingBytes));
+        assert_eq!(
+            ChainstateV2Record::deserialize(&trailing),
+            Err(V2RecordError::TrailingBytes)
+        );
     }
 
     #[test]
@@ -288,14 +335,20 @@ mod tests {
         let encoded = sample().serialize().unwrap();
         let mut corrupt = encoded.clone();
         corrupt[HEADER_BYTES] ^= 1;
-        assert_eq!(ChainstateV2Record::deserialize(&corrupt), Err(V2RecordError::ChecksumMismatch));
+        assert_eq!(
+            ChainstateV2Record::deserialize(&corrupt),
+            Err(V2RecordError::ChecksumMismatch)
+        );
 
         let mut unknown = encoded;
         unknown[8..12].copy_from_slice(&99u32.to_le_bytes());
         let checksum = checksum64(&unknown[..unknown.len() - CHECKSUM_BYTES]);
         let end = unknown.len();
         unknown[end - CHECKSUM_BYTES..].copy_from_slice(&checksum.to_le_bytes());
-        assert_eq!(ChainstateV2Record::deserialize(&unknown), Err(V2RecordError::UnsupportedVersion(99)));
+        assert_eq!(
+            ChainstateV2Record::deserialize(&unknown),
+            Err(V2RecordError::UnsupportedVersion(99))
+        );
     }
 
     #[test]
@@ -305,6 +358,9 @@ mod tests {
         let checksum = checksum64(&encoded[..encoded.len() - CHECKSUM_BYTES]);
         let end = encoded.len();
         encoded[end - CHECKSUM_BYTES..].copy_from_slice(&checksum.to_le_bytes());
-        assert_eq!(ChainstateV2Record::deserialize(&encoded), Err(V2RecordError::InvalidMagic));
+        assert_eq!(
+            ChainstateV2Record::deserialize(&encoded),
+            Err(V2RecordError::InvalidMagic)
+        );
     }
 }

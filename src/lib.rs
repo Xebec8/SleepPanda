@@ -4,12 +4,41 @@
 //! cryptocurrency. Amounts are integer atomic units; floating-point amounts
 //! must never be used in consensus calculations.
 
+pub mod block;
+pub mod block_index;
+pub mod block_recovery;
+pub mod block_store;
+pub mod block_transaction_transition;
+pub mod block_transactions;
+pub mod block_validation;
+pub mod candidate_validation;
+pub mod chainstate_journal_reader;
+pub mod chainstate_transition;
+pub mod chainstate_v2_record;
+pub mod chainwork;
+pub mod coinbase_maturity;
 pub mod difficulty;
 pub mod header;
+pub mod merkle;
+pub mod miner;
+pub mod node_chainstate;
 pub mod pow;
 pub mod pow_engine;
+pub mod randomx;
 pub mod randomx_config;
 pub mod randomx_schedule;
+pub mod reorganization;
+pub mod reward;
+pub mod signature;
+pub mod signing;
+pub mod spend_validation;
+pub mod timestamp;
+pub mod transaction;
+pub mod transaction_hash;
+pub mod utxo;
+pub mod utxo_store;
+pub mod work_protocol;
+pub mod work_registry;
 
 /// Number of atomic units in one SPND.
 pub const ATOMIC_UNITS_PER_SPND: u128 = 100_000_000;
@@ -20,7 +49,7 @@ pub const INITIAL_TRANCHE: u128 = 3_000_000 * ATOMIC_UNITS_PER_SPND;
 /// Initial subsidy: 5 SPND per block.
 pub const INITIAL_SUBSIDY: u128 = 5 * ATOMIC_UNITS_PER_SPND;
 /// Later subsidy: 1 SPND per block.
-pub const LATER_SUBSIDY: u128 = ATOMIC_UNITS_PER_SPND;
+pub const LATER_SUBSIDY: u128 = 100_000_000;
 
 /// Maximum newly issued subsidy for the next block, given total subsidy already issued.
 ///
@@ -41,7 +70,11 @@ pub const fn subsidy_for_next_block(issued: u128) -> u128 {
     };
 
     let remaining = MAX_SUPPLY - issued;
-    if scheduled < remaining { scheduled } else { remaining }
+    if scheduled < remaining {
+        scheduled
+    } else {
+        remaining
+    }
 }
 
 #[cfg(test)]
@@ -55,7 +88,10 @@ mod tests {
 
     #[test]
     fn initial_phase_boundary_is_exact() {
-        assert_eq!(subsidy_for_next_block(INITIAL_TRANCHE - INITIAL_SUBSIDY), INITIAL_SUBSIDY);
+        assert_eq!(
+            subsidy_for_next_block(INITIAL_TRANCHE - INITIAL_SUBSIDY),
+            INITIAL_SUBSIDY
+        );
         assert_eq!(subsidy_for_next_block(INITIAL_TRANCHE), LATER_SUBSIDY);
     }
 
@@ -73,7 +109,15 @@ mod tests {
 
     #[test]
     fn schedule_never_exceeds_remaining_supply() {
-        let samples = [0, 1, INITIAL_TRANCHE - 1, INITIAL_TRANCHE, MAX_SUPPLY - 1, MAX_SUPPLY, u128::MAX];
+        let samples = [
+            0,
+            1,
+            INITIAL_TRANCHE - 1,
+            INITIAL_TRANCHE,
+            MAX_SUPPLY - 1,
+            MAX_SUPPLY,
+            u128::MAX,
+        ];
         for issued in samples {
             let reward = subsidy_for_next_block(issued);
             assert!(reward <= MAX_SUPPLY.saturating_sub(issued));

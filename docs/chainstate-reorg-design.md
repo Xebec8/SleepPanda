@@ -88,8 +88,70 @@ The repository now contains `src/chainstate_transition.rs`, a pure metadata vali
 This validator is deliberately not yet connected to `ChainstateJournal`. The on-disk journal remains version 1 and connect-only. No durable disconnect API or version-2 journal encoding/recovery is claimed by this increment.
 
 
-### Version-2 metadata codec increment
+The repository also now contains `src/chainstate_journal_reader.rs`, a read-only mixed-format scanner. It recognizes the legacy `SPNDWAL1` frame and the version-2 `SPNDV2R\0` envelope, validates frame checksums and v1/v2 transition metadata, enforces sequence/tip continuity across format boundaries, and returns the byte offset of an incomplete final frame without mutating the file. Tests cover a v1-to-v2 connect sequence, preservation of legacy bytes, an incomplete v2 tail, and complete v1 checksum corruption.
 
-The transition metadata now has a canonical fixed-width little-endian codec in `src/chainstate_transition.rs`. It encodes the format version, monotonic sequence, transition kind, an explicit optional-previous-tip tag, transition parent hash, and resulting tip. Decoding rejects unknown versions/kinds/tags, truncated fields, and trailing bytes. The checkpoint form is 102 bytes; connect/disconnect forms with a previous-tip tuple are 158 bytes.
+This is not yet the production `ChainstateJournal::recover` path: it does not decode/apply UTXO snapshots or undo payloads, truncate a torn tail, or append v2 records. The existing journal recovery and append methods remain v1-only.
 
-Round-trip tests cover all three transition kinds, and negative tests cover truncation, trailing bytes, and unknown tags. The codec is still a standalone metadata component: it is not yet embedded in journal frames, and does not itself make transitions durable or validate UTXO after-images.
+
+## Mixed-format recovery API increment
+
+`ChainstateJournal::recover_mixed` now uses the mixed-format scanner to recover the latest v1 or v2 state. The scanner exposes each record's encoded snapshot and undo payload; recovery decodes the final UTXO snapshot and returns the final sequence, tip, subsidy total, and undo payload. It truncates only an incomplete final frame and syncs that truncation. Complete checksum failures, invalid transition metadata, and malformed snapshots fail recovery.
+
+Tests now cover a legacy v1 commit followed by a v2 connect record and recovery of the v2 UTXO state/undo, plus repair of an incomplete final v2 record while retaining the preceding v1 tip.
+
+The older `recover` method remains v1-only for compatibility. The existing append methods still write v1 frames, so they must not be used to append to a journal after v2 transitions. This increment does not yet provide a v2 append API or durable disconnect orchestration.
+
+
+## Version-2 append and disconnect prototype
+
+`ChainstateJournal::append_v2_record` now validates the next transition against the recovered journal tip, checks snapshot bounds and decodes the UTXO after-image before writing, validates typed undo for Connect records, and rejects undo payloads on Checkpoint/Disconnect records. It appends the encoded v2 frame, calls `sync_data`, and syncs the parent directory when creating a new journal on Unix.
+
+`disconnect_tip_and_commit_v2` verifies that the caller's in-memory UTXO set and expected tip match recovered durable state, decodes the current tip's persisted `BlockUndo`, applies the undo to a staged copy, writes a v2 Disconnect record with the lower-height resulting tip, and publishes the staged UTXOs only after the append sync succeeds. Tests cover successful durable disconnect and wrong-tip rejection without append or in-memory mutation.
+
+This is still a single-writer prototype. It has no cross-process journal lock, no v2 connect-block wrapper, and no injected crash/fault testing around write/sync boundaries. A sync error has an uncertain outcome: recovery remains authoritative. The existing v1 append API must not be used after v2 transitions.
+
+
+A follow-up correctness fix preserves the undo payload for the *resulting parent tip* in each v2 Disconnect record. This is necessary for multi-block reorganizations: after disconnecting B to A, the new durable record must retain A's undo so A can subsequently be disconnected. Recovery and append validate any non-empty v2 undo payload as a typed `BlockUndo`; checkpoint/disconnect records may have an empty undo only when no prior undo is available (for example, at the retained history boundary). A regression test performs two successive v2 disconnects across a v1/v2 history.
+
+
+## Journal process lock
+
+All v1/v2 append operations and recovery paths now acquire an exclusive OS file lock on a stable sibling `.lock` file before reading, truncating, or appending the journal. The lock file is deliberately separate from the journal: truncating a torn journal tail does not replace the locked inode/file identity. The lock is held through the journal sync and is released automatically when the handle is dropped. A test checks that a second independently opened handle cannot acquire the lock until the first releases it.
+
+This is an advisory OS lock, not a defense against software that deliberately ignores the lock protocol. It also does not provide multi-host coordination on arbitrary network filesystems. The journal directory and lock file must be on a filesystem whose locking and sync semantics meet the node's durability requirements. File locking relies on Rust's standard-library `File::lock` API (Rust 1.89 or newer). Crash-fault injection and end-to-end multi-process contention tests remain outstanding.
+
+
+## Recovery fault-boundary tests and disconnect locking
+
+The recovery tests now cut a valid v2 record at every byte boundary after a known durable v1 prefix. For every incomplete prefix, recovery must return the v1 state and truncate exactly to the prior valid boundary. A separate test corrupts a complete v2 record and verifies recovery reports a checksum error without truncating it.
+
+A concurrency review also found a lock gap in the disconnect path: it previously recovered under one lock, released it, then read history and reacquired a lock to append. That allowed another process to change the journal between validation and commit. The path now holds one exclusive lock across recovery, history lookup, undo application, append, and sync by using an internal already-locked append helper. This closes the check-then-append race for cooperating processes.
+
+These are deterministic byte-boundary tests, not power-loss or storage-device fault injection. They validate recovery's parser/truncation policy, but cannot prove filesystem or hardware durability after sudden power failure.
+
+
+Additional guard: disconnect now locates the original Connect transition for the active tip and requires its recorded `previous_tip` to match the requested parent height, hash, and cumulative subsidy exactly. It also requires that parent to exist in retained journal history. This prevents disconnecting a checkpoint or supplying fabricated parent metadata. The disconnect operation holds one lock from recovery through append/sync, avoiding a check-then-append race with another cooperating process.
+
+
+## Injected append and sync failures
+
+The journal's v1 and v2 append paths now share a small internal write-and-sync seam. Production uses a normal file handle; unit tests substitute a sink that can stop after a configured byte count or return an injected sync error.
+
+- A partial-write test appends only a prefix of a valid next record, returns an I/O error, reopens through normal recovery, and verifies the previous checkpoint remains active and the torn tail is truncated.
+- A sync-error test writes a complete valid frame but makes the sync operation return an error. The test then recovers and observes the complete frame in the current filesystem cache. This demonstrates why the failed call has an uncertain outcome: the caller must not publish success or continue from an assumed tip; recovery determines the state visible after restart.
+
+These tests inject deterministic I/O failures. They do not emulate loss of volatile kernel/device caches or prove power-loss durability. A stronger next layer is a filesystem model that separates volatile and durable bytes and enumerates crash states (for example, a dedicated crash-consistency harness), followed by subprocess-kill tests on supported operating systems.
+
+
+## Deterministic append power-loss model
+
+A test-only in-memory disk now separates durable journal bytes from a volatile append buffer. The test interrupts writes at every byte boundary and enumerates every prefix of the pending suffix that might reach storage before power loss. It also covers a full frame with a failed sync (where either the old or new complete tip may survive) and a successful sync (where the new complete frame must survive the model's crash).
+
+The model is intentionally narrow: it represents append-only journal contents and prefix/torn-tail persistence. It does not model directory entries, lock-file durability, arbitrary sector reordering, device firmware caches, or platform-specific filesystem guarantees. It is a stronger regression test than injected I/O errors, but not a proof of real-world power-loss safety.
+
+
+## Forced process-termination recovery test
+
+A subprocess integration-style unit test now exercises the real journal file and recovery path across an OS process boundary. The child appends a checkpoint through the production v2 append API (including its sync), then emits a readiness marker and parks. The parent waits for that marker with a bounded timeout, forcibly terminates and reaps the child, and recovers the same journal in a fresh process context. The acknowledged checkpoint must still be present.
+
+This validates process-kill/restart behavior for a successfully synced record. It does not simulate kernel failure or power loss: the operating system page cache remains alive when only the child process is killed. The deterministic volatile/durable model remains the separate test for modeled power-loss outcomes.
