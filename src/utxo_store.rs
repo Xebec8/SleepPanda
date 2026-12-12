@@ -649,11 +649,7 @@ mod tests {
             } else {
                 common_ancestor.hash
             };
-            let middle_parent = if invalid_case == 2 {
-                [99; 32]
-            } else {
-                [3; 32]
-            };
+            let middle_parent = if invalid_case == 2 { [99; 32] } else { [3; 32] };
             let middle_tip = if invalid_case == 3 {
                 ChainTip {
                     height: 5,
