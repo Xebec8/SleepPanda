@@ -101,6 +101,22 @@ impl JournalSync for File {
 
 /// Append a complete frame and acknowledge it only after the sink sync succeeds.
 /// Kept generic so tests can inject short writes and sync failures.
+fn check_journal_growth(
+    current_len: u64,
+    additional_len: usize,
+    max_bytes: u64,
+) -> Result<(), UtxoStoreError> {
+    let additional_len = u64::try_from(additional_len)
+        .map_err(|_| UtxoStoreError::Journal(JournalError::InvalidLength))?;
+    let final_len = current_len
+        .checked_add(additional_len)
+        .ok_or(UtxoStoreError::Journal(JournalError::InvalidLength))?;
+    if final_len > max_bytes {
+        return Err(UtxoStoreError::Journal(JournalError::InvalidLength));
+    }
+    Ok(())
+}
+
 fn append_synced_frame<W: JournalSync>(writer: &mut W, frame: &[u8]) -> io::Result<()> {
     writer.write_all(frame)?;
     writer.sync_data()
@@ -447,6 +463,19 @@ mod tests {
             "sleeppanda-chainstate-test-{}-{nonce}.wal",
             std::process::id()
         ))
+    }
+
+    #[test]
+    fn journal_growth_check_rejects_append_past_read_limit() {
+        assert_eq!(check_journal_growth(8, 2, 10), Ok(()));
+        assert_eq!(
+            check_journal_growth(8, 3, 10),
+            Err(UtxoStoreError::Journal(JournalError::InvalidLength))
+        );
+        assert_eq!(
+            check_journal_growth(u64::MAX, 1, u64::MAX),
+            Err(UtxoStoreError::Journal(JournalError::InvalidLength))
+        );
     }
 
     fn state(value: u64) -> UtxoSet {
@@ -1413,6 +1442,12 @@ impl ChainstateJournal {
         let encoded = record
             .serialize()
             .map_err(|error| UtxoStoreError::MixedJournal(MixedJournalError::InvalidV2(error)))?;
+        let current_len = match fs::metadata(path) {
+            Ok(metadata) => metadata.len(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => 0,
+            Err(error) => return Err(error.into()),
+        };
+        check_journal_growth(current_len, encoded.len(), MAX_JOURNAL_BYTES)?;
         #[cfg(unix)]
         let existed = path.exists();
         let mut file = OpenOptions::new().create(true).append(true).open(path)?;
