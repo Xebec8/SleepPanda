@@ -136,11 +136,13 @@ impl UtxoStore {
     /// Persist a complete snapshot using a sibling temporary file, file sync,
     /// rename, and (on Unix) parent-directory sync.
     ///
-    /// Only one writer may publish to a given path at a time. The parent
-    /// directory must already exist. The rename is performed on the same
-    /// filesystem so readers see the old or new complete snapshot on platforms
-    /// that provide atomic replacement rename semantics.
-    pub fn save_atomic(path: impl AsRef<Path>, set: &UtxoSet) -> Result<(), UtxoStoreError> {
+    /// This legacy snapshot writer is crate-private: active chainstate must be
+    /// changed through the validated block/journal commit path, not by
+    /// independently replacing a UTXO snapshot. Only one writer may publish
+    /// to a given path at a time. The parent directory must already exist.
+    /// The rename is performed on the same filesystem so readers see the old
+    /// or new complete snapshot on platforms that provide atomic replacement.
+    pub(crate) fn save_atomic(path: impl AsRef<Path>, set: &UtxoSet) -> Result<(), UtxoStoreError> {
         let path = path.as_ref();
         let parent = path
             .parent()
