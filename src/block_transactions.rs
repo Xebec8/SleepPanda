@@ -19,7 +19,10 @@ pub enum BlockTransactionError {
     CoinbaseInputCount,
     InvalidCoinbaseOutpoint,
     CoinbaseHasNoOutputs,
-    UnsupportedTransactionVersion { transaction_index: usize, version: u32 },
+    UnsupportedTransactionVersion {
+        transaction_index: usize,
+        version: u32,
+    },
     OrdinaryTransactionHasNoInputs {
         transaction_index: usize,
     },
@@ -159,7 +162,6 @@ mod tests {
             lock_time: 0,
         }
     }
-
 
     #[test]
     fn rejects_unsupported_coinbase_transaction_version() {
