@@ -274,7 +274,7 @@ pub enum ReorganizationCommitError<UndoError, ConnectError> {
 ///
 /// An I/O error during sync can leave durable commit status uncertain; restart
 /// recovery remains authoritative.
-pub fn stage_and_commit_indexed_reorganization<UndoError, ConnectError>(
+pub(crate) fn stage_and_commit_indexed_reorganization<UndoError, ConnectError>(
     index: &BranchBlockIndex,
     active_tip_hash: &[u8; 32],
     target_tip_hash: &[u8; 32],
@@ -351,7 +351,7 @@ pub fn stage_and_commit_indexed_reorganization<UndoError, ConnectError>(
 /// The supplied index must contain trusted metadata for every old-branch
 /// block. The connector remains responsible for loading block bodies and
 /// invoking full contextual consensus validation against the staged UTXO set.
-pub fn stage_and_commit_from_journal<ConnectError>(
+pub(crate) fn stage_and_commit_from_journal<ConnectError>(
     index: &BranchBlockIndex,
     active_tip_hash: &[u8; 32],
     target_tip_hash: &[u8; 32],

@@ -1009,7 +1009,7 @@ impl ChainstateJournal {
     /// Append a normal block connection as a version-2 transition.
     /// The sequence is read from mixed-format history; append-time transition
     /// validation rejects a concurrent writer that changed the tip meanwhile.
-    pub fn append_block_commit_v2(
+    pub(crate) fn append_block_commit_v2(
         path: impl AsRef<Path>,
         height: u64,
         parent_block_hash: [u8; 32],
@@ -1056,7 +1056,7 @@ impl ChainstateJournal {
     /// Append one validated v2 transition. The record is written as one
     /// encoded frame and acknowledged only after its contents are synced.
     /// The exclusive sibling lock serializes cooperating writer processes.
-    pub fn append_v2_record(
+    fn append_v2_record(
         path: impl AsRef<Path>,
         record: &ChainstateV2Record,
     ) -> Result<u64, UtxoStoreError> {
@@ -1126,7 +1126,7 @@ impl ChainstateJournal {
     /// appends one after-image containing the resulting tip and its undo data.
     /// In-memory UTXOs are replaced only after the append and sync succeed.
     /// Branch ancestry and consensus validity remain the caller's responsibility.
-    pub fn commit_reorganization_v2(
+    pub(crate) fn commit_reorganization_v2(
         path: impl AsRef<Path>,
         active_utxos: &mut UtxoSet,
         expected_active_tip: ChainTip,
