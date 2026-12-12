@@ -16,6 +16,17 @@ use crate::transaction::{OutPoint, Transaction, TransactionError, TxOutput};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Utxo {
     pub output: TxOutput,
+    /// Present only for outputs created by a coinbase transaction in a known block.
+    pub coinbase_origin: Option<CoinbaseOrigin>,
+    /// False when legacy state lacks enough information to classify this output safely.
+    pub origin_metadata_known: bool,
+}
+
+/// Trusted creation location for a coinbase output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CoinbaseOrigin {
+    pub block_hash: [u8; 32],
+    pub height: u64,
 }
 
 /// Undo data for one successfully applied transaction.
@@ -111,7 +122,55 @@ impl UtxoSet {
         if self.entries.contains_key(&outpoint) {
             return Err(UtxoError::OutputAlreadyExists(outpoint));
         }
-        self.entries.insert(outpoint, Utxo { output });
+        self.entries.insert(
+            outpoint,
+            Utxo {
+                output,
+                coinbase_origin: None,
+                origin_metadata_known: true,
+            },
+        );
+        Ok(())
+    }
+
+    /// Insert a trusted output while preserving its validated coinbase origin.
+    pub fn insert_trusted_with_coinbase_origin(
+        &mut self,
+        outpoint: OutPoint,
+        output: TxOutput,
+        origin: CoinbaseOrigin,
+    ) -> Result<(), UtxoError> {
+        if self.entries.contains_key(&outpoint) {
+            return Err(UtxoError::OutputAlreadyExists(outpoint));
+        }
+        self.entries.insert(
+            outpoint,
+            Utxo {
+                output,
+                coinbase_origin: Some(origin),
+                origin_metadata_known: true,
+            },
+        );
+        Ok(())
+    }
+
+    /// Insert a legacy output whose creation type cannot be determined.
+    pub(crate) fn insert_legacy_unknown_origin(
+        &mut self,
+        outpoint: OutPoint,
+        output: TxOutput,
+    ) -> Result<(), UtxoError> {
+        if self.entries.contains_key(&outpoint) {
+            return Err(UtxoError::OutputAlreadyExists(outpoint));
+        }
+        self.entries.insert(
+            outpoint,
+            Utxo {
+                output,
+                coinbase_origin: None,
+                origin_metadata_known: false,
+            },
+        );
         Ok(())
     }
 
@@ -187,6 +246,8 @@ impl UtxoSet {
                 outpoint,
                 Utxo {
                     output: output.clone(),
+                    coinbase_origin: None,
+                    origin_metadata_known: true,
                 },
             );
         }
@@ -272,12 +333,49 @@ impl UtxoSet {
                 outpoint,
                 Utxo {
                     output: output.clone(),
+                    coinbase_origin: None,
+                    origin_metadata_known: false,
                 },
             );
         }
         undo.coinbase_created = coinbase_created;
         *self = staged;
         Ok((total_fees, undo))
+    }
+
+    /// Connect a block and tag its coinbase outputs with trusted origin metadata.
+    ///
+    /// This wraps the existing atomic block transition. Metadata is attached
+    /// only after the transition succeeds, and is preserved by UTXO cloning
+    /// and undo records. The block hash and height must come from the caller's
+    /// already-validated candidate block context.
+    pub fn apply_block_with_context(
+        &mut self,
+        coinbase_transaction_id: [u8; 32],
+        coinbase_outputs: &[TxOutput],
+        transactions: &[(&Transaction, [u8; 32])],
+        subsidy_issued_before_block: u128,
+        block_hash: [u8; 32],
+        block_height: u64,
+    ) -> Result<(u64, BlockUndo), UtxoError> {
+        let (fees, undo) = self.apply_block(
+            coinbase_transaction_id,
+            coinbase_outputs,
+            transactions,
+            subsidy_issued_before_block,
+        )?;
+        for outpoint in &undo.coinbase_created {
+            let utxo = self
+                .entries
+                .get_mut(outpoint)
+                .ok_or(UtxoError::UndoMismatch(*outpoint))?;
+            utxo.coinbase_origin = Some(CoinbaseOrigin {
+                block_hash,
+                height: block_height,
+            });
+            utxo.origin_metadata_known = true;
+        }
+        Ok((fees, undo))
     }
 
     /// Disconnect a batch in reverse transaction order using its undo data.
@@ -323,9 +421,8 @@ impl UtxoSet {
     }
 }
 
-
 const UNDO_MAGIC: &[u8; 8] = b"SPNDUND1";
-const UNDO_VERSION: u32 = 1;
+const UNDO_VERSION: u32 = 2;
 const MAX_UNDO_RECORDS: usize = 1_000_000;
 const MAX_UNDO_SCRIPT_BYTES: usize = 1_048_576;
 const MAX_UNDO_SERIALIZED_BYTES: usize = 64 * 1024 * 1024;
@@ -340,19 +437,24 @@ pub enum UndoCodecError {
     TooManyRecords,
     ScriptTooLarge,
     LengthOverflow,
+    InvalidOriginTag,
 }
 
 impl BlockUndo {
     /// Number of ordinary transactions represented by this undo record.
-    pub fn transaction_count(&self) -> usize { self.transactions.len() }
+    pub fn transaction_count(&self) -> usize {
+        self.transactions.len()
+    }
 
     /// Number of coinbase outputs created by the connected block.
-    pub fn coinbase_output_count(&self) -> usize { self.coinbase_created.len() }
+    pub fn coinbase_output_count(&self) -> usize {
+        self.coinbase_created.len()
+    }
 
     /// Encode deterministic, versioned undo data for durable chainstate storage.
     pub fn serialize(&self) -> Result<Vec<u8>, UndoCodecError> {
-        let tx_count = u32::try_from(self.transactions.len())
-            .map_err(|_| UndoCodecError::TooManyRecords)?;
+        let tx_count =
+            u32::try_from(self.transactions.len()).map_err(|_| UndoCodecError::TooManyRecords)?;
         let mut bytes = Vec::new();
         bytes.extend_from_slice(UNDO_MAGIC);
         bytes.extend_from_slice(&UNDO_VERSION.to_le_bytes());
@@ -367,11 +469,7 @@ impl BlockUndo {
             if record_count > MAX_UNDO_RECORDS {
                 return Err(UndoCodecError::TooManyRecords);
             }
-            write_undo_outpoints_and_spent(
-                &mut bytes,
-                &transaction.spent,
-                &transaction.created,
-            )?;
+            write_undo_outpoints_and_spent(&mut bytes, &transaction.spent, &transaction.created)?;
             if bytes.len() > MAX_UNDO_SERIALIZED_BYTES {
                 return Err(UndoCodecError::LengthOverflow);
             }
@@ -399,7 +497,7 @@ impl BlockUndo {
             return Err(UndoCodecError::InvalidMagic);
         }
         let version = undo_read_u32(bytes, &mut cursor)?;
-        if version != UNDO_VERSION {
+        if version != 1 && version != UNDO_VERSION {
             return Err(UndoCodecError::UnsupportedVersion(version));
         }
         let tx_count = undo_read_u32(bytes, &mut cursor)? as usize;
@@ -427,6 +525,22 @@ impl BlockUndo {
                     return Err(UndoCodecError::ScriptTooLarge);
                 }
                 let script = undo_take(bytes, &mut cursor, script_len)?.to_vec();
+                let (coinbase_origin, origin_metadata_known) = if version == 1 {
+                    (None, false)
+                } else {
+                    match undo_read_u8(bytes, &mut cursor)? {
+                        0 => (None, true),
+                        1 => {
+                            let block_hash = undo_take(bytes, &mut cursor, 32)?
+                                .try_into()
+                                .map_err(|_| UndoCodecError::Truncated)?;
+                            let height = undo_read_u64(bytes, &mut cursor)?;
+                            (Some(CoinbaseOrigin { block_hash, height }), true)
+                        }
+                        2 => (None, false),
+                        _ => return Err(UndoCodecError::InvalidOriginTag),
+                    }
+                };
                 spent.push((
                     outpoint,
                     Utxo {
@@ -434,6 +548,8 @@ impl BlockUndo {
                             value,
                             locking_script: script,
                         },
+                        coinbase_origin,
+                        origin_metadata_known,
                     },
                 ));
             }
@@ -490,26 +606,37 @@ fn write_undo_outpoints_and_spent(
         if script.len() > MAX_UNDO_SCRIPT_BYTES {
             return Err(UndoCodecError::ScriptTooLarge);
         }
+        let origin_bytes = if utxo.coinbase_origin.is_some() {
+            41usize
+        } else {
+            1usize
+        };
         let additional = 48usize
             .checked_add(script.len())
+            .and_then(|length| length.checked_add(origin_bytes))
             .ok_or(UndoCodecError::LengthOverflow)?;
         if bytes.len().saturating_add(additional) > MAX_UNDO_SERIALIZED_BYTES {
             return Err(UndoCodecError::LengthOverflow);
         }
-        let script_len =
-            u32::try_from(script.len()).map_err(|_| UndoCodecError::ScriptTooLarge)?;
+        let script_len = u32::try_from(script.len()).map_err(|_| UndoCodecError::ScriptTooLarge)?;
         write_undo_outpoint(bytes, *outpoint);
         bytes.extend_from_slice(&utxo.output.value.to_le_bytes());
         bytes.extend_from_slice(&script_len.to_le_bytes());
         bytes.extend_from_slice(script);
+        match (utxo.origin_metadata_known, utxo.coinbase_origin) {
+            (false, _) => bytes.push(2),
+            (true, None) => bytes.push(0),
+            (true, Some(origin)) => {
+                bytes.push(1);
+                bytes.extend_from_slice(&origin.block_hash);
+                bytes.extend_from_slice(&origin.height.to_le_bytes());
+            }
+        }
     }
     write_undo_outpoints(bytes, created)
 }
 
-fn write_undo_outpoints(
-    bytes: &mut Vec<u8>,
-    outpoints: &[OutPoint],
-) -> Result<(), UndoCodecError> {
+fn write_undo_outpoints(bytes: &mut Vec<u8>, outpoints: &[OutPoint]) -> Result<(), UndoCodecError> {
     let additional = outpoints
         .len()
         .checked_mul(36)
@@ -545,6 +672,10 @@ fn undo_take<'a>(
     let value = bytes.get(*cursor..end).ok_or(UndoCodecError::Truncated)?;
     *cursor = end;
     Ok(value)
+}
+
+fn undo_read_u8(bytes: &[u8], cursor: &mut usize) -> Result<u8, UndoCodecError> {
+    Ok(undo_take(bytes, cursor, 1)?[0])
 }
 
 fn undo_read_u32(bytes: &[u8], cursor: &mut usize) -> Result<u32, UndoCodecError> {
@@ -832,6 +963,50 @@ mod tests {
         assert_eq!(decoded, undo);
         set.disconnect_transactions(&decoded).unwrap();
         assert_eq!(set, before);
+    }
+
+    #[test]
+    fn contextual_block_connect_tags_coinbase_outputs() {
+        let (mut set, _) = funded_set();
+        let origin_hash = [0x44; 32];
+        let (_, undo) = set
+            .apply_block_with_context([4; 32], &[output(500_000_000)], &[], 0, origin_hash, 123)
+            .unwrap();
+        let origin = set.get(&outpoint(4, 0)).unwrap().coinbase_origin;
+        assert_eq!(
+            origin,
+            Some(CoinbaseOrigin {
+                block_hash: origin_hash,
+                height: 123
+            })
+        );
+        set.disconnect_transactions(&undo).unwrap();
+        assert!(set.get(&outpoint(4, 0)).is_none());
+    }
+
+    #[test]
+    fn undo_codec_preserves_coinbase_origin_of_spent_outputs() {
+        let (mut set, _) = funded_set();
+        set.apply_block_with_context([4; 32], &[output(100)], &[], 0, [0x44; 32], 7)
+            .unwrap();
+        let coinbase_point = outpoint(4, 0);
+        let tx = spend(vec![coinbase_point], vec![output(90)]);
+        let (_, undo) = set.apply_transaction_with_undo(&tx, [5; 32]).unwrap();
+        let decoded = BlockUndo {
+            transactions: vec![undo],
+            coinbase_created: vec![],
+        }
+        .serialize()
+        .and_then(|bytes| BlockUndo::deserialize(&bytes))
+        .unwrap();
+        set.disconnect_transactions(&decoded).unwrap();
+        assert_eq!(
+            set.get(&coinbase_point).unwrap().coinbase_origin,
+            Some(CoinbaseOrigin {
+                block_hash: [0x44; 32],
+                height: 7
+            })
+        );
     }
 
     #[test]

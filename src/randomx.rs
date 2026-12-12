@@ -1,0 +1,246 @@
+//! Native RandomX v2 hashing through the pinned upstream C API.
+//!
+//! The engine uses RandomX's light-mode VM for validation. It is a prototype
+//! integration: consensus parameters and cross-platform results still require
+//! independent review before any network launch.
+
+use std::ffi::c_void;
+use std::ptr::NonNull;
+use std::sync::Mutex;
+
+use crate::pow::Hash256;
+use crate::pow_engine::PowEngine;
+
+const RANDOMX_MAX_KEY_BYTES: usize = 60;
+
+unsafe extern "C" {
+    fn sleeppanda_randomx_create(key: *const c_void, key_size: usize) -> *mut c_void;
+    fn sleeppanda_randomx_create_fast(key: *const c_void, key_size: usize) -> *mut c_void;
+    fn sleeppanda_randomx_rekey(context: *mut c_void, key: *const c_void, key_size: usize) -> bool;
+    fn sleeppanda_randomx_hash(
+        context: *mut c_void,
+        input: *const c_void,
+        input_size: usize,
+        output: *mut c_void,
+    ) -> bool;
+    fn sleeppanda_randomx_destroy(context: *mut c_void);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RandomXError {
+    InvalidKeyLength,
+    InitializationFailed,
+    RekeyFailed,
+    HashFailed,
+}
+
+struct NativeContext {
+    raw: NonNull<c_void>,
+}
+
+// All access to the native VM is serialized by RandomXEngine's mutex.
+unsafe impl Send for NativeContext {}
+
+impl NativeContext {
+    fn new(key: &[u8]) -> Result<Self, RandomXError> {
+        Self::new_with_mode(key, false)
+    }
+
+    fn new_fast(key: &[u8]) -> Result<Self, RandomXError> {
+        Self::new_with_mode(key, true)
+    }
+
+    fn new_with_mode(key: &[u8], fast: bool) -> Result<Self, RandomXError> {
+        if key.is_empty() || key.len() > RANDOMX_MAX_KEY_BYTES {
+            return Err(RandomXError::InvalidKeyLength);
+        }
+
+        let raw = unsafe {
+            if fast {
+                sleeppanda_randomx_create_fast(key.as_ptr().cast(), key.len())
+            } else {
+                sleeppanda_randomx_create(key.as_ptr().cast(), key.len())
+            }
+        };
+        let raw = NonNull::new(raw).ok_or(RandomXError::InitializationFailed)?;
+        Ok(Self { raw })
+    }
+
+    fn rekey(&mut self, key: &[u8]) -> Result<(), RandomXError> {
+        let ok =
+            unsafe { sleeppanda_randomx_rekey(self.raw.as_ptr(), key.as_ptr().cast(), key.len()) };
+        if ok {
+            Ok(())
+        } else {
+            Err(RandomXError::RekeyFailed)
+        }
+    }
+
+    fn hash(&mut self, input: &[u8]) -> Result<Hash256, RandomXError> {
+        if input.is_empty() {
+            return Err(RandomXError::HashFailed);
+        }
+
+        let mut output = [0u8; 32];
+        let ok = unsafe {
+            sleeppanda_randomx_hash(
+                self.raw.as_ptr(),
+                input.as_ptr().cast(),
+                input.len(),
+                output.as_mut_ptr().cast(),
+            )
+        };
+        if ok {
+            Ok(output)
+        } else {
+            Err(RandomXError::HashFailed)
+        }
+    }
+}
+
+impl Drop for NativeContext {
+    fn drop(&mut self) {
+        unsafe { sleeppanda_randomx_destroy(self.raw.as_ptr()) };
+    }
+}
+
+/// A serialized, reusable RandomX virtual machine (light or full-memory).
+pub struct RandomXEngine {
+    context: Mutex<NativeContext>,
+    key: Mutex<Vec<u8>>,
+}
+
+impl RandomXEngine {
+    /// Initialize a light-mode VM with a 1..=60 byte RandomX key.
+    pub fn new(key: &[u8]) -> Result<Self, RandomXError> {
+        let context = NativeContext::new(key)?;
+        Ok(Self {
+            context: Mutex::new(context),
+            key: Mutex::new(key.to_vec()),
+        })
+    }
+
+    /// Initialize a full-memory mining VM. Requires roughly 2.1 GiB for the dataset.
+    /// Dataset construction is intentionally explicit and may take several minutes.
+    pub fn new_fast(key: &[u8]) -> Result<Self, RandomXError> {
+        let context = NativeContext::new_fast(key)?;
+        Ok(Self {
+            context: Mutex::new(context),
+            key: Mutex::new(key.to_vec()),
+        })
+    }
+
+    /// Hash a non-empty input, updating the VM key when necessary.
+    pub fn try_hash(&self, key: &[u8], input: &[u8]) -> Result<Hash256, RandomXError> {
+        if key.is_empty() || key.len() > RANDOMX_MAX_KEY_BYTES {
+            return Err(RandomXError::InvalidKeyLength);
+        }
+
+        let mut active_key = self.key.lock().expect("RandomX key mutex poisoned");
+        let mut context = self.context.lock().expect("RandomX VM mutex poisoned");
+        if active_key.as_slice() != key {
+            context.rekey(key)?;
+            active_key.clear();
+            active_key.extend_from_slice(key);
+        }
+        context.hash(input)
+    }
+}
+
+impl PowEngine for RandomXEngine {
+    type Error = RandomXError;
+
+    fn hash(&self, key: &[u8], input: &[u8]) -> Result<Hash256, Self::Error> {
+        self.try_hash(key, input)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decode_hex(input: &str) -> Vec<u8> {
+        input
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|pair| {
+                let digit = |b: u8| match b {
+                    b'0'..=b'9' => b - b'0',
+                    b'a'..=b'f' => b - b'a' + 10,
+                    _ => panic!("invalid hex test vector"),
+                };
+                digit(pair[0]) * 16 + digit(pair[1])
+            })
+            .collect()
+    }
+
+    #[test]
+    fn matches_upstream_randomx_v2_known_answers_and_rekeys() {
+        let engine = RandomXEngine::new(b"test key 000").unwrap();
+
+        let first = engine.try_hash(b"test key 000", b"This is a test").unwrap();
+        assert_eq!(
+            first.as_slice(),
+            decode_hex("22ec6b861b3eb23686b2efbad69513c967ecfce80983df66c9c5b4fbfb4cdb6f")
+        );
+
+        let second = engine
+            .try_hash(
+                b"test key 001",
+                b"sed do eiusmod tempor incididunt ut labore et dolore magna aliqua",
+            )
+            .unwrap();
+        assert_eq!(
+            second.as_slice(),
+            decode_hex("97024134686ce27d362ea8d86d8ef16483ac272abdabd46ef13359400777fe5e")
+        );
+
+        // Exercise the real RandomX engine through SleepPanda's canonical
+        // 116-byte header serialization and proof-of-work validation path.
+        let header = crate::header::BlockHeader {
+            version: 1,
+            previous_block_hash: [1; 32],
+            transaction_merkle_root: [2; 32],
+            timestamp: 1_700_000_000,
+            target: [0xff; 32],
+            nonce: 42,
+        };
+        let check =
+            crate::pow_engine::check_header_pow(&engine, b"test key 001", &header, &[0xff; 32])
+                .unwrap();
+        assert!(check.meets_target);
+        assert_ne!(check.digest, [0; 32]);
+    }
+
+    // This allocates and initializes RandomX's ~2.1 GiB full dataset.
+    // Run explicitly on a machine with sufficient RAM; keep it out of default CI.
+    #[test]
+    #[ignore = "requires roughly 2.1 GiB RAM and full dataset initialization"]
+    fn fast_and_light_modes_produce_identical_hashes() {
+        let key = b"test key 000";
+        let input = b"This is a test";
+        let light = RandomXEngine::new(key).unwrap();
+        let fast = RandomXEngine::new_fast(key).unwrap();
+        assert_eq!(
+            light.try_hash(key, input).unwrap(),
+            fast.try_hash(key, input).unwrap()
+        );
+    }
+
+    #[test]
+    fn rejects_empty_key() {
+        assert_eq!(
+            RandomXEngine::new(b"").err(),
+            Some(RandomXError::InvalidKeyLength)
+        );
+    }
+
+    #[test]
+    fn rejects_empty_input() {
+        let engine = RandomXEngine::new(b"test key 000").unwrap();
+        assert_eq!(
+            engine.try_hash(b"test key 000", b"").err(),
+            Some(RandomXError::HashFailed)
+        );
+    }
+}

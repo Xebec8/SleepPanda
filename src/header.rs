@@ -1,15 +1,15 @@
-//! Canonical serialization for the proposed SleepPanda block header.
+//! Canonical serialization for the SleepPanda v1 block header.
 //!
-//! This implements the 116-byte draft in docs/block-header-and-proof-of-work.md.
+//! This implements the 116-byte encoding specified in docs/consensus-v1-spec.md.
 //! It does not calculate a block hash or validate consensus fields such as
 //! the expected difficulty target, timestamp, or proof of work.
 
-use crate::pow::Hash256;
+use crate::pow::{is_zero, Hash256};
 
-/// Serialized size of the proposed block header.
+/// Serialized size of the v1 block header.
 pub const BLOCK_HEADER_SIZE: usize = 116;
 
-/// Proposed version-1 block header.
+/// Version-1 block header.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlockHeader {
     /// Header format version, little-endian in serialized form.
@@ -33,7 +33,54 @@ pub enum HeaderDecodeError {
     InvalidLength,
 }
 
+/// Errors returned when validating a header's encoded target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeaderTargetError {
+    ZeroNetworkPowLimit,
+    ZeroTarget,
+    TargetAboveNetworkPowLimit,
+    UnexpectedTarget,
+}
+
 impl BlockHeader {
+    /// Validate the header's big-endian target against the configured network
+    /// proof-of-work limit. This checks target encoding and range only; it does
+    /// not establish that this is the expected target for the candidate height.
+    pub fn validate_target(&self, pow_limit: &Hash256) -> Result<(), HeaderTargetError> {
+        if is_zero(pow_limit) {
+            return Err(HeaderTargetError::ZeroNetworkPowLimit);
+        }
+        if is_zero(&self.target) {
+            return Err(HeaderTargetError::ZeroTarget);
+        }
+        if self.target > *pow_limit {
+            return Err(HeaderTargetError::TargetAboveNetworkPowLimit);
+        }
+        Ok(())
+    }
+
+    /// Validate the encoded target against the independently calculated
+    /// consensus target for this candidate. The expected target must be
+    /// derived from validated parent-chain history by the caller.
+    pub fn validate_expected_target(
+        &self,
+        expected_target: &Hash256,
+        pow_limit: &Hash256,
+    ) -> Result<(), HeaderTargetError> {
+        self.validate_target(pow_limit)?;
+        if !crate::pow::is_valid_target(expected_target, pow_limit) {
+            return Err(if is_zero(expected_target) {
+                HeaderTargetError::ZeroTarget
+            } else {
+                HeaderTargetError::TargetAboveNetworkPowLimit
+            });
+        }
+        if self.target != *expected_target {
+            return Err(HeaderTargetError::UnexpectedTarget);
+        }
+        Ok(())
+    }
+
     /// Serialize this header into the canonical 116-byte representation.
     pub fn serialize(&self) -> [u8; BLOCK_HEADER_SIZE] {
         let mut bytes = [0u8; BLOCK_HEADER_SIZE];
@@ -64,18 +111,12 @@ impl BlockHeader {
         target.copy_from_slice(&bytes[76..108]);
 
         Ok(Self {
-            version: u32::from_le_bytes(
-                bytes[0..4].try_into().expect("fixed header slice"),
-            ),
+            version: u32::from_le_bytes(bytes[0..4].try_into().expect("fixed header slice")),
             previous_block_hash,
             transaction_merkle_root,
-            timestamp: u64::from_le_bytes(
-                bytes[68..76].try_into().expect("fixed header slice"),
-            ),
+            timestamp: u64::from_le_bytes(bytes[68..76].try_into().expect("fixed header slice")),
             target,
-            nonce: u64::from_le_bytes(
-                bytes[108..116].try_into().expect("fixed header slice"),
-            ),
+            nonce: u64::from_le_bytes(bytes[108..116].try_into().expect("fixed header slice")),
         })
     }
 }
@@ -96,8 +137,72 @@ mod tests {
     }
 
     #[test]
+    fn validates_header_target_against_network_limit() {
+        let header = sample_header();
+        assert_eq!(header.validate_target(&[0x44; 32]), Ok(()));
+        assert_eq!(
+            header.validate_target(&[0x22; 32]),
+            Err(HeaderTargetError::TargetAboveNetworkPowLimit)
+        );
+    }
+
+    #[test]
+    fn rejects_miner_selected_target_different_from_expected_target() {
+        let header = sample_header();
+        assert_eq!(
+            header.validate_expected_target(&[0x33; 32], &[0x44; 32]),
+            Ok(())
+        );
+        assert_eq!(
+            header.validate_expected_target(&[0x34; 32], &[0x44; 32]),
+            Err(HeaderTargetError::UnexpectedTarget)
+        );
+    }
+
+    #[test]
+    fn rejects_zero_header_target_and_zero_network_limit() {
+        let mut header = sample_header();
+        header.target = [0; 32];
+        assert_eq!(
+            header.validate_target(&[0xff; 32]),
+            Err(HeaderTargetError::ZeroTarget)
+        );
+        header.target = [1; 32];
+        assert_eq!(
+            header.validate_target(&[0; 32]),
+            Err(HeaderTargetError::ZeroNetworkPowLimit)
+        );
+    }
+
+    #[test]
     fn serialized_header_is_exactly_116_bytes() {
         assert_eq!(sample_header().serialize().len(), BLOCK_HEADER_SIZE);
+    }
+
+    #[test]
+    fn serialization_matches_independent_116_byte_known_answer_vector() {
+        // Vector generated independently from the field table in
+        // docs/consensus-v1-spec.md, using the sample values above.
+        let expected_hex = concat!(
+            "78563412",
+            "1111111111111111111111111111111111111111111111111111111111111111",
+            "2222222222222222222222222222222222222222222222222222222222222222",
+            "0807060504030201",
+            "3333333333333333333333333333333333333333333333333333333333333333",
+            "1817161514131211"
+        );
+        let expected: Vec<u8> = expected_hex
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|pair| {
+                let byte = std::str::from_utf8(pair).unwrap();
+                u8::from_str_radix(byte, 16).unwrap()
+            })
+            .collect();
+
+        assert_eq!(expected.len(), BLOCK_HEADER_SIZE);
+        assert_eq!(sample_header().serialize().as_slice(), expected.as_slice());
+        assert_eq!(BlockHeader::deserialize(&expected), Ok(sample_header()));
     }
 
     #[test]

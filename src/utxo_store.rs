@@ -6,22 +6,23 @@
 //! metadata, block undo records, or a chain tip.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::transaction::{OutPoint, Transaction, TxOutput};
 use crate::chainstate_journal_reader::{scan_mixed_journal, MixedJournalError};
 use crate::chainstate_transition::{ChainTip, ChainstateTransition, TransitionKind};
 use crate::chainstate_v2_record::ChainstateV2Record;
-use crate::utxo::{BlockUndo, UndoCodecError, UtxoError, UtxoSet};
+use crate::transaction::{OutPoint, Transaction, TxOutput};
+use crate::utxo::{BlockUndo, CoinbaseOrigin, UndoCodecError, UtxoError, UtxoSet};
 
 const MAGIC: &[u8; 8] = b"SPNDUTXO";
-const FORMAT_VERSION: u32 = 1;
+const FORMAT_VERSION: u32 = 2;
 const CHECKSUM_BYTES: usize = 8;
 const MAX_RECORDS: u64 = 10_000_000;
 const MAX_SCRIPT_BYTES: usize = 1_048_576;
 const MAX_SNAPSHOT_BYTES: u64 = 1_073_741_824;
+const MAX_JOURNAL_BYTES: u64 = MAX_SNAPSHOT_BYTES * 10;
 
 /// Snapshot decoding failures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +36,7 @@ pub enum SnapshotError {
     ScriptTooLarge,
     DuplicateOutPoint,
     LengthOverflow,
+    InvalidOriginTag,
 }
 
 /// I/O or snapshot-format failure.
@@ -99,9 +101,42 @@ impl JournalSync for File {
 
 /// Append a complete frame and acknowledge it only after the sink sync succeeds.
 /// Kept generic so tests can inject short writes and sync failures.
+fn check_journal_growth(
+    current_len: u64,
+    additional_len: usize,
+    max_bytes: u64,
+) -> Result<(), UtxoStoreError> {
+    let additional_len = u64::try_from(additional_len)
+        .map_err(|_| UtxoStoreError::Journal(JournalError::InvalidLength))?;
+    let final_len = current_len
+        .checked_add(additional_len)
+        .ok_or(UtxoStoreError::Journal(JournalError::InvalidLength))?;
+    if final_len > max_bytes {
+        return Err(UtxoStoreError::Journal(JournalError::InvalidLength));
+    }
+    Ok(())
+}
+
 fn append_synced_frame<W: JournalSync>(writer: &mut W, frame: &[u8]) -> io::Result<()> {
     writer.write_all(frame)?;
     writer.sync_data()
+}
+
+/// Read a journal without allowing a concurrent file growth to bypass its size cap.
+fn read_bounded_journal(path: &Path) -> Result<Vec<u8>, UtxoStoreError> {
+    let metadata = fs::metadata(path)?;
+    if metadata.len() > MAX_JOURNAL_BYTES {
+        return Err(UtxoStoreError::Journal(JournalError::InvalidLength));
+    }
+    let read_limit = MAX_JOURNAL_BYTES
+        .checked_add(1)
+        .ok_or(UtxoStoreError::Journal(JournalError::InvalidLength))?;
+    let mut bytes = Vec::new();
+    File::open(path)?.take(read_limit).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_JOURNAL_BYTES {
+        return Err(UtxoStoreError::Journal(JournalError::InvalidLength));
+    }
+    Ok(bytes)
 }
 
 fn acquire_journal_lock(path: &Path) -> io::Result<File> {
@@ -116,6 +151,24 @@ fn acquire_journal_lock(path: &Path) -> io::Result<File> {
     Ok(lock_file)
 }
 
+/// Read a snapshot while enforcing its byte limit even if the file grows
+/// after the initial metadata check.
+fn read_bounded_snapshot(path: &Path, max_bytes: u64) -> Result<Vec<u8>, UtxoStoreError> {
+    let metadata = fs::metadata(path)?;
+    if metadata.len() > max_bytes {
+        return Err(SnapshotError::TooManyRecords.into());
+    }
+    let read_limit = max_bytes
+        .checked_add(1)
+        .ok_or(SnapshotError::TooManyRecords)?;
+    let mut bytes = Vec::new();
+    File::open(path)?.take(read_limit).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(SnapshotError::TooManyRecords.into());
+    }
+    Ok(bytes)
+}
+
 /// Load and atomically replace a single UTXO snapshot file.
 pub struct UtxoStore;
 
@@ -123,23 +176,20 @@ impl UtxoStore {
     /// Load a snapshot, rejecting unsupported, truncated, oversized, or
     /// corrupted files. A missing file is returned as an I/O error.
     pub fn load(path: impl AsRef<Path>) -> Result<UtxoSet, UtxoStoreError> {
-        let path = path.as_ref();
-        let metadata = fs::metadata(path)?;
-        if metadata.len() > MAX_SNAPSHOT_BYTES {
-            return Err(SnapshotError::TooManyRecords.into());
-        }
-        let bytes = fs::read(path)?;
+        let bytes = read_bounded_snapshot(path.as_ref(), MAX_SNAPSHOT_BYTES)?;
         decode_snapshot(&bytes).map_err(Into::into)
     }
 
     /// Persist a complete snapshot using a sibling temporary file, file sync,
     /// rename, and (on Unix) parent-directory sync.
     ///
-    /// Only one writer may publish to a given path at a time. The parent
-    /// directory must already exist. The rename is performed on the same
-    /// filesystem so readers see the old or new complete snapshot on platforms
-    /// that provide atomic replacement rename semantics.
-    pub fn save_atomic(path: impl AsRef<Path>, set: &UtxoSet) -> Result<(), UtxoStoreError> {
+    /// This legacy snapshot writer is crate-private: active chainstate must be
+    /// changed through the validated block/journal commit path, not by
+    /// independently replacing a UTXO snapshot. Only one writer may publish
+    /// to a given path at a time. The parent directory must already exist.
+    /// The rename is performed on the same filesystem so readers see the old
+    /// or new complete snapshot on platforms that provide atomic replacement.
+    pub(crate) fn save_atomic(path: impl AsRef<Path>, set: &UtxoSet) -> Result<(), UtxoStoreError> {
         let path = path.as_ref();
         let parent = path
             .parent()
@@ -212,6 +262,21 @@ impl UtxoStore {
     }
 }
 
+fn check_snapshot_growth(
+    current_len: usize,
+    additional_len: usize,
+    max_bytes: u64,
+) -> Result<(), SnapshotError> {
+    let final_len = current_len
+        .checked_add(additional_len)
+        .and_then(|length| length.checked_add(CHECKSUM_BYTES))
+        .ok_or(SnapshotError::LengthOverflow)?;
+    if u64::try_from(final_len).map_err(|_| SnapshotError::LengthOverflow)? > max_bytes {
+        return Err(SnapshotError::TooManyRecords);
+    }
+    Ok(())
+}
+
 fn encode_snapshot(set: &UtxoSet) -> Result<Vec<u8>, SnapshotError> {
     let count = u64::try_from(set.len()).map_err(|_| SnapshotError::LengthOverflow)?;
     if count > MAX_RECORDS {
@@ -221,17 +286,37 @@ fn encode_snapshot(set: &UtxoSet) -> Result<Vec<u8>, SnapshotError> {
     bytes.extend_from_slice(MAGIC);
     bytes.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
     bytes.extend_from_slice(&count.to_le_bytes());
+    check_snapshot_growth(bytes.len(), 0, MAX_SNAPSHOT_BYTES)?;
     for (outpoint, utxo) in set.snapshot_entries() {
         let script = &utxo.output.locking_script;
         if script.len() > MAX_SCRIPT_BYTES {
             return Err(SnapshotError::ScriptTooLarge);
         }
+        let origin_len = if utxo.coinbase_origin.is_some() {
+            41
+        } else {
+            1
+        };
+        let record_len = 48usize
+            .checked_add(script.len())
+            .and_then(|length| length.checked_add(origin_len))
+            .ok_or(SnapshotError::LengthOverflow)?;
+        check_snapshot_growth(bytes.len(), record_len, MAX_SNAPSHOT_BYTES)?;
         let script_len = u32::try_from(script.len()).map_err(|_| SnapshotError::LengthOverflow)?;
         bytes.extend_from_slice(&outpoint.transaction_id);
         bytes.extend_from_slice(&outpoint.output_index.to_le_bytes());
         bytes.extend_from_slice(&utxo.output.value.to_le_bytes());
         bytes.extend_from_slice(&script_len.to_le_bytes());
         bytes.extend_from_slice(script);
+        match (utxo.origin_metadata_known, utxo.coinbase_origin) {
+            (false, _) => bytes.push(2),
+            (true, None) => bytes.push(0),
+            (true, Some(origin)) => {
+                bytes.push(1);
+                bytes.extend_from_slice(&origin.block_hash);
+                bytes.extend_from_slice(&origin.height.to_le_bytes());
+            }
+        }
     }
     let checksum = checksum64(&bytes);
     bytes.extend_from_slice(&checksum.to_le_bytes());
@@ -261,7 +346,7 @@ fn decode_snapshot(bytes: &[u8]) -> Result<UtxoSet, SnapshotError> {
         return Err(SnapshotError::InvalidMagic);
     }
     let version = read_u32(payload, &mut cursor)?;
-    if version != FORMAT_VERSION {
+    if version != 1 && version != FORMAT_VERSION {
         return Err(SnapshotError::UnsupportedVersion(version));
     }
     let count = read_u64(payload, &mut cursor)?;
@@ -281,18 +366,39 @@ fn decode_snapshot(bytes: &[u8]) -> Result<UtxoSet, SnapshotError> {
             return Err(SnapshotError::ScriptTooLarge);
         }
         let locking_script = take(payload, &mut cursor, script_len)?.to_vec();
+        let (origin, metadata_known) = if version == 1 {
+            (None, false)
+        } else {
+            match take(payload, &mut cursor, 1)?[0] {
+                0 => (None, true),
+                1 => {
+                    let block_hash = take(payload, &mut cursor, 32)?
+                        .try_into()
+                        .map_err(|_| SnapshotError::Truncated)?;
+                    let height = read_u64(payload, &mut cursor)?;
+                    (Some(CoinbaseOrigin { block_hash, height }), true)
+                }
+                2 => (None, false),
+                _ => return Err(SnapshotError::InvalidOriginTag),
+            }
+        };
         let outpoint = OutPoint {
             transaction_id,
             output_index,
         };
-        set.insert_trusted(
-            outpoint,
-            TxOutput {
-                value,
-                locking_script,
-            },
-        )
-        .map_err(|_| SnapshotError::DuplicateOutPoint)?;
+        let output = TxOutput {
+            value,
+            locking_script,
+        };
+        let inserted = match (origin, metadata_known) {
+            (Some(origin), true) => {
+                set.insert_trusted_with_coinbase_origin(outpoint, output, origin)
+            }
+            (None, true) => set.insert_trusted(outpoint, output),
+            (None, false) => set.insert_legacy_unknown_origin(outpoint, output),
+            (Some(_), false) => return Err(SnapshotError::InvalidOriginTag),
+        };
+        inserted.map_err(|_| SnapshotError::DuplicateOutPoint)?;
     }
     if cursor != payload.len() {
         return Err(SnapshotError::TrailingBytes);
@@ -348,6 +454,409 @@ mod tests {
         ))
     }
 
+    fn journal_path() -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "sleeppanda-chainstate-test-{}-{nonce}.wal",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn journal_growth_check_rejects_append_past_read_limit() {
+        assert!(check_journal_growth(8, 2, 10).is_ok());
+        assert!(matches!(
+            check_journal_growth(8, 3, 10),
+            Err(UtxoStoreError::Journal(JournalError::InvalidLength))
+        ));
+        assert!(matches!(
+            check_journal_growth(u64::MAX, 1, u64::MAX),
+            Err(UtxoStoreError::Journal(JournalError::InvalidLength))
+        ));
+    }
+
+    fn state(value: u64) -> UtxoSet {
+        let mut set = UtxoSet::new();
+        set.insert_trusted(
+            OutPoint {
+                transaction_id: [value as u8; 32],
+                output_index: 0,
+            },
+            TxOutput {
+                value,
+                locking_script: vec![0x51],
+            },
+        )
+        .unwrap();
+        set
+    }
+
+    fn checkpoint_record() -> ChainstateV2Record {
+        ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence: 0,
+                kind: TransitionKind::Checkpoint,
+                previous_tip: None,
+                transition_parent_hash: [0; 32],
+                resulting_tip: ChainTip {
+                    height: 0,
+                    hash: [1; 32],
+                    cumulative_subsidy_issued: 0,
+                },
+            },
+            snapshot: encode_snapshot(&state(1)).unwrap(),
+            undo_payload: Vec::new(),
+        }
+    }
+
+    fn next_connect_record() -> ChainstateV2Record {
+        ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence: 1,
+                kind: TransitionKind::Connect,
+                previous_tip: Some(ChainTip {
+                    height: 0,
+                    hash: [1; 32],
+                    cumulative_subsidy_issued: 0,
+                }),
+                transition_parent_hash: [1; 32],
+                resulting_tip: ChainTip {
+                    height: 1,
+                    hash: [2; 32],
+                    cumulative_subsidy_issued: 5,
+                },
+            },
+            snapshot: encode_snapshot(&state(2)).unwrap(),
+            undo_payload: BlockUndo::default().serialize().unwrap(),
+        }
+    }
+
+    fn seed_v2_active_tip(path: &Path, utxos: &UtxoSet) -> (ChainTip, ChainTip) {
+        let genesis = ChainTip {
+            height: 0,
+            hash: [1; 32],
+            cumulative_subsidy_issued: 0,
+        };
+        let active = ChainTip {
+            height: 1,
+            hash: [2; 32],
+            cumulative_subsidy_issued: 5,
+        };
+        let checkpoint = ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence: 0,
+                kind: TransitionKind::Checkpoint,
+                previous_tip: None,
+                transition_parent_hash: [0; 32],
+                resulting_tip: genesis,
+            },
+            snapshot: encode_snapshot(utxos).unwrap(),
+            undo_payload: Vec::new(),
+        };
+        ChainstateJournal::append_v2_record(path, &checkpoint).unwrap();
+        let connect = ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence: 1,
+                kind: TransitionKind::Connect,
+                previous_tip: Some(genesis),
+                transition_parent_hash: genesis.hash,
+                resulting_tip: active,
+            },
+            snapshot: encode_snapshot(utxos).unwrap(),
+            undo_payload: BlockUndo::default().serialize().unwrap(),
+        };
+        ChainstateJournal::append_v2_record(path, &connect).unwrap();
+        (genesis, active)
+    }
+
+    #[test]
+    fn snapshot_growth_check_rejects_oversized_record_before_append() {
+        assert_eq!(
+            check_snapshot_growth(20, 12, 39),
+            Err(SnapshotError::TooManyRecords)
+        );
+        assert_eq!(check_snapshot_growth(20, 11, 39), Ok(()));
+    }
+
+    #[test]
+    fn snapshot_bounded_read_rejects_file_larger_than_limit() {
+        let path = test_path();
+        fs::write(&path, [1, 2, 3, 4]).unwrap();
+        assert!(matches!(
+            read_bounded_snapshot(&path, 3),
+            Err(UtxoStoreError::Snapshot(SnapshotError::TooManyRecords))
+        ));
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn journal_append_waits_until_recovery_validation_releases_lock() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let path = journal_path();
+        ChainstateJournal::append_v2_record(&path, &checkpoint_record()).unwrap();
+
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let recovery_path = path.clone();
+        let recovery = std::thread::spawn(move || {
+            ChainstateJournal::with_recovered_mixed(recovery_path, |_checkpoint| {
+                entered_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+                Ok::<_, ()>(())
+            })
+            .unwrap()
+            .unwrap();
+        });
+
+        entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let (attempted_tx, attempted_rx) = mpsc::channel();
+        let (finished_tx, finished_rx) = mpsc::channel();
+        let append_path = path.clone();
+        let append = std::thread::spawn(move || {
+            attempted_tx.send(()).unwrap();
+            let result = ChainstateJournal::append_v2_record(append_path, &next_connect_record());
+            finished_tx.send(result.is_ok()).unwrap();
+        });
+
+        attempted_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(finished_rx
+            .recv_timeout(Duration::from_millis(100))
+            .is_err());
+        release_tx.send(()).unwrap();
+        recovery.join().unwrap();
+        assert!(finished_rx.recv_timeout(Duration::from_secs(2)).unwrap());
+        append.join().unwrap();
+
+        let _ = fs::remove_file(&path);
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        let _ = fs::remove_file(PathBuf::from(lock_path));
+    }
+
+    #[test]
+    fn loads_undo_for_exact_historical_tip() {
+        let path = journal_path();
+        ChainstateJournal::append_v2_record(&path, &checkpoint_record()).unwrap();
+        let connect = next_connect_record();
+        let expected_tip = connect.transition.resulting_tip;
+        ChainstateJournal::append_v2_record(&path, &connect).unwrap();
+
+        let loaded = ChainstateJournal::load_undo_for_tip(&path, expected_tip).unwrap();
+        assert_eq!(loaded, BlockUndo::default());
+
+        let _ = fs::remove_file(&path);
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        let _ = fs::remove_file(PathBuf::from(lock_path));
+    }
+
+    #[test]
+    fn undo_lookup_rejects_missing_or_mismatched_tip_metadata() {
+        let path = journal_path();
+        ChainstateJournal::append_v2_record(&path, &checkpoint_record()).unwrap();
+        let connect = next_connect_record();
+        let tip = connect.transition.resulting_tip;
+        ChainstateJournal::append_v2_record(&path, &connect).unwrap();
+
+        assert!(matches!(
+            ChainstateJournal::load_undo_for_tip(
+                &path,
+                ChainTip {
+                    hash: [8; 32],
+                    ..tip
+                },
+            ),
+            Err(UtxoStoreError::Journal(JournalError::UndoNotFound))
+        ));
+        assert!(matches!(
+            ChainstateJournal::load_undo_for_tip(
+                &path,
+                ChainTip {
+                    cumulative_subsidy_issued: 6,
+                    ..tip
+                },
+            ),
+            Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch))
+        ));
+        assert!(matches!(
+            ChainstateJournal::load_undo_for_tip(
+                &path,
+                ChainTip {
+                    height: 0,
+                    ..checkpoint_record().transition.resulting_tip
+                },
+            ),
+            Err(UtxoStoreError::Journal(JournalError::UndoNotFound))
+        ));
+
+        let _ = fs::remove_file(&path);
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        let _ = fs::remove_file(PathBuf::from(lock_path));
+    }
+
+    #[test]
+    fn staged_reorganization_is_one_journal_transition_and_publishes_after_sync() {
+        let path = journal_path();
+        let mut active_utxos = state(1);
+        let (common_ancestor, active_tip) = seed_v2_active_tip(&path, &active_utxos);
+        let staged_utxos = state(3);
+        let resulting_tip = ChainTip {
+            height: 1,
+            hash: [3; 32],
+            cumulative_subsidy_issued: 5,
+        };
+        let sequence = ChainstateJournal::commit_reorganization_v2(
+            &path,
+            &mut active_utxos,
+            active_tip,
+            common_ancestor,
+            resulting_tip,
+            &staged_utxos,
+            &[(resulting_tip, common_ancestor.hash, BlockUndo::default())],
+        )
+        .unwrap();
+        assert_eq!(sequence, 2);
+        assert_eq!(active_utxos, staged_utxos);
+        let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+        assert_eq!(recovered.sequence, 2);
+        assert_eq!(recovered.height, resulting_tip.height);
+        assert_eq!(recovered.block_hash, resulting_tip.hash);
+        assert_eq!(recovered.utxos, staged_utxos);
+        let bytes = fs::read(&path).unwrap();
+        let (records, valid_end) = scan_mixed_journal(&bytes).unwrap();
+        assert_eq!(valid_end, bytes.len());
+        assert_eq!(records.len(), 3);
+        assert_eq!(records[2].kind, TransitionKind::Reorganization);
+        let _ = fs::remove_file(&path);
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        let _ = fs::remove_file(PathBuf::from(lock_path));
+    }
+
+    #[test]
+    fn reorganization_commit_rejects_inconsistent_undo_ancestry() {
+        for invalid_case in 0..4 {
+            let path = journal_path();
+            let mut active_utxos = state(1);
+            let (common_ancestor, active_tip) = seed_v2_active_tip(&path, &active_utxos);
+            let resulting_tip = ChainTip {
+                height: 4,
+                hash: [5; 32],
+                cumulative_subsidy_issued: 20,
+            };
+            let first_parent = if invalid_case == 0 {
+                [99; 32]
+            } else {
+                common_ancestor.hash
+            };
+            let middle_parent = if invalid_case == 2 { [99; 32] } else { [3; 32] };
+            let middle_tip = if invalid_case == 3 {
+                ChainTip {
+                    height: 5,
+                    hash: [4; 32],
+                    cumulative_subsidy_issued: 15,
+                }
+            } else {
+                ChainTip {
+                    height: 3,
+                    hash: [4; 32],
+                    cumulative_subsidy_issued: 15,
+                }
+            };
+            let final_tip = if invalid_case == 1 {
+                ChainTip {
+                    height: 4,
+                    hash: [8; 32],
+                    cumulative_subsidy_issued: 20,
+                }
+            } else {
+                resulting_tip
+            };
+            let undo_entries = vec![
+                (
+                    ChainTip {
+                        height: 2,
+                        hash: [3; 32],
+                        cumulative_subsidy_issued: 10,
+                    },
+                    first_parent,
+                    BlockUndo::default(),
+                ),
+                (middle_tip, middle_parent, BlockUndo::default()),
+                (final_tip, [4; 32], BlockUndo::default()),
+            ];
+            let before = active_utxos.clone();
+            let before_len = fs::metadata(&path).unwrap().len();
+
+            assert!(matches!(
+                ChainstateJournal::commit_reorganization_v2(
+                    &path,
+                    &mut active_utxos,
+                    active_tip,
+                    common_ancestor,
+                    resulting_tip,
+                    &state(4),
+                    &undo_entries,
+                ),
+                Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch))
+            ));
+            assert_eq!(active_utxos, before);
+            assert_eq!(fs::metadata(&path).unwrap().len(), before_len);
+            let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+            assert_eq!(recovered.block_hash, active_tip.hash);
+            let _ = fs::remove_file(&path);
+            let mut lock_path = path.as_os_str().to_os_string();
+            lock_path.push(".lock");
+            let _ = fs::remove_file(PathBuf::from(lock_path));
+        }
+    }
+
+    #[test]
+    fn reorganization_commit_rejects_stale_in_memory_state_without_mutation() {
+        let path = journal_path();
+        let original = state(99);
+        let mut active_utxos = original.clone();
+        let (common_ancestor, active_tip) = seed_v2_active_tip(&path, &state(1));
+        let result = ChainstateJournal::commit_reorganization_v2(
+            &path,
+            &mut active_utxos,
+            active_tip,
+            common_ancestor,
+            ChainTip {
+                height: 1,
+                hash: [3; 32],
+                cumulative_subsidy_issued: 5,
+            },
+            &state(3),
+            &[(
+                ChainTip {
+                    height: 1,
+                    hash: [3; 32],
+                    cumulative_subsidy_issued: 5,
+                },
+                common_ancestor.hash,
+                BlockUndo::default(),
+            )],
+        );
+        assert!(matches!(
+            result,
+            Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch))
+        ));
+        assert_eq!(active_utxos, original);
+        let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+        assert_eq!(recovered.block_hash, active_tip.hash);
+        let _ = fs::remove_file(&path);
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        let _ = fs::remove_file(PathBuf::from(lock_path));
+    }
+
     #[test]
     fn journal_lock_is_exclusive_across_file_handles() {
         let path = test_path();
@@ -368,6 +877,33 @@ mod tests {
         let mut lock_path = path.as_os_str().to_os_string();
         lock_path.push(".lock");
         fs::remove_file(PathBuf::from(lock_path)).unwrap();
+    }
+
+    #[test]
+    fn snapshot_roundtrips_coinbase_origin_metadata() {
+        let path = test_path();
+        let mut set = UtxoSet::new();
+        let point = OutPoint {
+            transaction_id: [0x71; 32],
+            output_index: 2,
+        };
+        let origin = CoinbaseOrigin {
+            block_hash: [0x72; 32],
+            height: 321,
+        };
+        set.insert_trusted_with_coinbase_origin(
+            point,
+            TxOutput {
+                value: 42,
+                locking_script: vec![0x51],
+            },
+            origin,
+        )
+        .unwrap();
+        UtxoStore::save_atomic(&path, &set).unwrap();
+        let loaded = UtxoStore::load(&path).unwrap();
+        assert_eq!(loaded.get(&point).unwrap().coinbase_origin, Some(origin));
+        let _ = fs::remove_file(path);
     }
 
     #[test]
@@ -526,8 +1062,135 @@ pub enum JournalError {
     ParentHashMismatch,
     UndoTooLarge,
     SnapshotTooLarge,
+    UndoNotFound,
+    UndoTipMismatch,
 }
 
+const REORG_UNDO_BUNDLE_MAGIC: &[u8; 8] = b"SPNDURB1";
+const REORG_UNDO_BUNDLE_VERSION: u32 = 2;
+const MAX_REORG_UNDO_BUNDLE_ITEMS: usize = 100_000;
+const MAX_REORG_UNDO_BUNDLE_BYTES: usize = 64 * 1024 * 1024;
+
+fn encode_reorganization_undo_bundle(
+    entries: &[(ChainTip, [u8; 32], BlockUndo)],
+) -> Result<Vec<u8>, UtxoStoreError> {
+    if entries.is_empty() || entries.len() > MAX_REORG_UNDO_BUNDLE_ITEMS {
+        return Err(UtxoStoreError::Journal(JournalError::UndoTooLarge));
+    }
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(REORG_UNDO_BUNDLE_MAGIC);
+    bytes.extend_from_slice(&REORG_UNDO_BUNDLE_VERSION.to_le_bytes());
+    bytes.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+    let mut previous_height: Option<u64> = None;
+    let mut hashes = std::collections::BTreeSet::new();
+    for (tip, parent_hash, undo) in entries {
+        if tip.hash == [0; 32]
+            || !hashes.insert(tip.hash)
+            || previous_height.is_some_and(|height| height.checked_add(1) != Some(tip.height))
+        {
+            return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+        }
+        previous_height = Some(tip.height);
+        let payload = undo.serialize()?;
+        let payload_len = u32::try_from(payload.len())
+            .map_err(|_| UtxoStoreError::Journal(JournalError::UndoTooLarge))?;
+        bytes.extend_from_slice(&tip.height.to_le_bytes());
+        bytes.extend_from_slice(&tip.hash);
+        bytes.extend_from_slice(&tip.cumulative_subsidy_issued.to_le_bytes());
+        bytes.extend_from_slice(parent_hash);
+        bytes.extend_from_slice(&payload_len.to_le_bytes());
+        bytes.extend_from_slice(&payload);
+        if bytes.len() > MAX_REORG_UNDO_BUNDLE_BYTES {
+            return Err(UtxoStoreError::Journal(JournalError::UndoTooLarge));
+        }
+    }
+    Ok(bytes)
+}
+
+fn decode_reorganization_undo_bundle(
+    bytes: &[u8],
+) -> Result<Vec<(ChainTip, [u8; 32], BlockUndo)>, UtxoStoreError> {
+    if bytes.len() > MAX_REORG_UNDO_BUNDLE_BYTES
+        || bytes.len() < 16
+        || &bytes[..8] != REORG_UNDO_BUNDLE_MAGIC
+    {
+        return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+    }
+    let version = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+    if version != 1 && version != REORG_UNDO_BUNDLE_VERSION {
+        return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+    }
+    let count = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    if count == 0 || count > MAX_REORG_UNDO_BUNDLE_ITEMS {
+        return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+    }
+    let mut cursor = 16usize;
+    let fixed_bytes = if version == 1 { 60 } else { 92 };
+    // Do not reserve entries that cannot possibly fit in the remaining frame.
+    if count > (bytes.len() - cursor) / fixed_bytes {
+        return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+    }
+    let mut entries = Vec::with_capacity(count);
+    let mut hashes = std::collections::BTreeSet::new();
+    let mut previous_height: Option<u64> = None;
+    let mut previous_hash: Option<[u8; 32]> = None;
+    for _ in 0..count {
+        let fixed_bytes = if version == 1 { 60 } else { 92 };
+        let fixed_end = cursor
+            .checked_add(fixed_bytes)
+            .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
+        let fixed = bytes
+            .get(cursor..fixed_end)
+            .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
+        let height = u64::from_le_bytes(fixed[0..8].try_into().unwrap());
+        let hash: [u8; 32] = fixed[8..40].try_into().unwrap();
+        let cumulative_subsidy_issued = u128::from_le_bytes(fixed[40..56].try_into().unwrap());
+        let (parent_hash, payload_len) = if version == 1 {
+            (
+                [0; 32],
+                u32::from_le_bytes(fixed[56..60].try_into().unwrap()) as usize,
+            )
+        } else {
+            (
+                fixed[56..88].try_into().unwrap(),
+                u32::from_le_bytes(fixed[88..92].try_into().unwrap()) as usize,
+            )
+        };
+        cursor = fixed_end;
+        let payload_end = cursor
+            .checked_add(payload_len)
+            .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
+        let payload = bytes
+            .get(cursor..payload_end)
+            .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
+        if hash == [0; 32]
+            || !hashes.insert(hash)
+            || previous_height.is_some_and(|previous| previous.checked_add(1) != Some(height))
+            || (version == 2
+                && (parent_hash == [0; 32]
+                    || previous_hash.is_some_and(|previous| parent_hash != previous)))
+        {
+            return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+        }
+        previous_height = Some(height);
+        previous_hash = Some(hash);
+        let undo = BlockUndo::deserialize(payload)?;
+        entries.push((
+            ChainTip {
+                height,
+                hash,
+                cumulative_subsidy_issued,
+            },
+            parent_hash,
+            undo,
+        ));
+        cursor = payload_end;
+    }
+    if cursor != bytes.len() {
+        return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+    }
+    Ok(entries)
+}
 /// Append-only, single-writer journal of committed full chainstate after-images.
 ///
 /// Each durable record contains chain-tip metadata, a complete UTXO snapshot,
@@ -546,7 +1209,7 @@ impl ChainstateJournal {
     ///
     /// This is a read/recovery API. The existing append methods still emit v1
     /// records and must not be used to append after a v2 disconnect history.
-    pub fn recover_mixed(
+    pub(crate) fn recover_mixed(
         path: impl AsRef<Path>,
     ) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
         let path = path.as_ref();
@@ -554,15 +1217,27 @@ impl ChainstateJournal {
         Self::recover_mixed_unlocked(path)
     }
 
+    /// Keep the journal's exclusive lock held while the caller validates the
+    /// recovered checkpoint against other durable state. Writers using this
+    /// journal API cannot append a newer checkpoint during that validation.
+    pub(crate) fn with_recovered_mixed<R, E, F>(
+        path: impl AsRef<Path>,
+        validate: F,
+    ) -> Result<Result<R, E>, UtxoStoreError>
+    where
+        F: FnOnce(Option<RecoveredChainstate>) -> Result<R, E>,
+    {
+        let path = path.as_ref();
+        let _lock = acquire_journal_lock(path)?;
+        let checkpoint = Self::recover_mixed_unlocked(path)?;
+        Ok(validate(checkpoint))
+    }
+
     fn recover_mixed_unlocked(path: &Path) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
         if !path.exists() {
             return Ok(None);
         }
-        let metadata = fs::metadata(path)?;
-        if metadata.len() > MAX_SNAPSHOT_BYTES.saturating_mul(10) {
-            return Err(UtxoStoreError::Journal(JournalError::InvalidLength));
-        }
-        let bytes = fs::read(path)?;
+        let bytes = read_bounded_journal(path)?;
         let (records, valid_end) = scan_mixed_journal(&bytes)?;
         if valid_end < bytes.len() {
             let file = OpenOptions::new().write(true).open(path)?;
@@ -577,10 +1252,14 @@ impl ChainstateJournal {
         let mut latest_utxos = None;
         for record in &records {
             latest_utxos = Some(decode_snapshot(&record.snapshot)?);
-            if record.format_version == 2
-                && (record.kind == TransitionKind::Connect || !record.undo_payload.is_empty())
-            {
-                BlockUndo::deserialize(&record.undo_payload)?;
+            if record.format_version == 2 && !record.undo_payload.is_empty() {
+                if record.undo_payload.starts_with(REORG_UNDO_BUNDLE_MAGIC) {
+                    decode_reorganization_undo_bundle(&record.undo_payload)?;
+                } else {
+                    BlockUndo::deserialize(&record.undo_payload)?;
+                }
+            } else if record.format_version == 2 && record.kind == TransitionKind::Connect {
+                return Err(UtxoStoreError::Journal(JournalError::UndoNotFound));
             }
         }
         let utxos = latest_utxos.expect("non-empty record list has a final snapshot");
@@ -594,10 +1273,123 @@ impl ChainstateJournal {
         }))
     }
 
+    /// Load the persisted undo data associated with an exact committed tip.
+    ///
+    /// This scans and validates the complete journal framing/transition chain
+    /// under the journal lock, then decodes the most recent matching record.
+    /// It is intended for a future reorganization executor; it does not prove
+    /// that the requested tip belongs to a particular active branch.
+    pub(crate) fn load_undo_for_tip(
+        path: impl AsRef<Path>,
+        expected_tip: ChainTip,
+    ) -> Result<BlockUndo, UtxoStoreError> {
+        let path = path.as_ref();
+        let _lock = acquire_journal_lock(path)?;
+        let bytes = read_bounded_journal(path)?;
+        let (records, valid_end) = scan_mixed_journal(&bytes)?;
+        if valid_end != bytes.len() {
+            return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+        }
+        for record in records.iter().rev() {
+            if record.undo_payload.is_empty() {
+                if record.resulting_tip == expected_tip {
+                    return Err(UtxoStoreError::Journal(JournalError::UndoNotFound));
+                }
+                continue;
+            }
+            if record.undo_payload.starts_with(REORG_UNDO_BUNDLE_MAGIC) {
+                let entries = decode_reorganization_undo_bundle(&record.undo_payload)?;
+                if let Some((tip, _, undo)) = entries
+                    .into_iter()
+                    .find(|(tip, _, _)| tip.hash == expected_tip.hash)
+                {
+                    if tip != expected_tip {
+                        return Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch));
+                    }
+                    return Ok(undo);
+                }
+            } else if record.resulting_tip.hash == expected_tip.hash {
+                if record.resulting_tip != expected_tip {
+                    return Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch));
+                }
+                return Ok(BlockUndo::deserialize(&record.undo_payload)?);
+            }
+        }
+        Err(UtxoStoreError::Journal(JournalError::UndoNotFound))
+    }
+
+    /// Initialize an empty journal with an explicit version-2 genesis checkpoint.
+    /// This must be called once before the first block is connected through the v2 path.
+    pub(crate) fn initialize_v2_checkpoint(
+        path: impl AsRef<Path>,
+        genesis_tip: ChainTip,
+        utxos: &UtxoSet,
+    ) -> Result<u64, UtxoStoreError> {
+        let record = ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence: 0,
+                kind: TransitionKind::Checkpoint,
+                previous_tip: None,
+                transition_parent_hash: [0; 32],
+                resulting_tip: genesis_tip,
+            },
+            snapshot: encode_snapshot(utxos)?,
+            undo_payload: Vec::new(),
+        };
+        Self::append_v2_record(path, &record)
+    }
+
+    /// Append a normal block connection as a version-2 transition.
+    /// The sequence is read from mixed-format history; append-time transition
+    /// validation rejects a concurrent writer that changed the tip meanwhile.
+    pub(crate) fn append_block_commit_v2(
+        path: impl AsRef<Path>,
+        height: u64,
+        parent_block_hash: [u8; 32],
+        block_hash: [u8; 32],
+        cumulative_subsidy_issued: u128,
+        utxos: &UtxoSet,
+        undo: &BlockUndo,
+    ) -> Result<u64, UtxoStoreError> {
+        let path = path.as_ref();
+        // Hold one exclusive lock across tip recovery, sequence selection, and
+        // append. This makes the read/construct/write operation one atomic
+        // journal transition rather than relying on a later append-time check
+        // to detect a competing writer.
+        let _lock = acquire_journal_lock(path)?;
+        let previous = Self::recover_mixed_unlocked(path)?
+            .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
+        let previous_tip = ChainTip {
+            height: previous.height,
+            hash: previous.block_hash,
+            cumulative_subsidy_issued: previous.cumulative_subsidy_issued,
+        };
+        let sequence = previous
+            .sequence
+            .checked_add(1)
+            .ok_or(UtxoStoreError::Journal(JournalError::SequenceDiscontinuity))?;
+        let record = ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence,
+                kind: TransitionKind::Connect,
+                previous_tip: Some(previous_tip),
+                transition_parent_hash: parent_block_hash,
+                resulting_tip: ChainTip {
+                    height,
+                    hash: block_hash,
+                    cumulative_subsidy_issued,
+                },
+            },
+            snapshot: encode_snapshot(utxos)?,
+            undo_payload: undo.serialize()?,
+        };
+        Self::append_v2_record_unlocked(path, &record)
+    }
+
     /// Append one validated v2 transition. The record is written as one
     /// encoded frame and acknowledged only after its contents are synced.
     /// The exclusive sibling lock serializes cooperating writer processes.
-    pub fn append_v2_record(
+    fn append_v2_record(
         path: impl AsRef<Path>,
         record: &ChainstateV2Record,
     ) -> Result<u64, UtxoStoreError> {
@@ -635,12 +1427,27 @@ impl ChainstateJournal {
             return Err(UtxoStoreError::Journal(JournalError::UndoTooLarge));
         }
         decode_snapshot(&record.snapshot)?;
-        if record.transition.kind == TransitionKind::Connect || !record.undo_payload.is_empty() {
+        if record.undo_payload.is_empty() {
+            if record.transition.kind == TransitionKind::Connect {
+                return Err(UtxoStoreError::Journal(JournalError::UndoNotFound));
+            }
+        } else if record.undo_payload.starts_with(REORG_UNDO_BUNDLE_MAGIC) {
+            if record.transition.kind != TransitionKind::Reorganization {
+                return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+            }
+            decode_reorganization_undo_bundle(&record.undo_payload)?;
+        } else {
             BlockUndo::deserialize(&record.undo_payload)?;
         }
         let encoded = record
             .serialize()
             .map_err(|error| UtxoStoreError::MixedJournal(MixedJournalError::InvalidV2(error)))?;
+        let current_len = match fs::metadata(path) {
+            Ok(metadata) => metadata.len(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => 0,
+            Err(error) => return Err(error.into()),
+        };
+        check_journal_growth(current_len, encoded.len(), MAX_JOURNAL_BYTES)?;
         #[cfg(unix)]
         let existed = path.exists();
         let mut file = OpenOptions::new().create(true).append(true).open(path)?;
@@ -658,11 +1465,170 @@ impl ChainstateJournal {
         Ok(record.transition.sequence)
     }
 
+    /// Commit a fully staged branch replacement as one version-2 journal
+    /// record. The caller must have already disconnected the old branch and
+    /// validated/replayed the replacement branch against `staged_utxos`.
+    ///
+    /// This method verifies the currently published tip/state, confirms that
+    /// the supplied common ancestor appears in retained journal history, then
+    /// appends one after-image containing the resulting tip and all replacement-branch undo data.
+    /// In-memory UTXOs are replaced only after the append and sync succeed.
+    /// Branch ancestry and consensus validity remain the caller's responsibility.
+    pub(crate) fn commit_reorganization_v2(
+        path: impl AsRef<Path>,
+        active_utxos: &mut UtxoSet,
+        expected_active_tip: ChainTip,
+        common_ancestor: ChainTip,
+        resulting_tip: ChainTip,
+        staged_utxos: &UtxoSet,
+        reorganization_undos: &[(ChainTip, [u8; 32], BlockUndo)],
+    ) -> Result<u64, UtxoStoreError> {
+        let path = path.as_ref();
+        let _lock = acquire_journal_lock(path)?;
+        let current = Self::recover_mixed_unlocked(path)?
+            .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
+        let current_tip = ChainTip {
+            height: current.height,
+            hash: current.block_hash,
+            cumulative_subsidy_issued: current.cumulative_subsidy_issued,
+        };
+        if current_tip != expected_active_tip || current.utxos != *active_utxos {
+            return Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch));
+        }
+        if common_ancestor.hash == [0; 32]
+            || common_ancestor.height >= current.height
+            || common_ancestor.height >= resulting_tip.height
+            || resulting_tip.hash == [0; 32]
+            || resulting_tip == current_tip
+        {
+            return Err(UtxoStoreError::Journal(JournalError::HeightDiscontinuity));
+        }
+
+        // Require the common ancestor's exact metadata to be represented in
+        // the retained journal. The block index must additionally prove that
+        // it is an ancestor of both branch tips.
+        let journal_bytes = read_bounded_journal(path)?;
+        let (history, _) = scan_mixed_journal(&journal_bytes)?;
+        if !history
+            .iter()
+            .any(|record| record.resulting_tip == common_ancestor)
+        {
+            return Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch));
+        }
+
+        let first_undo = reorganization_undos
+            .first()
+            .ok_or(UtxoStoreError::Journal(JournalError::UndoNotFound))?;
+        let first_height_matches =
+            common_ancestor.height.checked_add(1) == Some(first_undo.0.height);
+        let ancestry_is_contiguous = reorganization_undos.windows(2).all(|pair| {
+            pair[0].0.height.checked_add(1) == Some(pair[1].0.height) && pair[1].1 == pair[0].0.hash
+        });
+        if !first_height_matches
+            || first_undo.1 != common_ancestor.hash
+            || reorganization_undos.last().map(|entry| entry.0) != Some(resulting_tip)
+            || !ancestry_is_contiguous
+        {
+            return Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch));
+        }
+
+        let sequence = current.sequence.checked_add(1).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "journal sequence overflow")
+        })?;
+        let transition = ChainstateTransition {
+            sequence,
+            kind: TransitionKind::Reorganization,
+            previous_tip: Some(current_tip),
+            transition_parent_hash: common_ancestor.hash,
+            resulting_tip,
+        };
+        let record = ChainstateV2Record {
+            transition,
+            snapshot: encode_snapshot(staged_utxos)?,
+            undo_payload: encode_reorganization_undo_bundle(reorganization_undos)?,
+        };
+        Self::append_v2_record_unlocked(path, &record)?;
+        *active_utxos = staged_utxos.clone();
+        Ok(sequence)
+    }
+
     /// Disconnect the current tip using its persisted undo payload, then
     /// durably append the v2 after-image before publishing it in memory.
     /// The caller supplies the parent tip metadata obtained from validated
     /// block-chain state; this method checks it against the undo transition.
-    pub fn disconnect_tip_and_commit_v2(
+    fn undo_for_tip_in_history(
+        history: &[crate::chainstate_journal_reader::JournalRecordSummary],
+        expected_tip: ChainTip,
+    ) -> Result<BlockUndo, UtxoStoreError> {
+        for record in history.iter().rev() {
+            if record.undo_payload.starts_with(REORG_UNDO_BUNDLE_MAGIC) {
+                if let Some((tip, _, undo)) =
+                    decode_reorganization_undo_bundle(&record.undo_payload)?
+                        .into_iter()
+                        .find(|(tip, _, _)| tip.hash == expected_tip.hash)
+                {
+                    if tip != expected_tip {
+                        return Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch));
+                    }
+                    return Ok(undo);
+                }
+            } else if record.resulting_tip.hash == expected_tip.hash
+                && !record.undo_payload.is_empty()
+            {
+                if record.resulting_tip != expected_tip {
+                    return Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch));
+                }
+                return Ok(BlockUndo::deserialize(&record.undo_payload)?);
+            }
+        }
+        Err(UtxoStoreError::Journal(JournalError::UndoNotFound))
+    }
+
+    fn parent_hash_for_tip_in_history(
+        history: &[crate::chainstate_journal_reader::JournalRecordSummary],
+        expected_tip: ChainTip,
+    ) -> Result<[u8; 32], UtxoStoreError> {
+        for record in history.iter().rev() {
+            if record.undo_payload.starts_with(REORG_UNDO_BUNDLE_MAGIC) {
+                let entries = decode_reorganization_undo_bundle(&record.undo_payload)?;
+                if let Some(index) = entries
+                    .iter()
+                    .position(|(tip, _, _)| tip.hash == expected_tip.hash)
+                {
+                    let (tip, parent_hash, _) = &entries[index];
+                    if *tip != expected_tip {
+                        return Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch));
+                    }
+                    if *parent_hash != [0; 32] {
+                        return Ok(*parent_hash);
+                    }
+
+                    // Version-1 bundles did not persist each block's parent
+                    // hash. Their entries are height-ordered, so ancestry is
+                    // recoverable from the preceding entry, or from the
+                    // reorganization's common-ancestor hash for the first.
+                    if record.kind != TransitionKind::Reorganization {
+                        return Err(UtxoStoreError::Journal(JournalError::UndoNotFound));
+                    }
+                    return if index > 0 {
+                        Ok(entries[index - 1].0.hash)
+                    } else if record.transition_parent_hash != [0; 32] {
+                        Ok(record.transition_parent_hash)
+                    } else {
+                        Err(UtxoStoreError::Journal(JournalError::UndoNotFound))
+                    };
+                }
+            }
+            if record.kind == TransitionKind::Connect && record.resulting_tip == expected_tip {
+                if let Some(parent) = record.previous_tip {
+                    return Ok(parent.hash);
+                }
+            }
+        }
+        Err(UtxoStoreError::Journal(JournalError::UndoNotFound))
+    }
+
+    pub(crate) fn disconnect_tip_and_commit_v2(
         path: impl AsRef<Path>,
         active_utxos: &mut UtxoSet,
         expected_disconnected_tip: [u8; 32],
@@ -682,32 +1648,25 @@ impl ChainstateJournal {
         }
         // A checkpoint is not disconnectable: require the exact parent
         // tip to exist in retained history and use its recorded subsidy/undo.
-        let journal_bytes = fs::read(path)?;
+        let journal_bytes = read_bounded_journal(path)?;
         let (history, _) = scan_mixed_journal(&journal_bytes)?;
         let expected_parent = ChainTip {
             height: resulting_parent_height,
             hash: resulting_parent_hash,
             cumulative_subsidy_issued: resulting_cumulative_subsidy_issued,
         };
-        let active_tip_record = history
-            .iter()
-            .rev()
-            .find(|record| {
-                record.kind == TransitionKind::Connect
-                    && record.resulting_tip.height == current.height
-                    && record.resulting_tip.hash == current.block_hash
-            })
-            .ok_or(UtxoStoreError::Journal(JournalError::ParentHashMismatch))?;
-        if active_tip_record.previous_tip != Some(expected_parent) {
+        let active_tip = ChainTip {
+            height: current.height,
+            hash: current.block_hash,
+            cumulative_subsidy_issued: current.cumulative_subsidy_issued,
+        };
+        let recorded_parent_hash = Self::parent_hash_for_tip_in_history(&history, active_tip)?;
+        if recorded_parent_hash != expected_parent.hash {
             return Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch));
         }
-        let parent_record = history
-            .iter()
-            .rev()
-            .find(|record| record.resulting_tip == expected_parent)
-            .ok_or(UtxoStoreError::Journal(JournalError::ParentHashMismatch))?;
-        let parent_undo_payload = parent_record.undo_payload.clone();
-        let undo = current.decode_undo()?;
+        let undo = Self::undo_for_tip_in_history(&history, active_tip)?;
+        let parent_undo = Self::undo_for_tip_in_history(&history, expected_parent)?;
+        let parent_undo_payload = parent_undo.serialize()?;
         let mut staged = active_utxos.clone();
         staged.disconnect_transactions(&undo)?;
         let transition = ChainstateTransition {
@@ -744,7 +1703,7 @@ impl ChainstateJournal {
     /// An I/O error during sync can leave commit status uncertain: after a
     /// restart, recovery may find a complete valid record even if this method
     /// returned an error. Callers must treat restart recovery as authoritative.
-    pub fn connect_block_and_commit(
+    pub(crate) fn connect_block_and_commit(
         path: impl AsRef<Path>,
         active_utxos: &mut UtxoSet,
         height: u64,
@@ -777,7 +1736,7 @@ impl ChainstateJournal {
     }
 
     /// Append a block commit with its typed, versioned UTXO undo record.
-    pub fn append_block_commit(
+    pub(crate) fn append_block_commit(
         path: impl AsRef<Path>,
         height: u64,
         parent_block_hash: [u8; 32],
@@ -803,7 +1762,7 @@ impl ChainstateJournal {
     /// For the first record, height and parent hash define the chosen starting
     /// checkpoint. Every later record must extend the previous record by one
     /// block and name its hash as parent.
-    pub fn append_commit(
+    pub(crate) fn append_commit(
         path: impl AsRef<Path>,
         height: u64,
         parent_block_hash: [u8; 32],
@@ -863,6 +1822,12 @@ impl ChainstateJournal {
         frame.extend_from_slice(JOURNAL_MAGIC);
         frame.extend_from_slice(&(body.len() as u64).to_le_bytes());
         frame.extend_from_slice(&body);
+        let current_len = match fs::metadata(path) {
+            Ok(metadata) => metadata.len(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => 0,
+            Err(error) => return Err(error.into()),
+        };
+        check_journal_growth(current_len, frame.len(), MAX_JOURNAL_BYTES)?;
         let mut file = OpenOptions::new().create(true).append(true).open(path)?;
         append_synced_frame(&mut file, &frame)?;
         Ok(sequence)
@@ -870,7 +1835,9 @@ impl ChainstateJournal {
 
     /// Recover the latest complete record. A truncated final frame is ignored;
     /// a complete but corrupted frame is a hard error.
-    pub fn recover(path: impl AsRef<Path>) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
+    pub(crate) fn recover(
+        path: impl AsRef<Path>,
+    ) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
         let path = path.as_ref();
         let _lock = acquire_journal_lock(path)?;
         Self::recover_unlocked(path)
@@ -880,11 +1847,7 @@ impl ChainstateJournal {
         if !path.exists() {
             return Ok(None);
         }
-        let metadata = fs::metadata(path)?;
-        if metadata.len() > MAX_SNAPSHOT_BYTES.saturating_mul(10) {
-            return Err(UtxoStoreError::Journal(JournalError::InvalidLength));
-        }
-        let bytes = fs::read(path)?;
+        let bytes = read_bounded_journal(path)?;
         let mut cursor = 0usize;
         let mut latest: Option<RecoveredChainstate> = None;
         while cursor < bytes.len() {
@@ -1089,7 +2052,10 @@ mod journal_tests {
         fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
             if let Some(remaining) = self.bytes_before_error {
                 if remaining == 0 {
-                    return Err(io::Error::new(io::ErrorKind::Other, "injected write failure"));
+                    return Err(io::Error::new(
+                        io::ErrorKind::Other,
+                        "injected write failure",
+                    ));
                 }
                 let count = remaining.min(bytes.len());
                 let written = self.file.write(&bytes[..count])?;
@@ -1108,7 +2074,10 @@ mod journal_tests {
     impl JournalSync for FaultingJournalSink {
         fn sync_data(&mut self) -> io::Result<()> {
             if self.fail_sync {
-                Err(io::Error::new(io::ErrorKind::Other, "injected sync failure"))
+                Err(io::Error::new(
+                    io::ErrorKind::Other,
+                    "injected sync failure",
+                ))
             } else {
                 self.file.sync_data()
             }
@@ -1212,7 +2181,10 @@ mod journal_tests {
 
         child.kill().unwrap();
         let status = child.wait().unwrap();
-        assert!(!status.success(), "child should have been forcibly terminated");
+        assert!(
+            !status.success(),
+            "child should have been forcibly terminated"
+        );
 
         let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
         assert_eq!(recovered.height, 0);
@@ -1246,8 +2218,14 @@ mod journal_tests {
 
             let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
             assert_eq!(recovered.height, 0, "write boundary {write_boundary}");
-            assert_eq!(recovered.block_hash, [1; 32], "write boundary {write_boundary}");
-            assert_eq!(fs::metadata(&path).unwrap().len(), durable_prefix.len() as u64);
+            assert_eq!(
+                recovered.block_hash, [1; 32],
+                "write boundary {write_boundary}"
+            );
+            assert_eq!(
+                fs::metadata(&path).unwrap().len(),
+                durable_prefix.len() as u64
+            );
         }
 
         // A full frame whose sync fails is still volatile. Enumerate all
@@ -1393,16 +2371,8 @@ mod journal_tests {
     fn typed_block_commit_recovers_decodable_undo() {
         let path = journal_path();
         let undo = BlockUndo::default();
-        ChainstateJournal::append_block_commit(
-            &path,
-            7,
-            [6; 32],
-            [7; 32],
-            35,
-            &state(35),
-            &undo,
-        )
-        .unwrap();
+        ChainstateJournal::append_block_commit(&path, 7, [6; 32], [7; 32], 35, &state(35), &undo)
+            .unwrap();
         let recovered = ChainstateJournal::recover(&path).unwrap().unwrap();
         assert_eq!(recovered.decode_undo(), Ok(undo));
         fs::remove_file(path).unwrap();
@@ -1432,10 +2402,7 @@ mod journal_tests {
         assert_eq!(active.len(), 1);
         let recovered = ChainstateJournal::recover(&path).unwrap().unwrap();
         assert_eq!(recovered.utxos, active);
-        assert_eq!(
-            recovered.decode_undo().unwrap().coinbase_output_count(),
-            1
-        );
+        assert_eq!(recovered.decode_undo().unwrap().coinbase_output_count(), 1);
         fs::remove_file(path).unwrap();
     }
 
@@ -1609,20 +2576,23 @@ mod journal_tests {
                 cumulative_subsidy_issued: 500,
             }),
             transition_parent_hash: [1; 32],
-            resulting_tip: ChainTip { height: 11, hash: [2; 32], cumulative_subsidy_issued: 600 },
+            resulting_tip: ChainTip {
+                height: 11,
+                hash: [2; 32],
+                cumulative_subsidy_issued: 600,
+            },
         };
         let record = ChainstateV2Record {
             transition,
             snapshot: encode_snapshot(&second_state).unwrap(),
-            undo_payload: BlockUndo {
-                transactions: vec![],
-                coinbase_created: vec![],
-            }
-            .serialize()
-            .unwrap(),
+            undo_payload: BlockUndo::default().serialize().unwrap(),
         };
-        OpenOptions::new().append(true).open(&path).unwrap()
-            .write_all(&record.serialize().unwrap()).unwrap();
+        OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(&record.serialize().unwrap())
+            .unwrap();
 
         let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
         assert_eq!(recovered.sequence, 1);
@@ -1630,13 +2600,7 @@ mod journal_tests {
         assert_eq!(recovered.block_hash, [2; 32]);
         assert_eq!(recovered.cumulative_subsidy_issued, 600);
         assert_eq!(recovered.utxos, second_state);
-        assert_eq!(
-            recovered.decode_undo().unwrap(),
-            BlockUndo {
-                transactions: vec![],
-                coinbase_created: vec![],
-            }
-        );
+        assert_eq!(recovered.decode_undo().unwrap(), BlockUndo::default());
         fs::remove_file(path).unwrap();
     }
 
@@ -1651,9 +2615,17 @@ mod journal_tests {
         let transition = ChainstateTransition {
             sequence: 1,
             kind: TransitionKind::Connect,
-            previous_tip: Some(ChainTip { height: 0, hash: [1; 32], cumulative_subsidy_issued: 0 }),
+            previous_tip: Some(ChainTip {
+                height: 0,
+                hash: [1; 32],
+                cumulative_subsidy_issued: 0,
+            }),
             transition_parent_hash: [1; 32],
-            resulting_tip: ChainTip { height: 1, hash: [2; 32], cumulative_subsidy_issued: 5 },
+            resulting_tip: ChainTip {
+                height: 1,
+                hash: [2; 32],
+                cumulative_subsidy_issued: 5,
+            },
         };
         let record = ChainstateV2Record {
             transition,
@@ -1662,8 +2634,12 @@ mod journal_tests {
         }
         .serialize()
         .unwrap();
-        OpenOptions::new().append(true).open(&path).unwrap()
-            .write_all(&record[..record.len() - 3]).unwrap();
+        OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(&record[..record.len() - 3])
+            .unwrap();
 
         let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
         assert_eq!(recovered.height, 0);
@@ -1802,10 +2778,7 @@ mod journal_tests {
     fn v2_disconnect_is_durable_before_memory_state_changes() {
         let path = journal_path();
         let mut active = state(42);
-        let undo = BlockUndo {
-            transactions: vec![],
-            coinbase_created: vec![],
-        };
+        let undo = BlockUndo::default();
         ChainstateJournal::append_block_commit(
             &path,
             9,
@@ -1816,10 +2789,8 @@ mod journal_tests {
             &BlockUndo::default(),
         )
         .unwrap();
-        ChainstateJournal::append_block_commit(
-            &path, 10, [9; 32], [10; 32], 500, &active, &undo,
-        )
-        .unwrap();
+        ChainstateJournal::append_block_commit(&path, 10, [9; 32], [10; 32], 500, &active, &undo)
+            .unwrap();
 
         ChainstateJournal::disconnect_tip_and_commit_v2(
             &path,
@@ -1848,10 +2819,7 @@ mod journal_tests {
 
         let path = journal_path();
         let mut active = state(42);
-        let undo = BlockUndo {
-            transactions: vec![],
-            coinbase_created: vec![],
-        };
+        let undo = BlockUndo::default();
         ChainstateJournal::append_block_commit(
             &path,
             9,
@@ -1862,10 +2830,8 @@ mod journal_tests {
             &BlockUndo::default(),
         )
         .unwrap();
-        ChainstateJournal::append_block_commit(
-            &path, 10, [9; 32], [10; 32], 500, &active, &undo,
-        )
-        .unwrap();
+        ChainstateJournal::append_block_commit(&path, 10, [9; 32], [10; 32], 500, &active, &undo)
+            .unwrap();
         let connect = ChainstateV2Record {
             transition: ChainstateTransition {
                 sequence: 2,
@@ -1915,14 +2881,56 @@ mod journal_tests {
     }
 
     #[test]
+    fn v2_disconnect_rejects_stale_active_utxos_without_appending_or_mutating() {
+        let path = journal_path();
+        let mut active = state(43);
+        let before = active.clone();
+        let recorded = state(42);
+        ChainstateJournal::append_block_commit(
+            &path,
+            9,
+            [0; 32],
+            [9; 32],
+            400,
+            &recorded,
+            &BlockUndo::default(),
+        )
+        .unwrap();
+        ChainstateJournal::append_block_commit(
+            &path,
+            10,
+            [9; 32],
+            [10; 32],
+            500,
+            &recorded,
+            &BlockUndo::default(),
+        )
+        .unwrap();
+        let before_len = fs::metadata(&path).unwrap().len();
+
+        assert!(ChainstateJournal::disconnect_tip_and_commit_v2(
+            &path,
+            &mut active,
+            [10; 32],
+            9,
+            [9; 32],
+            400,
+        )
+        .is_err());
+        assert_eq!(active, before);
+        assert_eq!(fs::metadata(&path).unwrap().len(), before_len);
+        fs::remove_file(&path).unwrap();
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        fs::remove_file(PathBuf::from(lock_path)).unwrap();
+    }
+
+    #[test]
     fn v2_disconnect_rejects_wrong_tip_without_appending_or_mutating() {
         let path = journal_path();
         let mut active = state(42);
         let before = active.clone();
-        let undo = BlockUndo {
-            transactions: vec![],
-            coinbase_created: vec![],
-        };
+        let undo = BlockUndo::default();
         ChainstateJournal::append_block_commit(
             &path,
             9,
@@ -1933,10 +2941,8 @@ mod journal_tests {
             &BlockUndo::default(),
         )
         .unwrap();
-        ChainstateJournal::append_block_commit(
-            &path, 10, [9; 32], [10; 32], 500, &active, &undo,
-        )
-        .unwrap();
+        ChainstateJournal::append_block_commit(&path, 10, [9; 32], [10; 32], 500, &active, &undo)
+            .unwrap();
         let before_len = fs::metadata(&path).unwrap().len();
 
         assert!(ChainstateJournal::disconnect_tip_and_commit_v2(
@@ -2019,6 +3025,18 @@ mod journal_tests {
             &mut active,
             [10; 32],
             9,
+            [77; 32],
+            400,
+        )
+        .is_err());
+        assert_eq!(active, before);
+        assert_eq!(fs::metadata(&path).unwrap().len(), before_len);
+
+        assert!(ChainstateJournal::disconnect_tip_and_commit_v2(
+            &path,
+            &mut active,
+            [10; 32],
+            9,
             [9; 32],
             399,
         )
@@ -2029,6 +3047,297 @@ mod journal_tests {
         let mut lock_path = path.as_os_str().to_os_string();
         lock_path.push(".lock");
         fs::remove_file(PathBuf::from(lock_path)).unwrap();
+    }
+
+    #[test]
+    fn concurrent_v2_block_commits_from_same_parent_allow_exactly_one_winner() {
+        let path = journal_path();
+        let initial = state(5);
+        let genesis = ChainTip {
+            height: 0,
+            hash: [1; 32],
+            cumulative_subsidy_issued: 0,
+        };
+        ChainstateJournal::initialize_v2_checkpoint(&path, genesis, &initial).unwrap();
+
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
+        let mut workers = Vec::new();
+        for block_hash in [[2; 32], [3; 32]] {
+            let worker_path = path.clone();
+            let worker_state = initial.clone();
+            let worker_barrier = barrier.clone();
+            workers.push(std::thread::spawn(move || {
+                worker_barrier.wait();
+                ChainstateJournal::append_block_commit_v2(
+                    &worker_path,
+                    1,
+                    [1; 32],
+                    block_hash,
+                    5,
+                    &worker_state,
+                    &BlockUndo::default(),
+                )
+            }));
+        }
+
+        barrier.wait();
+        let results: Vec<_> = workers
+            .into_iter()
+            .map(|worker| worker.join().unwrap())
+            .collect();
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        assert_eq!(results.iter().filter(|result| result.is_err()).count(), 1);
+
+        let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+        assert_eq!(recovered.sequence, 1);
+        assert_eq!(recovered.height, 1);
+        assert!([[2; 32], [3; 32]].contains(&recovered.block_hash));
+
+        fs::remove_file(&path).unwrap();
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        fs::remove_file(PathBuf::from(lock_path)).unwrap();
+    }
+
+    #[test]
+    fn power_loss_during_reorganization_append_recovers_old_or_new_branch() {
+        let path = journal_path();
+        ChainstateJournal::append_v2_record(&path, &checkpoint_record()).unwrap();
+        ChainstateJournal::append_v2_record(&path, &next_connect_record()).unwrap();
+        let durable_prefix = fs::read(&path).unwrap();
+        let reorganization = ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence: 2,
+                kind: TransitionKind::Reorganization,
+                previous_tip: Some(ChainTip {
+                    height: 1,
+                    hash: [2; 32],
+                    cumulative_subsidy_issued: 5,
+                }),
+                transition_parent_hash: [1; 32],
+                resulting_tip: ChainTip {
+                    height: 2,
+                    hash: [3; 32],
+                    cumulative_subsidy_issued: 10,
+                },
+            },
+            snapshot: encode_snapshot(&state(3)).unwrap(),
+            undo_payload: BlockUndo::default().serialize().unwrap(),
+        };
+        let frame = reorganization.serialize().unwrap();
+
+        for write_boundary in 0..frame.len() {
+            let mut sink = CrashModelSink {
+                durable: durable_prefix.clone(),
+                pending: Vec::new(),
+                fail_after: Some(write_boundary),
+                fail_sync: false,
+            };
+            assert!(append_synced_frame(&mut sink, &frame).is_err());
+            let disk_image = sink_power_loss_image(&sink, sink.pending.len());
+            fs::write(&path, disk_image).unwrap();
+
+            let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+            assert_eq!(recovered.sequence, 1, "write boundary {write_boundary}");
+            assert_eq!(recovered.height, 1, "write boundary {write_boundary}");
+            assert_eq!(
+                recovered.block_hash, [2; 32],
+                "write boundary {write_boundary}"
+            );
+            assert_eq!(
+                fs::metadata(&path).unwrap().len(),
+                durable_prefix.len() as u64,
+                "write boundary {write_boundary}"
+            );
+        }
+
+        let mut synced = CrashModelSink {
+            durable: durable_prefix.clone(),
+            pending: Vec::new(),
+            fail_after: None,
+            fail_sync: false,
+        };
+        append_synced_frame(&mut synced, &frame).unwrap();
+        fs::write(&path, sink_power_loss_image(&synced, 0)).unwrap();
+        let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+        assert_eq!(recovered.sequence, 2);
+        assert_eq!(recovered.height, 2);
+        assert_eq!(recovered.block_hash, [3; 32]);
+        assert_eq!(recovered.utxos, state(3));
+
+        fs::remove_file(&path).unwrap();
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        fs::remove_file(PathBuf::from(lock_path)).unwrap();
+    }
+
+    #[test]
+    fn reorganization_bundle_decoder_rejects_every_truncated_prefix() {
+        let undo = BlockUndo::default().serialize().unwrap();
+        let mut bundle = Vec::new();
+        bundle.extend_from_slice(REORG_UNDO_BUNDLE_MAGIC);
+        bundle.extend_from_slice(&REORG_UNDO_BUNDLE_VERSION.to_le_bytes());
+        bundle.extend_from_slice(&1u32.to_le_bytes());
+        bundle.extend_from_slice(&5u64.to_le_bytes());
+        bundle.extend_from_slice(&[5; 32]);
+        bundle.extend_from_slice(&25u128.to_le_bytes());
+        bundle.extend_from_slice(&[4; 32]);
+        bundle.extend_from_slice(&(undo.len() as u32).to_le_bytes());
+        bundle.extend_from_slice(&undo);
+
+        assert_eq!(decode_reorganization_undo_bundle(&bundle).unwrap().len(), 1);
+        for end in 0..bundle.len() {
+            assert!(
+                decode_reorganization_undo_bundle(&bundle[..end]).is_err(),
+                "truncated bundle unexpectedly accepted at byte {end}"
+            );
+        }
+    }
+
+    #[test]
+    fn reorganization_bundle_decoder_rejects_impossible_count_before_allocation() {
+        let mut bundle = Vec::new();
+        bundle.extend_from_slice(REORG_UNDO_BUNDLE_MAGIC);
+        bundle.extend_from_slice(&REORG_UNDO_BUNDLE_VERSION.to_le_bytes());
+        bundle.extend_from_slice(&(MAX_REORG_UNDO_BUNDLE_ITEMS as u32).to_le_bytes());
+        assert!(decode_reorganization_undo_bundle(&bundle).is_err());
+    }
+
+    #[test]
+    fn reorganization_bundle_decoder_rejects_invalid_metadata_and_trailing_bytes() {
+        let undo = BlockUndo::default().serialize().unwrap();
+        let mut bundle = Vec::new();
+        bundle.extend_from_slice(REORG_UNDO_BUNDLE_MAGIC);
+        bundle.extend_from_slice(&REORG_UNDO_BUNDLE_VERSION.to_le_bytes());
+        bundle.extend_from_slice(&2u32.to_le_bytes());
+        for (height, hash, parent_hash) in [(5u64, [5; 32], [4; 32]), (6, [6; 32], [5; 32])] {
+            bundle.extend_from_slice(&height.to_le_bytes());
+            bundle.extend_from_slice(&hash);
+            bundle.extend_from_slice(&25u128.to_le_bytes());
+            bundle.extend_from_slice(&parent_hash);
+            bundle.extend_from_slice(&(undo.len() as u32).to_le_bytes());
+            bundle.extend_from_slice(&undo);
+        }
+        assert_eq!(decode_reorganization_undo_bundle(&bundle).unwrap().len(), 2);
+
+        let mut invalid = Vec::new();
+        let mut zero_count = bundle.clone();
+        zero_count[12..16].copy_from_slice(&0u32.to_le_bytes());
+        invalid.push(zero_count);
+
+        let mut unsupported_version = bundle.clone();
+        unsupported_version[8..12].copy_from_slice(&99u32.to_le_bytes());
+        invalid.push(unsupported_version);
+
+        let mut zero_hash = bundle.clone();
+        zero_hash[24..56].fill(0);
+        invalid.push(zero_hash);
+
+        let mut duplicate_hash = bundle.clone();
+        let second_hash_offset = 16 + 92 + undo.len() + 8;
+        duplicate_hash[second_hash_offset..second_hash_offset + 32].copy_from_slice(&[5; 32]);
+        invalid.push(duplicate_hash);
+
+        let mut discontinuous_height = bundle.clone();
+        let second_height_offset = 16 + 92 + undo.len();
+        discontinuous_height[second_height_offset..second_height_offset + 8]
+            .copy_from_slice(&8u64.to_le_bytes());
+        invalid.push(discontinuous_height);
+
+        let mut trailing_bytes = bundle.clone();
+        trailing_bytes.push(0);
+        invalid.push(trailing_bytes);
+
+        let mut zero_parent_hash = bundle.clone();
+        zero_parent_hash[16 + 56..16 + 88].fill(0);
+        invalid.push(zero_parent_hash);
+
+        let mut discontinuous_parent_hash = bundle.clone();
+        let second_parent_offset = second_height_offset + 8 + 32 + 16;
+        discontinuous_parent_hash[second_parent_offset..second_parent_offset + 32]
+            .copy_from_slice(&[99; 32]);
+        invalid.push(discontinuous_parent_hash);
+
+        for malformed in invalid {
+            assert!(
+                matches!(
+                    decode_reorganization_undo_bundle(&malformed),
+                    Err(UtxoStoreError::Journal(JournalError::CorruptRecord))
+                ),
+                "malformed bundle was not rejected as a corrupt record"
+            );
+        }
+    }
+
+    #[test]
+    fn legacy_v1_reorganization_bundle_recovers_parent_ancestry() {
+        use crate::chainstate_journal_reader::JournalRecordSummary;
+
+        let first = ChainTip {
+            height: 5,
+            hash: [5; 32],
+            cumulative_subsidy_issued: 25,
+        };
+        let second = ChainTip {
+            height: 6,
+            hash: [6; 32],
+            cumulative_subsidy_issued: 30,
+        };
+        let undo = BlockUndo::default().serialize().unwrap();
+        let mut bundle = Vec::new();
+        bundle.extend_from_slice(REORG_UNDO_BUNDLE_MAGIC);
+        bundle.extend_from_slice(&1u32.to_le_bytes());
+        bundle.extend_from_slice(&2u32.to_le_bytes());
+        for tip in [first, second] {
+            bundle.extend_from_slice(&tip.height.to_le_bytes());
+            bundle.extend_from_slice(&tip.hash);
+            bundle.extend_from_slice(&tip.cumulative_subsidy_issued.to_le_bytes());
+            bundle.extend_from_slice(&(undo.len() as u32).to_le_bytes());
+            bundle.extend_from_slice(&undo);
+        }
+
+        let record = JournalRecordSummary {
+            format_version: 2,
+            sequence: 7,
+            kind: TransitionKind::Reorganization,
+            previous_tip: None,
+            resulting_tip: second,
+            transition_parent_hash: [4; 32],
+            byte_offset: 0,
+            byte_length: 0,
+            snapshot: Vec::new(),
+            undo_payload: bundle.clone(),
+        };
+        assert_eq!(
+            ChainstateJournal::parent_hash_for_tip_in_history(&[record.clone()], first).unwrap(),
+            [4; 32]
+        );
+        assert_eq!(
+            ChainstateJournal::parent_hash_for_tip_in_history(&[record], second).unwrap(),
+            first.hash
+        );
+
+        let mut missing_ancestor = JournalRecordSummary {
+            transition_parent_hash: [0; 32],
+            undo_payload: bundle,
+            ..JournalRecordSummary {
+                format_version: 2,
+                sequence: 7,
+                kind: TransitionKind::Reorganization,
+                previous_tip: None,
+                resulting_tip: second,
+                transition_parent_hash: [4; 32],
+                byte_offset: 0,
+                byte_length: 0,
+                snapshot: Vec::new(),
+                undo_payload: Vec::new(),
+            }
+        };
+        assert!(matches!(
+            ChainstateJournal::parent_hash_for_tip_in_history(&[missing_ancestor.clone()], first),
+            Err(UtxoStoreError::Journal(JournalError::UndoNotFound))
+        ));
+        missing_ancestor.transition_parent_hash = [0; 32];
     }
 
     #[test]

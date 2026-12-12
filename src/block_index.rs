@@ -1,0 +1,384 @@
+//! Branch-aware index of blocks accepted by the full block validator.
+//!
+//! This module does not validate block headers, proof of work, transactions,
+//! timestamps, or fork choice. Its caller must invoke `insert_validated_child`
+//! only after full contextual block validation has succeeded. The index keeps
+//! metadata by block identifier so ancestry queries always follow the requested
+//! parent branch rather than looking up a height on a global active chain.
+
+use std::collections::HashMap;
+
+use crate::randomx_schedule::key_block_height;
+
+/// Metadata for a block already accepted by the caller's full validator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IndexedBlock {
+    pub hash: [u8; 32],
+    pub parent_hash: [u8; 32],
+    pub height: u64,
+    pub timestamp: u64,
+    /// Target committed by this block header, in canonical big-endian bytes.
+    pub target: [u8; 32],
+    pub cumulative_subsidy_issued: u128,
+}
+
+/// Errors from inserting records or resolving branch ancestry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockIndexError {
+    ZeroBlockHash,
+    DuplicateBlock,
+    UnknownParent,
+    InvalidGenesis,
+    HeightMismatch,
+    HeightOverflow,
+    CandidateHeightMismatch,
+    RequestedHeightAboveTip,
+    MissingAncestor,
+    NonMonotonicTimestamps,
+}
+
+/// Timestamp observations taken from one exact parent branch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TimestampSpan {
+    pub start_height: u64,
+    pub start_timestamp: u64,
+    pub end_height: u64,
+    pub end_timestamp: u64,
+    pub elapsed_seconds: u64,
+}
+
+/// In-memory metadata index retaining competing validated branches.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BranchBlockIndex {
+    blocks: HashMap<[u8; 32], IndexedBlock>,
+    genesis_hash: Option<[u8; 32]>,
+}
+
+impl BranchBlockIndex {
+    /// Create an empty index. Exactly one genesis record may be registered.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Register the configured genesis block after its parameters have been
+    /// independently checked against the network's frozen genesis definition.
+    pub fn insert_genesis(&mut self, genesis: IndexedBlock) -> Result<(), BlockIndexError> {
+        if genesis.hash == [0; 32] {
+            return Err(BlockIndexError::ZeroBlockHash);
+        }
+        if genesis.height != 0 || genesis.parent_hash != [0; 32] {
+            return Err(BlockIndexError::InvalidGenesis);
+        }
+        if self.genesis_hash.is_some() || !self.blocks.is_empty() {
+            return Err(BlockIndexError::InvalidGenesis);
+        }
+        self.blocks.insert(genesis.hash, genesis);
+        self.genesis_hash = Some(genesis.hash);
+        Ok(())
+    }
+
+    /// Index a block only after full contextual validation has accepted it.
+    ///
+    /// This method checks index linkage and height consistency, but it is not a
+    /// substitute for consensus validation. Competing children of one parent
+    /// are retained so branch ancestry can be queried independently.
+    pub fn insert_validated_child(&mut self, block: IndexedBlock) -> Result<(), BlockIndexError> {
+        if block.hash == [0; 32] {
+            return Err(BlockIndexError::ZeroBlockHash);
+        }
+        if self.blocks.contains_key(&block.hash) {
+            return Err(BlockIndexError::DuplicateBlock);
+        }
+        let parent = self
+            .blocks
+            .get(&block.parent_hash)
+            .ok_or(BlockIndexError::UnknownParent)?;
+        let expected_height = parent
+            .height
+            .checked_add(1)
+            .ok_or(BlockIndexError::HeightOverflow)?;
+        if block.height != expected_height {
+            return Err(BlockIndexError::HeightMismatch);
+        }
+        self.blocks.insert(block.hash, block);
+        Ok(())
+    }
+
+    /// Return indexed metadata by exact block identifier.
+    pub fn get(&self, hash: &[u8; 32]) -> Option<&IndexedBlock> {
+        self.blocks.get(hash)
+    }
+
+    /// Resolve an ancestor by walking from the specified tip's parent links.
+    ///
+    /// This is intentionally branch-specific. It never consults a global
+    /// height-to-hash mapping or assumes that the highest-work tip is selected.
+    pub fn ancestor_at_height(
+        &self,
+        tip_hash: &[u8; 32],
+        requested_height: u64,
+    ) -> Result<&IndexedBlock, BlockIndexError> {
+        let mut current = self
+            .blocks
+            .get(tip_hash)
+            .ok_or(BlockIndexError::UnknownParent)?;
+
+        if requested_height > current.height {
+            return Err(BlockIndexError::RequestedHeightAboveTip);
+        }
+
+        while current.height > requested_height {
+            current = self
+                .blocks
+                .get(&current.parent_hash)
+                .ok_or(BlockIndexError::MissingAncestor)?;
+        }
+        Ok(current)
+    }
+
+    /// Return the timestamp span between two heights on one exact branch.
+    ///
+    /// This deliberately does not decide which heights a consensus retarget
+    /// should sample. The caller supplies the start height after the network's
+    /// retarget boundary semantics have been frozen.
+    pub fn timestamp_span(
+        &self,
+        tip_hash: &[u8; 32],
+        start_height: u64,
+    ) -> Result<TimestampSpan, BlockIndexError> {
+        let end = self
+            .blocks
+            .get(tip_hash)
+            .ok_or(BlockIndexError::UnknownParent)?;
+        let start = self.ancestor_at_height(tip_hash, start_height)?;
+
+        // Validate every adjacent timestamp on the selected branch, not only
+        // the endpoints: an intermediate block may move backwards while the
+        // total span remains positive.
+        let mut child = end;
+        while child.height > start_height {
+            let parent = self
+                .blocks
+                .get(&child.parent_hash)
+                .ok_or(BlockIndexError::MissingAncestor)?;
+            if child.timestamp < parent.timestamp {
+                return Err(BlockIndexError::NonMonotonicTimestamps);
+            }
+            child = parent;
+        }
+
+        let elapsed_seconds = end
+            .timestamp
+            .checked_sub(start.timestamp)
+            .ok_or(BlockIndexError::NonMonotonicTimestamps)?;
+
+        Ok(TimestampSpan {
+            start_height,
+            start_timestamp: start.timestamp,
+            end_height: end.height,
+            end_timestamp: end.timestamp,
+            elapsed_seconds,
+        })
+    }
+
+    /// Resolve the RandomX key-block identifier for a candidate extending the
+    /// exact supplied parent branch.
+    pub fn randomx_key_block_hash_for_candidate(
+        &self,
+        parent_hash: &[u8; 32],
+        candidate_height: u64,
+    ) -> Result<[u8; 32], BlockIndexError> {
+        let parent = self
+            .blocks
+            .get(parent_hash)
+            .ok_or(BlockIndexError::UnknownParent)?;
+        let expected_candidate_height = parent
+            .height
+            .checked_add(1)
+            .ok_or(BlockIndexError::HeightOverflow)?;
+        if candidate_height != expected_candidate_height {
+            return Err(BlockIndexError::CandidateHeightMismatch);
+        }
+
+        let key_height = key_block_height(candidate_height);
+        let key_block = self.ancestor_at_height(parent_hash, key_height)?;
+        Ok(key_block.hash)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn block(
+        hash_byte: u8,
+        parent_byte: u8,
+        height: u64,
+        timestamp: u64,
+        subsidy: u128,
+    ) -> IndexedBlock {
+        IndexedBlock {
+            hash: [hash_byte; 32],
+            parent_hash: if height == 0 {
+                [0; 32]
+            } else {
+                [parent_byte; 32]
+            },
+            height,
+            timestamp,
+            target: [0x7f; 32],
+            cumulative_subsidy_issued: subsidy,
+        }
+    }
+
+    fn forked_index() -> BranchBlockIndex {
+        let mut index = BranchBlockIndex::new();
+        index.insert_genesis(block(1, 0, 0, 1_000, 0)).unwrap();
+        index
+            .insert_validated_child(block(2, 1, 1, 1_060, 5))
+            .unwrap();
+        index
+            .insert_validated_child(block(3, 2, 2, 1_120, 10))
+            .unwrap();
+        index
+            .insert_validated_child(block(4, 2, 2, 1_125, 10))
+            .unwrap();
+        index
+            .insert_validated_child(block(5, 3, 3, 1_180, 15))
+            .unwrap();
+        index
+            .insert_validated_child(block(6, 4, 3, 1_185, 15))
+            .unwrap();
+        index
+    }
+
+    #[test]
+    fn ancestry_follows_the_requested_branch_at_shared_height() {
+        let index = forked_index();
+        assert_eq!(index.ancestor_at_height(&[5; 32], 2).unwrap().hash, [3; 32]);
+        assert_eq!(index.ancestor_at_height(&[6; 32], 2).unwrap().hash, [4; 32]);
+    }
+
+    #[test]
+    fn lookup_returns_exact_tip_and_genesis_ancestors() {
+        let index = forked_index();
+        assert_eq!(index.ancestor_at_height(&[5; 32], 3).unwrap().hash, [5; 32]);
+        assert_eq!(index.ancestor_at_height(&[6; 32], 0).unwrap().hash, [1; 32]);
+    }
+
+    #[test]
+    fn rejects_unknown_parent_and_inconsistent_height() {
+        let mut index = forked_index();
+        assert_eq!(
+            index.insert_validated_child(block(7, 99, 4, 1_240, 20)),
+            Err(BlockIndexError::UnknownParent)
+        );
+        assert_eq!(
+            index.insert_validated_child(block(7, 5, 5, 1_240, 20)),
+            Err(BlockIndexError::HeightMismatch)
+        );
+    }
+
+    #[test]
+    fn rejects_duplicate_and_zero_hashes() {
+        let mut index = forked_index();
+        assert_eq!(
+            index.insert_validated_child(block(5, 3, 3, 1_180, 15)),
+            Err(BlockIndexError::DuplicateBlock)
+        );
+        assert_eq!(
+            index.insert_validated_child(block(0, 5, 4, 1_240, 20)),
+            Err(BlockIndexError::ZeroBlockHash)
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_genesis_and_second_genesis() {
+        let mut index = BranchBlockIndex::new();
+        assert_eq!(
+            index.insert_genesis(block(1, 0, 1, 1_000, 0)),
+            Err(BlockIndexError::InvalidGenesis)
+        );
+        index.insert_genesis(block(1, 0, 0, 1_000, 0)).unwrap();
+        assert_eq!(
+            index.insert_genesis(block(9, 0, 0, 1_000, 0)),
+            Err(BlockIndexError::InvalidGenesis)
+        );
+    }
+
+    #[test]
+    fn rejects_height_above_tip_and_unknown_tip() {
+        let index = forked_index();
+        assert_eq!(
+            index.ancestor_at_height(&[5; 32], 4),
+            Err(BlockIndexError::RequestedHeightAboveTip)
+        );
+        assert_eq!(
+            index.ancestor_at_height(&[99; 32], 0),
+            Err(BlockIndexError::UnknownParent)
+        );
+    }
+
+    #[test]
+    fn timestamp_span_uses_the_requested_fork_ancestry() {
+        let index = forked_index();
+        assert_eq!(
+            index.timestamp_span(&[5; 32], 2).unwrap(),
+            TimestampSpan {
+                start_height: 2,
+                start_timestamp: 1_120,
+                end_height: 3,
+                end_timestamp: 1_180,
+                elapsed_seconds: 60,
+            }
+        );
+        assert_eq!(
+            index.timestamp_span(&[6; 32], 2).unwrap(),
+            TimestampSpan {
+                start_height: 2,
+                start_timestamp: 1_125,
+                end_height: 3,
+                end_timestamp: 1_185,
+                elapsed_seconds: 60,
+            }
+        );
+    }
+
+    #[test]
+    fn timestamp_span_rejects_start_height_above_tip() {
+        let index = forked_index();
+        assert_eq!(
+            index.timestamp_span(&[5; 32], 4),
+            Err(BlockIndexError::RequestedHeightAboveTip)
+        );
+    }
+
+    #[test]
+    fn timestamp_span_rejects_non_monotonic_observations() {
+        let mut index = forked_index();
+        index
+            .insert_validated_child(block(7, 5, 4, 1_170, 20))
+            .unwrap();
+        assert_eq!(
+            index.timestamp_span(&[7; 32], 2),
+            Err(BlockIndexError::NonMonotonicTimestamps)
+        );
+    }
+
+    #[test]
+    fn randomx_key_ancestor_is_resolved_on_the_parent_branch() {
+        let index = forked_index();
+        // Candidate height 4 still uses the genesis key under the proposed
+        // delayed-epoch schedule, but lookup must still be parent-branch based.
+        assert_eq!(
+            index
+                .randomx_key_block_hash_for_candidate(&[5; 32], 4)
+                .unwrap(),
+            [1; 32]
+        );
+        assert_eq!(
+            index.randomx_key_block_hash_for_candidate(&[6; 32], 5),
+            Err(BlockIndexError::CandidateHeightMismatch)
+        );
+    }
+}

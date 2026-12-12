@@ -1,0 +1,803 @@
+//! Node-owned validated chainstate orchestration.
+//!
+//! This facade owns the block store, journal location, validated branch index,
+//! active UTXO set, and active tip. It can only be constructed by replaying a
+//! durable journal checkpoint through the caller's trusted consensus validator.
+//! Candidate acceptance persists the immutable block body before committing the
+//! journal transition, and requires the candidate to extend the active tip.
+//!
+//! This is not yet a complete node: networking, mempool, template construction,
+//! fork-choice/reorganization execution, and concrete network genesis
+//! configuration remain outside this module.
+
+use std::convert::Infallible;
+use std::path::{Path, PathBuf};
+
+use crate::block::{Block, BlockEncodingLimits};
+use crate::block_index::{BranchBlockIndex, IndexedBlock};
+use crate::block_recovery::{recover_validated_chainstate_from_journal, BlockRecoveryError};
+use crate::block_store::BlockStore;
+use crate::block_validation::{
+    validate_and_connect_block, validate_store_and_commit_block, BlockValidationError,
+    BlockValidationParams, ConnectedBlock,
+};
+use crate::header::BlockHeader;
+use crate::pow_engine::PowEngine;
+use crate::signing::NETWORK_ID_LENGTH;
+use crate::transaction::Transaction;
+use crate::utxo::{BlockUndo, UtxoSet};
+
+/// Trusted, network-specific inputs for opening a node chainstate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NodeChainstateConfig {
+    /// Hash of the independently specified genesis block.
+    pub genesis_block_hash: [u8; 32],
+    /// Frozen network consensus parameters.
+    pub validation: BlockValidationParams,
+    /// Fixed network identifier used by transaction authorization.
+    pub network_id: [u8; NETWORK_ID_LENGTH],
+    /// Bounded block-envelope decoding and encoding limits.
+    pub block_limits: BlockEncodingLimits,
+}
+
+/// Errors while recovering or advancing node-owned chainstate.
+#[derive(Debug)]
+pub enum NodeChainstateError<E> {
+    Recovery(BlockRecoveryError<E>),
+    Validation(BlockValidationError),
+    CandidateDoesNotExtendActiveTip,
+    ActiveTipMissingAfterCommit,
+}
+
+/// Failure while applying production consensus rules during recovery.
+#[derive(Debug)]
+pub enum RecoveryConsensusError<E> {
+    Genesis(E),
+    Block(BlockValidationError),
+}
+
+/// Owns one recovered active chainstate and its persistence endpoints.
+pub struct NodeChainstate {
+    block_store: BlockStore,
+    journal_path: PathBuf,
+    config: NodeChainstateConfig,
+    index: BranchBlockIndex,
+    active_tip: IndexedBlock,
+    utxos: UtxoSet,
+    tip_undo: BlockUndo,
+}
+
+impl NodeChainstate {
+    /// Open chainstate only after full replay agrees with the durable checkpoint.
+    ///
+    /// The callback must perform complete contextual consensus validation for
+    /// each stored block, including genesis validation when applicable, and
+    /// apply exactly one block transition to staged_utxos.
+    pub fn recover<E, F>(
+        block_store: BlockStore,
+        journal_path: impl AsRef<Path>,
+        config: NodeChainstateConfig,
+        trusted_pre_genesis_utxos: &UtxoSet,
+        validate_and_apply: F,
+    ) -> Result<Self, NodeChainstateError<E>>
+    where
+        F: FnMut(
+            &[u8; 32],
+            &crate::block::Block,
+            &[Transaction],
+            &BranchBlockIndex,
+            &mut UtxoSet,
+            Option<&IndexedBlock>,
+        ) -> Result<(IndexedBlock, BlockUndo), E>,
+    {
+        let journal_path = journal_path.as_ref().to_path_buf();
+        let recovered = recover_validated_chainstate_from_journal(
+            &block_store,
+            &journal_path,
+            &config.genesis_block_hash,
+            config.block_limits,
+            config.validation.transaction_limits,
+            trusted_pre_genesis_utxos,
+            validate_and_apply,
+        )
+        .map_err(NodeChainstateError::Recovery)?;
+
+        Ok(Self {
+            block_store,
+            journal_path,
+            config,
+            index: recovered.index,
+            active_tip: recovered.active_tip,
+            utxos: recovered.utxos,
+            tip_undo: recovered.tip_undo,
+        })
+    }
+
+    /// Recover using the production contextual validator for every non-genesis block.
+    ///
+    /// Genesis is a network trust anchor and must be checked by the caller's
+    /// dedicated genesis validator. Every descendant is checked with the same
+    /// RandomX, difficulty, timestamp, Merkle, transaction and UTXO transition
+    /// path used for live block acceptance.
+    #[allow(clippy::too_many_arguments)]
+    pub fn recover_with_consensus<E, P, G>(
+        block_store: BlockStore,
+        journal_path: impl AsRef<Path>,
+        config: NodeChainstateConfig,
+        trusted_pre_genesis_utxos: &UtxoSet,
+        engine: &P,
+        adjusted_time: u64,
+        mut validate_genesis: G,
+    ) -> Result<Self, NodeChainstateError<RecoveryConsensusError<E>>>
+    where
+        P: PowEngine,
+        G: FnMut(
+            &[u8; 32],
+            &Block,
+            &[Transaction],
+            &mut UtxoSet,
+        ) -> Result<(IndexedBlock, BlockUndo), E>,
+    {
+        Self::recover(
+            block_store,
+            journal_path,
+            config,
+            trusted_pre_genesis_utxos,
+            |id, block, transactions, index, staged_utxos, parent| {
+                if parent.is_none() {
+                    return validate_genesis(id, block, transactions, staged_utxos)
+                        .map_err(RecoveryConsensusError::Genesis);
+                }
+
+                let connected = validate_and_connect_block(
+                    engine,
+                    index,
+                    staged_utxos,
+                    &block.header,
+                    transactions,
+                    &config.validation,
+                    adjusted_time,
+                    &config.network_id,
+                )
+                .map_err(RecoveryConsensusError::Block)?;
+
+                let parent = parent.expect("checked above");
+                let claimed_reward = transactions
+                    .first()
+                    .ok_or(RecoveryConsensusError::Block(BlockValidationError::Merkle(
+                        crate::merkle::MerkleError::EmptyTransactionList,
+                    )))?
+                    .outputs
+                    .iter()
+                    .try_fold(0u128, |sum, output| {
+                        sum.checked_add(u128::from(output.value)).ok_or(
+                            RecoveryConsensusError::Block(
+                                BlockValidationError::SubsidyIssuanceOverflow,
+                            ),
+                        )
+                    })?;
+                let subsidy_delta = claimed_reward.saturating_sub(u128::from(connected.fees));
+                let cumulative_subsidy_issued = parent
+                    .cumulative_subsidy_issued
+                    .checked_add(subsidy_delta)
+                    .ok_or(RecoveryConsensusError::Block(
+                        BlockValidationError::SubsidyIssuanceOverflow,
+                    ))?;
+
+                Ok((
+                    IndexedBlock {
+                        hash: connected.block_hash,
+                        parent_hash: block.header.previous_block_hash,
+                        height: connected.height,
+                        timestamp: block.header.timestamp,
+                        target: block.header.target,
+                        cumulative_subsidy_issued,
+                    },
+                    connected.undo,
+                ))
+            },
+        )
+        .map_err(|error| match error {
+            NodeChainstateError::Recovery(recovery) => NodeChainstateError::Recovery(recovery),
+            NodeChainstateError::Validation(validation) => {
+                NodeChainstateError::Validation(validation)
+            }
+            NodeChainstateError::CandidateDoesNotExtendActiveTip => {
+                NodeChainstateError::CandidateDoesNotExtendActiveTip
+            }
+            NodeChainstateError::ActiveTipMissingAfterCommit => {
+                NodeChainstateError::ActiveTipMissingAfterCommit
+            }
+        })
+    }
+
+    /// Accept and durably commit a block extending the currently active tip.
+    ///
+    /// Side-branch storage and reorganization are deliberately separate APIs;
+    /// this method will not silently move the active chain to a competing parent.
+    pub fn accept_block<E: PowEngine>(
+        &mut self,
+        engine: &E,
+        header: &BlockHeader,
+        transactions: &[Transaction],
+        adjusted_time: u64,
+    ) -> Result<(ConnectedBlock, u64), NodeChainstateError<Infallible>> {
+        if header.previous_block_hash != self.active_tip.hash {
+            return Err(NodeChainstateError::CandidateDoesNotExtendActiveTip);
+        }
+
+        let (connected, sequence) = validate_store_and_commit_block(
+            engine,
+            &mut self.index,
+            &mut self.utxos,
+            &self.block_store,
+            &self.journal_path,
+            header,
+            transactions,
+            &self.config.validation,
+            adjusted_time,
+            &self.config.network_id,
+            self.config.block_limits,
+        )
+        .map_err(NodeChainstateError::Validation)?;
+
+        self.active_tip = *self
+            .index
+            .get(&connected.block_hash)
+            .ok_or(NodeChainstateError::ActiveTipMissingAfterCommit)?;
+        self.tip_undo = connected.undo.clone();
+        Ok((connected, sequence))
+    }
+
+    /// Current active tip metadata.
+    pub fn active_tip(&self) -> &IndexedBlock {
+        &self.active_tip
+    }
+
+    /// Read-only view of the fully validated branch index.
+    pub fn index(&self) -> &BranchBlockIndex {
+        &self.index
+    }
+
+    /// Read-only view of the active UTXO set.
+    pub fn utxos(&self) -> &UtxoSet {
+        &self.utxos
+    }
+
+    /// Undo record for the current active tip.
+    pub fn tip_undo(&self) -> &BlockUndo {
+        &self.tip_undo
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::block::{Block, BlockEncodingLimits};
+    use crate::block_index::IndexedBlock;
+    use crate::chainstate_transition::ChainTip;
+    use crate::header::BlockHeader;
+    use crate::merkle::transaction_merkle_root;
+    use crate::transaction::{Transaction, TxInput, TxOutput};
+    use crate::transaction_hash::transaction_id;
+    use crate::transaction_hash::TransactionEncodingLimits;
+    use crate::utxo_store::ChainstateJournal;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn root() -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "spnd-node-chainstate-{}-{stamp}",
+            std::process::id()
+        ))
+    }
+    fn limits() -> BlockEncodingLimits {
+        BlockEncodingLimits {
+            max_block_bytes: 1_000_000,
+            max_transactions: 10,
+            max_transaction_bytes: 100_000,
+        }
+    }
+    fn validation() -> BlockValidationParams {
+        BlockValidationParams {
+            network_pow_limit: [0xff; 32],
+            retarget_interval: 2_016,
+            target_timespan_seconds: 120_960,
+            max_timespan_factor: 4,
+            transaction_limits: TransactionEncodingLimits {
+                max_encoded_bytes: 100_000,
+                max_inputs: 100,
+                max_outputs: 100,
+                max_locking_script_bytes: 10_000,
+                max_unlocking_data_bytes: 10_000,
+            },
+        }
+    }
+    fn config(genesis: [u8; 32]) -> NodeChainstateConfig {
+        NodeChainstateConfig {
+            genesis_block_hash: genesis,
+            validation: validation(),
+            network_id: [0x51; NETWORK_ID_LENGTH],
+            block_limits: limits(),
+        }
+    }
+    fn genesis_block() -> Block {
+        Block {
+            header: BlockHeader {
+                version: 1,
+                previous_block_hash: [0; 32],
+                transaction_merkle_root: [1; 32],
+                timestamp: 1_700_000_000,
+                target: [0xff; 32],
+                nonce: 0,
+            },
+            transactions: vec![Transaction {
+                version: 1,
+                inputs: vec![],
+                outputs: vec![TxOutput {
+                    value: 1,
+                    locking_script: vec![0x51],
+                }],
+                lock_time: 0,
+            }
+            .serialize()
+            .unwrap()],
+        }
+    }
+    struct AcceptAll;
+    impl crate::pow_engine::PowEngine for AcceptAll {
+        type Error = std::convert::Infallible;
+        fn hash(&self, _key: &[u8], _input: &[u8]) -> Result<[u8; 32], Self::Error> {
+            Ok([1; 32])
+        }
+    }
+
+    #[test]
+    fn consensus_recovery_accepts_valid_descendant_and_restores_checkpoint() {
+        let root = root();
+        let store = BlockStore::open(root.join("blocks")).unwrap();
+        let journal = root.join("chainstate.wal");
+        let genesis = [7; 32];
+        let child_id = [1; 32];
+        store
+            .put_block(&genesis, &genesis_block(), limits())
+            .unwrap();
+
+        let coinbase = Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: crate::block_transactions::COINBASE_NULL_OUTPOINT,
+                unlocking_data: vec![],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput {
+                value: 500_000_000,
+                locking_script: vec![0x51],
+            }],
+            lock_time: 0,
+        };
+        let txid = transaction_id(&coinbase, validation().transaction_limits).unwrap();
+        let child = Block {
+            header: BlockHeader {
+                version: 1,
+                previous_block_hash: genesis,
+                transaction_merkle_root: transaction_merkle_root(&[txid]).unwrap(),
+                timestamp: 1_700_000_001,
+                target: [0xff; 32],
+                nonce: 0,
+            },
+            transactions: vec![coinbase.serialize().unwrap()],
+        };
+        store.put_block(&child_id, &child, limits()).unwrap();
+
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal,
+            ChainTip {
+                height: 0,
+                hash: genesis,
+                cumulative_subsidy_issued: 0,
+            },
+            &UtxoSet::new(),
+        )
+        .unwrap();
+
+        let recovered = NodeChainstate::recover_with_consensus(
+            store,
+            &journal,
+            config(genesis),
+            &UtxoSet::new(),
+            &AcceptAll,
+            1_700_000_100,
+            |id, block, _transactions, _utxos| {
+                Ok::<_, &'static str>((
+                    IndexedBlock {
+                        hash: *id,
+                        parent_hash: block.header.previous_block_hash,
+                        height: 0,
+                        timestamp: block.header.timestamp,
+                        target: block.header.target,
+                        cumulative_subsidy_issued: 0,
+                    },
+                    BlockUndo::default(),
+                ))
+            },
+        )
+        .unwrap();
+
+        assert_eq!(recovered.active_tip().hash, genesis);
+        assert_eq!(recovered.active_tip().height, 0);
+        assert_eq!(recovered.index().get(&child_id).unwrap().height, 1);
+        assert!(recovered.utxos().is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn consensus_recovery_rejects_invalid_descendant_header() {
+        let root = root();
+        let store = BlockStore::open(root.join("blocks")).unwrap();
+        let journal = root.join("chainstate.wal");
+        let genesis = [7; 32];
+        let child_id = [8; 32];
+        store
+            .put_block(&genesis, &genesis_block(), limits())
+            .unwrap();
+
+        let mut child = genesis_block();
+        child.header.version = 2;
+        child.header.previous_block_hash = genesis;
+        child.header.timestamp += 1;
+        store.put_block(&child_id, &child, limits()).unwrap();
+
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal,
+            ChainTip {
+                height: 0,
+                hash: genesis,
+                cumulative_subsidy_issued: 0,
+            },
+            &UtxoSet::new(),
+        )
+        .unwrap();
+
+        let result = NodeChainstate::recover_with_consensus(
+            store,
+            &journal,
+            config(genesis),
+            &UtxoSet::new(),
+            &AcceptAll,
+            1_700_000_100,
+            |id, block, _transactions, _utxos| {
+                Ok::<_, &'static str>((
+                    IndexedBlock {
+                        hash: *id,
+                        parent_hash: block.header.previous_block_hash,
+                        height: 0,
+                        timestamp: block.header.timestamp,
+                        target: block.header.target,
+                        cumulative_subsidy_issued: 0,
+                    },
+                    BlockUndo::default(),
+                ))
+            },
+        );
+
+        assert!(matches!(
+            result,
+            Err(NodeChainstateError::Recovery(
+                BlockRecoveryError::Validation(RecoveryConsensusError::Block(
+                    BlockValidationError::UnsupportedHeaderVersion(2)
+                ))
+            ))
+        ));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn consensus_recovery_restores_valid_descendant_checkpoint_state() {
+        let root = root();
+        let store = BlockStore::open(root.join("blocks")).unwrap();
+        let journal = root.join("chainstate.wal");
+        let genesis = [7; 32];
+        let child_id = [1; 32];
+        store
+            .put_block(&genesis, &genesis_block(), limits())
+            .unwrap();
+
+        let coinbase = Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: crate::block_transactions::COINBASE_NULL_OUTPOINT,
+                unlocking_data: vec![],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput {
+                value: 500_000_000,
+                locking_script: vec![0x51],
+            }],
+            lock_time: 0,
+        };
+        let txid = transaction_id(&coinbase, validation().transaction_limits).unwrap();
+        let child = Block {
+            header: BlockHeader {
+                version: 1,
+                previous_block_hash: genesis,
+                transaction_merkle_root: transaction_merkle_root(&[txid]).unwrap(),
+                timestamp: 1_700_000_001,
+                target: [0xff; 32],
+                nonce: 0,
+            },
+            transactions: vec![coinbase.serialize().unwrap()],
+        };
+        store.put_block(&child_id, &child, limits()).unwrap();
+
+        let mut expected_utxos = UtxoSet::new();
+        let (_, expected_undo) = expected_utxos
+            .apply_block_with_context(txid, &coinbase.outputs, &[], 0, child_id, 1)
+            .unwrap();
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal,
+            ChainTip {
+                height: 0,
+                hash: genesis,
+                cumulative_subsidy_issued: 0,
+            },
+            &UtxoSet::new(),
+        )
+        .unwrap();
+        ChainstateJournal::append_block_commit_v2(
+            &journal,
+            1,
+            genesis,
+            child_id,
+            500_000_000,
+            &expected_utxos,
+            &expected_undo,
+        )
+        .unwrap();
+
+        let recovered = NodeChainstate::recover_with_consensus(
+            store,
+            &journal,
+            config(genesis),
+            &UtxoSet::new(),
+            &AcceptAll,
+            1_700_000_100,
+            |id, block, _transactions, _utxos| {
+                Ok::<_, &'static str>((
+                    IndexedBlock {
+                        hash: *id,
+                        parent_hash: block.header.previous_block_hash,
+                        height: 0,
+                        timestamp: block.header.timestamp,
+                        target: block.header.target,
+                        cumulative_subsidy_issued: 0,
+                    },
+                    BlockUndo::default(),
+                ))
+            },
+        )
+        .unwrap();
+
+        assert_eq!(recovered.active_tip().hash, child_id);
+        assert_eq!(recovered.active_tip().height, 1);
+        assert_eq!(
+            recovered.active_tip().cumulative_subsidy_issued,
+            500_000_000
+        );
+        assert_eq!(recovered.utxos(), &expected_utxos);
+        assert_eq!(recovered.utxos().len(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn recovery_refuses_to_open_when_consensus_replay_rejects_genesis() {
+        let root = root();
+        let store = BlockStore::open(root.join("blocks")).unwrap();
+        let journal = root.join("chainstate.wal");
+        let genesis = [7; 32];
+        store
+            .put_block(&genesis, &genesis_block(), limits())
+            .unwrap();
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal,
+            ChainTip {
+                height: 0,
+                hash: genesis,
+                cumulative_subsidy_issued: 0,
+            },
+            &UtxoSet::new(),
+        )
+        .unwrap();
+        let result = NodeChainstate::recover(
+            store,
+            &journal,
+            config(genesis),
+            &UtxoSet::new(),
+            |_, _, _, _, _, _| Err::<(IndexedBlock, BlockUndo), _>("invalid genesis"),
+        );
+        assert!(matches!(
+            result,
+            Err(NodeChainstateError::Recovery(
+                BlockRecoveryError::Validation("invalid genesis")
+            ))
+        ));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn replay_block(
+        hash: &[u8; 32],
+        block: &Block,
+        transactions: &[Transaction],
+        _index: &BranchBlockIndex,
+        utxos: &mut UtxoSet,
+        parent: Option<&IndexedBlock>,
+    ) -> Result<(IndexedBlock, BlockUndo), String> {
+        let height = parent.map_or(0, |metadata| metadata.height + 1);
+        let mut cumulative_subsidy_issued =
+            parent.map_or(0, |metadata| metadata.cumulative_subsidy_issued);
+        let undo = if parent.is_some() {
+            let coinbase = transactions
+                .first()
+                .ok_or_else(|| "missing coinbase".to_string())?;
+            let txid = transaction_id(coinbase, validation().transaction_limits)
+                .map_err(|error| format!("{error:?}"))?;
+            let (_, undo) = utxos
+                .apply_block_with_context(
+                    txid,
+                    &coinbase.outputs,
+                    &[],
+                    cumulative_subsidy_issued,
+                    *hash,
+                    height,
+                )
+                .map_err(|error| format!("{error:?}"))?;
+            let subsidy = coinbase.outputs.iter().try_fold(0u128, |sum, output| {
+                sum.checked_add(u128::from(output.value))
+                    .ok_or_else(|| "subsidy overflow".to_string())
+            })?;
+            cumulative_subsidy_issued = cumulative_subsidy_issued
+                .checked_add(subsidy)
+                .ok_or_else(|| "subsidy overflow".to_string())?;
+            undo
+        } else {
+            BlockUndo::default()
+        };
+        Ok((
+            IndexedBlock {
+                hash: *hash,
+                parent_hash: block.header.previous_block_hash,
+                height,
+                timestamp: block.header.timestamp,
+                target: block.header.target,
+                cumulative_subsidy_issued,
+            },
+            undo,
+        ))
+    }
+
+    #[test]
+    fn accepted_block_is_recovered_with_identical_active_tip_and_utxos() {
+        let root = root();
+        let store_path = root.join("blocks");
+        let journal = root.join("chainstate.wal");
+        let genesis = [7; 32];
+        let store = BlockStore::open(&store_path).unwrap();
+        store
+            .put_block(&genesis, &genesis_block(), limits())
+            .unwrap();
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal,
+            ChainTip {
+                height: 0,
+                hash: genesis,
+                cumulative_subsidy_issued: 0,
+            },
+            &UtxoSet::new(),
+        )
+        .unwrap();
+
+        let mut node = NodeChainstate::recover(
+            store,
+            &journal,
+            config(genesis),
+            &UtxoSet::new(),
+            replay_block,
+        )
+        .unwrap();
+        let coinbase = Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: crate::block_transactions::COINBASE_NULL_OUTPOINT,
+                unlocking_data: vec![],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput {
+                value: 500_000_000,
+                locking_script: vec![0x51],
+            }],
+            lock_time: 0,
+        };
+        let txid = transaction_id(&coinbase, validation().transaction_limits).unwrap();
+        let header = BlockHeader {
+            version: 1,
+            previous_block_hash: genesis,
+            transaction_merkle_root: transaction_merkle_root(&[txid]).unwrap(),
+            timestamp: 1_700_000_001,
+            target: [0xff; 32],
+            nonce: 0,
+        };
+        let (connected, sequence) = node
+            .accept_block(&AcceptAll, &header, &[coinbase], header.timestamp)
+            .unwrap();
+        assert_eq!(sequence, 1);
+        assert_eq!(connected.block_hash, [1; 32]);
+        let accepted_tip = *node.active_tip();
+        let accepted_utxos = node.utxos().clone();
+        let accepted_undo = node.tip_undo().clone();
+        assert_eq!(accepted_tip.height, 1);
+        assert_eq!(accepted_utxos.len(), 1);
+
+        drop(node);
+        let store = BlockStore::open(&store_path).unwrap();
+        let recovered = NodeChainstate::recover(
+            store,
+            &journal,
+            config(genesis),
+            &UtxoSet::new(),
+            replay_block,
+        )
+        .unwrap();
+        assert_eq!(*recovered.active_tip(), accepted_tip);
+        assert_eq!(*recovered.utxos(), accepted_utxos);
+        assert_eq!(*recovered.tip_undo(), accepted_undo);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn competing_parent_is_rejected_without_mutating_active_state() {
+        let root = root();
+        let store = BlockStore::open(root.join("blocks")).unwrap();
+        let active = IndexedBlock {
+            hash: [1; 32],
+            parent_hash: [0; 32],
+            height: 0,
+            timestamp: 1_700_000_000,
+            target: [0xff; 32],
+            cumulative_subsidy_issued: 0,
+        };
+        let mut index = BranchBlockIndex::new();
+        index.insert_genesis(active).unwrap();
+        let mut node = NodeChainstate {
+            block_store: store,
+            journal_path: root.join("chainstate.wal"),
+            config: config(active.hash),
+            index,
+            active_tip: active,
+            utxos: UtxoSet::new(),
+            tip_undo: BlockUndo::default(),
+        };
+        let before_index = node.index.clone();
+        let before_utxos = node.utxos.clone();
+        let competing_header = BlockHeader {
+            version: 1,
+            previous_block_hash: [9; 32],
+            transaction_merkle_root: [0; 32],
+            timestamp: active.timestamp + 1,
+            target: [0xff; 32],
+            nonce: 0,
+        };
+        let result = node.accept_block(&AcceptAll, &competing_header, &[], active.timestamp + 1);
+        assert!(matches!(
+            result,
+            Err(NodeChainstateError::CandidateDoesNotExtendActiveTip)
+        ));
+        assert_eq!(node.active_tip, active);
+        assert_eq!(node.index, before_index);
+        assert_eq!(node.utxos, before_utxos);
+        fs::remove_dir_all(root).unwrap();
+    }
+}

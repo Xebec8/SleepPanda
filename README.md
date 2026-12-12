@@ -27,7 +27,7 @@ At a 60-second target, 600,000 blocks would take about 417 days on average. Actu
 
 1. Specify consensus rules before implementing a mainnet.
 2. Build and test a deterministic genesis block and chain-validation rules.
-3. Implement difficulty adjustment suitable for a 60-second target (LWMA is a candidate).
+3. Implement the specified Bitcoin-style periodic retarget: 2,016-block intervals, 60-second target spacing, and a bounded 4×/¼× adjustment. This is a proposed SleepPanda rule, not a copy of Bitcoin's SHA-256 target encoding.
 4. Integrate and independently review the selected proof-of-work algorithm.
 5. Build node, wallet, miner, and explorer components.
 6. Run a public testnet and security review before considering a mainnet launch.
@@ -36,6 +36,7 @@ At a 60-second target, 600,000 blocks would take about 417 days on average. Actu
 
 - `WHITEPAPER.md` — protocol and monetary-policy draft.
 - `docs/` — technical design and implementation notes.
+- `docs/transaction-authentication-design.md` — proposed signature, spend-validation, and transaction-ID rules (not yet activated consensus).
 - `src/` — future node and consensus implementation.
 - `wallet/` — future wallet software.
 - `miner/` — future mining software.
