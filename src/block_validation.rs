@@ -787,7 +787,7 @@ mod tests {
         let mut utxos = UtxoSet::new();
         let before = utxos.clone();
 
-        assert_eq!(
+        assert!(matches!(
             validate_and_connect_block(
                 &MustNotHash,
                 &index,
@@ -801,7 +801,7 @@ mod tests {
             Err(BlockValidationError::HeaderTarget(
                 HeaderTargetError::UnexpectedTarget
             ))
-        );
+        ));
         assert_eq!(utxos, before);
     }
 
