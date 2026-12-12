@@ -272,7 +272,7 @@ mod tests {
 
     #[test]
     fn replays_utxos_and_requires_exact_persisted_checkpoint_match() {
-        use crate::transaction::TxOutput;
+        use crate::transaction::{OutPoint, TxOutput};
         use crate::utxo_store::RecoveredChainstate;
 
         let path = directory();
@@ -395,7 +395,7 @@ mod tests {
     }
     #[test]
     fn recovery_replays_sibling_forks_from_their_own_parent_state() {
-        use crate::transaction::{OutPoint, TxOutput};
+        use crate::transaction::TxOutput;
         use crate::utxo_store::RecoveredChainstate;
 
         let path = directory();
