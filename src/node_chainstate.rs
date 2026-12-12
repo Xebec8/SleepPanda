@@ -163,7 +163,6 @@ impl NodeChainstate {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,34 +177,66 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn root() -> PathBuf {
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        std::env::temp_dir().join(format!("spnd-node-chainstate-{}-{stamp}", std::process::id()))
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "spnd-node-chainstate-{}-{stamp}",
+            std::process::id()
+        ))
     }
     fn limits() -> BlockEncodingLimits {
-        BlockEncodingLimits { max_block_bytes: 1_000_000, max_transactions: 10, max_transaction_bytes: 100_000 }
+        BlockEncodingLimits {
+            max_block_bytes: 1_000_000,
+            max_transactions: 10,
+            max_transaction_bytes: 100_000,
+        }
     }
     fn validation() -> BlockValidationParams {
         BlockValidationParams {
-            network_pow_limit: [0xff; 32], retarget_interval: 2_016,
-            target_timespan_seconds: 120_960, max_timespan_factor: 4,
+            network_pow_limit: [0xff; 32],
+            retarget_interval: 2_016,
+            target_timespan_seconds: 120_960,
+            max_timespan_factor: 4,
             transaction_limits: TransactionEncodingLimits {
-                max_encoded_bytes: 100_000, max_inputs: 100, max_outputs: 100,
-                max_locking_script_bytes: 10_000, max_unlocking_data_bytes: 10_000,
+                max_encoded_bytes: 100_000,
+                max_inputs: 100,
+                max_outputs: 100,
+                max_locking_script_bytes: 10_000,
+                max_unlocking_data_bytes: 10_000,
             },
         }
     }
     fn config(genesis: [u8; 32]) -> NodeChainstateConfig {
-        NodeChainstateConfig { genesis_block_hash: genesis, validation: validation(),
-            network_id: [0x51; NETWORK_ID_LENGTH], block_limits: limits() }
+        NodeChainstateConfig {
+            genesis_block_hash: genesis,
+            validation: validation(),
+            network_id: [0x51; NETWORK_ID_LENGTH],
+            block_limits: limits(),
+        }
     }
     fn genesis_block() -> Block {
         Block {
-            header: BlockHeader { version: 1, previous_block_hash: [0; 32],
-                transaction_merkle_root: [1; 32], timestamp: 1_700_000_000,
-                target: [0xff; 32], nonce: 0 },
-            transactions: vec![Transaction { version: 1, inputs: vec![],
-                outputs: vec![TxOutput { value: 1, locking_script: vec![0x51] }],
-                lock_time: 0 }.serialize().unwrap()],
+            header: BlockHeader {
+                version: 1,
+                previous_block_hash: [0; 32],
+                transaction_merkle_root: [1; 32],
+                timestamp: 1_700_000_000,
+                target: [0xff; 32],
+                nonce: 0,
+            },
+            transactions: vec![Transaction {
+                version: 1,
+                inputs: vec![],
+                outputs: vec![TxOutput {
+                    value: 1,
+                    locking_script: vec![0x51],
+                }],
+                lock_time: 0,
+            }
+            .serialize()
+            .unwrap()],
         }
     }
     struct AcceptAll;
@@ -222,14 +253,32 @@ mod tests {
         let store = BlockStore::open(root.join("blocks")).unwrap();
         let journal = root.join("chainstate.wal");
         let genesis = [7; 32];
-        store.put_block(&genesis, &genesis_block(), limits()).unwrap();
-        ChainstateJournal::initialize_v2_checkpoint(&journal, ChainTip {
-            height: 0, hash: genesis, cumulative_subsidy_issued: 0,
-        }, &UtxoSet::new()).unwrap();
-        let result = NodeChainstate::recover(store, &journal, config(genesis), &UtxoSet::new(),
-            |_, _, _, _, _| Err::<(IndexedBlock, BlockUndo), _>("invalid genesis"));
-        assert!(matches!(result, Err(NodeChainstateError::Recovery(
-            BlockRecoveryError::Validation("invalid genesis")))));
+        store
+            .put_block(&genesis, &genesis_block(), limits())
+            .unwrap();
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal,
+            ChainTip {
+                height: 0,
+                hash: genesis,
+                cumulative_subsidy_issued: 0,
+            },
+            &UtxoSet::new(),
+        )
+        .unwrap();
+        let result = NodeChainstate::recover(
+            store,
+            &journal,
+            config(genesis),
+            &UtxoSet::new(),
+            |_, _, _, _, _| Err::<(IndexedBlock, BlockUndo), _>("invalid genesis"),
+        );
+        assert!(matches!(
+            result,
+            Err(NodeChainstateError::Recovery(
+                BlockRecoveryError::Validation("invalid genesis")
+            ))
+        ));
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -237,20 +286,40 @@ mod tests {
     fn competing_parent_is_rejected_without_mutating_active_state() {
         let root = root();
         let store = BlockStore::open(root.join("blocks")).unwrap();
-        let active = IndexedBlock { hash: [1; 32], parent_hash: [0; 32], height: 0,
-            timestamp: 1_700_000_000, target: [0xff; 32], cumulative_subsidy_issued: 0 };
+        let active = IndexedBlock {
+            hash: [1; 32],
+            parent_hash: [0; 32],
+            height: 0,
+            timestamp: 1_700_000_000,
+            target: [0xff; 32],
+            cumulative_subsidy_issued: 0,
+        };
         let mut index = BranchBlockIndex::new();
         index.insert_genesis(active).unwrap();
-        let mut node = NodeChainstate { block_store: store, journal_path: root.join("chainstate.wal"),
-            config: config(active.hash), index, active_tip: active, utxos: UtxoSet::new(),
-            tip_undo: BlockUndo::default() };
+        let mut node = NodeChainstate {
+            block_store: store,
+            journal_path: root.join("chainstate.wal"),
+            config: config(active.hash),
+            index,
+            active_tip: active,
+            utxos: UtxoSet::new(),
+            tip_undo: BlockUndo::default(),
+        };
         let before_index = node.index.clone();
         let before_utxos = node.utxos.clone();
-        let competing_header = BlockHeader { version: 1, previous_block_hash: [9; 32],
-            transaction_merkle_root: [0; 32], timestamp: active.timestamp + 1,
-            target: [0xff; 32], nonce: 0 };
+        let competing_header = BlockHeader {
+            version: 1,
+            previous_block_hash: [9; 32],
+            transaction_merkle_root: [0; 32],
+            timestamp: active.timestamp + 1,
+            target: [0xff; 32],
+            nonce: 0,
+        };
         let result = node.accept_block(&AcceptAll, &competing_header, &[], active.timestamp + 1);
-        assert!(matches!(result, Err(NodeChainstateError::CandidateDoesNotExtendActiveTip)));
+        assert!(matches!(
+            result,
+            Err(NodeChainstateError::CandidateDoesNotExtendActiveTip)
+        ));
         assert_eq!(node.active_tip, active);
         assert_eq!(node.index, before_index);
         assert_eq!(node.utxos, before_utxos);
