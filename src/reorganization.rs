@@ -885,6 +885,63 @@ mod tests {
     }
 
     #[test]
+    fn failed_reorganization_journal_commit_keeps_active_state_unchanged() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "sleep-panda-reorganization-no-journal-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let journal = directory.join("missing-chainstate.wal");
+
+        let index = forked_index();
+        let mut active = test_utxos();
+        let original = active.clone();
+
+        let result = stage_and_commit_indexed_reorganization(
+            &index,
+            &[4; 32],
+            &[7; 32],
+            &[0xff; 32],
+            &mut active,
+            &journal,
+            |_| Ok::<_, &'static str>(BlockUndo::default()),
+            |branch, utxos, hash| {
+                let metadata = *branch.get(hash).unwrap();
+                utxos
+                    .insert_trusted(
+                        crate::transaction::OutPoint {
+                            transaction_id: *hash,
+                            output_index: 0,
+                        },
+                        crate::transaction::TxOutput {
+                            value: 1,
+                            locking_script: vec![0x51],
+                        },
+                    )
+                    .unwrap();
+                Ok::<_, &'static str>((metadata, BlockUndo::default()))
+            },
+        );
+
+        assert!(matches!(
+            result,
+            Err(ReorganizationCommitError::Journal(
+                UtxoStoreError::Journal(crate::utxo_store::JournalError::CorruptRecord)
+            ))
+        ));
+        assert_eq!(active, original);
+        assert!(!journal.exists());
+
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn planner_orders_disconnect_and_connect_paths() {
         let index = forked_index();
         let plan = plan_reorganization(&index, &[4; 32], &[7; 32]).unwrap();
