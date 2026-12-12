@@ -679,6 +679,28 @@ mod tests {
     }
 
     #[test]
+    fn retarget_clamp_is_stable_at_and_beyond_both_edges() {
+        let old_target = [1_000, 0, 0, 0];
+
+        // With a 120-second timespan and factor four, the permitted range
+        // is 30..=480 seconds. Values outside it clamp to the same edges.
+        for elapsed in [0, 1, 29, 30] {
+            assert_eq!(
+                retarget_with_params(old_target, elapsed, LIMIT, 120, 4),
+                Ok([250, 0, 0, 0]),
+                "lower clamp failed for elapsed={elapsed}"
+            );
+        }
+        for elapsed in [480, 481, u64::MAX] {
+            assert_eq!(
+                retarget_with_params(old_target, elapsed, LIMIT, 120, 4),
+                Ok([4_000, 0, 0, 0]),
+                "upper clamp failed for elapsed={elapsed}"
+            );
+        }
+    }
+
+    #[test]
     fn constants_match_one_minute_blocks() {
         assert_eq!(TARGET_TIMESPAN_SECONDS, 120_960);
         assert_eq!(clamp_timespan(0), 30_240);
