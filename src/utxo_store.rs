@@ -1379,15 +1379,33 @@ impl ChainstateJournal {
     ) -> Result<[u8; 32], UtxoStoreError> {
         for record in history.iter().rev() {
             if record.undo_payload.starts_with(REORG_UNDO_BUNDLE_MAGIC) {
-                if let Some((tip, parent_hash, _)) =
-                    decode_reorganization_undo_bundle(&record.undo_payload)?
-                        .into_iter()
-                        .find(|(tip, _, _)| tip.hash == expected_tip.hash)
+                let entries = decode_reorganization_undo_bundle(&record.undo_payload)?;
+                if let Some(index) = entries
+                    .iter()
+                    .position(|(tip, _, _)| tip.hash == expected_tip.hash)
                 {
-                    if tip != expected_tip {
+                    let (tip, parent_hash, _) = &entries[index];
+                    if *tip != expected_tip {
                         return Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch));
                     }
-                    return Ok(parent_hash);
+                    if *parent_hash != [0; 32] {
+                        return Ok(*parent_hash);
+                    }
+
+                    // Version-1 bundles did not persist each block's parent
+                    // hash. Their entries are height-ordered, so ancestry is
+                    // recoverable from the preceding entry, or from the
+                    // reorganization's common-ancestor hash for the first.
+                    if record.kind != TransitionKind::Reorganization {
+                        return Err(UtxoStoreError::Journal(JournalError::UndoNotFound));
+                    }
+                    return if index > 0 {
+                        Ok(entries[index - 1].0.hash)
+                    } else if record.transition_parent_hash != [0; 32] {
+                        Ok(record.transition_parent_hash)
+                    } else {
+                        Err(UtxoStoreError::Journal(JournalError::UndoNotFound))
+                    };
                 }
             }
             if record.kind == TransitionKind::Connect && record.resulting_tip == expected_tip {
