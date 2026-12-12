@@ -637,21 +637,25 @@ mod tests {
             .unwrap();
 
         let pow_limit = [0x40; 32];
-        let main_expected = expected_target_for_candidate_branch(
-            &index, &[3; 32], 3, 3, &pow_limit, 120, 4,
-        )
-        .unwrap();
-        let fork_expected = expected_target_for_candidate_branch(
-            &index, &[5; 32], 3, 3, &pow_limit, 120, 4,
-        )
-        .unwrap();
+        let main_expected =
+            expected_target_for_candidate_branch(&index, &[3; 32], 3, 3, &pow_limit, 120, 4)
+                .unwrap();
+        let fork_expected =
+            expected_target_for_candidate_branch(&index, &[5; 32], 3, 3, &pow_limit, 120, 4)
+                .unwrap();
 
         assert_eq!(main_expected, [0x20; 32]);
         assert_eq!(
             fork_expected,
             u256_to_target(
-                retarget_with_params(target_to_u256(&[0x30; 32]), 180, target_to_u256(&pow_limit), 120, 4)
-                    .unwrap()
+                retarget_with_params(
+                    target_to_u256(&[0x30; 32]),
+                    180,
+                    target_to_u256(&pow_limit),
+                    120,
+                    4
+                )
+                .unwrap()
             )
         );
         assert_ne!(main_expected, fork_expected);
