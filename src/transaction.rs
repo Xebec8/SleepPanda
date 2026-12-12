@@ -84,6 +84,11 @@ impl Transaction {
         if input_count > limits.max_inputs {
             return Err(TransactionError::InputCountLimitExceeded);
         }
+        // An input needs at least 44 bytes (outpoint, empty script length,
+        // sequence). Bound the reservation by the bytes actually available.
+        if input_count > (bytes.len() - cursor) / 44 {
+            return Err(TransactionError::TruncatedEncoding);
+        }
         let mut inputs = Vec::with_capacity(input_count);
         for _ in 0..input_count {
             let transaction_id = read_array_32(bytes, &mut cursor)?;
@@ -106,6 +111,11 @@ impl Transaction {
         let output_count = read_u32(bytes, &mut cursor)? as usize;
         if output_count > limits.max_outputs {
             return Err(TransactionError::OutputCountLimitExceeded);
+        }
+        // Preserve the final four-byte lock-time field when bounding outputs.
+        let remaining = bytes.len() - cursor;
+        if remaining < 4 || output_count > (remaining - 4) / 12 {
+            return Err(TransactionError::TruncatedEncoding);
         }
         let mut outputs = Vec::with_capacity(output_count);
         for _ in 0..output_count {
@@ -349,6 +359,31 @@ mod tests {
         assert_eq!(
             Transaction::deserialize(&trailing, decode_limits()),
             Err(TransactionError::TrailingEncodingBytes)
+        );
+    }
+
+    #[test]
+    fn transaction_decoder_rejects_impossible_input_count_before_allocation() {
+        let mut encoded = 1u32.to_le_bytes().to_vec();
+        encoded.extend_from_slice(&u32::MAX.to_le_bytes());
+        let mut limits = decode_limits();
+        limits.max_inputs = u32::MAX as usize;
+        assert_eq!(
+            Transaction::deserialize(&encoded, limits),
+            Err(TransactionError::TruncatedEncoding)
+        );
+    }
+
+    #[test]
+    fn transaction_decoder_rejects_impossible_output_count_before_allocation() {
+        let mut encoded = 1u32.to_le_bytes().to_vec();
+        encoded.extend_from_slice(&0u32.to_le_bytes());
+        encoded.extend_from_slice(&u32::MAX.to_le_bytes());
+        let mut limits = decode_limits();
+        limits.max_outputs = u32::MAX as usize;
+        assert_eq!(
+            Transaction::deserialize(&encoded, limits),
+            Err(TransactionError::TruncatedEncoding)
         );
     }
 
