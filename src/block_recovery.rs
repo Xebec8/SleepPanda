@@ -425,7 +425,7 @@ mod tests {
                 0,
             )
             .unwrap();
-        expected
+        let (_, selected_undo) = expected
             .apply_block(
                 selected,
                 &[TxOutput {
@@ -442,7 +442,7 @@ mod tests {
             block_hash: selected,
             cumulative_subsidy_issued: 5,
             utxos: expected.clone(),
-            undo_payload: BlockUndo::default().serialize().unwrap(),
+            undo_payload: selected_undo.serialize().unwrap(),
         };
 
         let recovered = recover_validated_chainstate(
