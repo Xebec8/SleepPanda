@@ -1,8 +1,62 @@
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <new>
+#include <thread>
+#include <vector>
 
 #include "randomx.h"
+
+struct SleepPandaRandomXContext {
+    randomx_cache* cache;
+    randomx_dataset* dataset;
+    randomx_vm* vm;
+    bool fast_mode;
+};
+
+// RandomX explicitly permits concurrent initialization of non-overlapping
+// dataset item ranges. Keep the worker count bounded to avoid oversubscribing
+// small machines; fall back to the upstream serial path if thread creation
+// fails for any reason.
+static void sleeppanda_randomx_init_dataset(randomx_dataset* dataset, randomx_cache* cache) {
+    const unsigned long item_count = randomx_dataset_item_count();
+    const unsigned int detected = std::thread::hardware_concurrency();
+    const unsigned int worker_count = std::min<unsigned int>(
+        detected == 0 ? 1 : detected, 8
+    );
+
+    if (worker_count <= 1 || item_count < worker_count) {
+        randomx_init_dataset(dataset, cache, 0, item_count);
+        return;
+    }
+
+    std::vector<std::thread> workers;
+    try {
+        workers.reserve(worker_count);
+        const unsigned long items_per_worker = item_count / worker_count;
+        const unsigned long remainder = item_count % worker_count;
+        unsigned long start = 0;
+        for (unsigned int i = 0; i < worker_count; ++i) {
+            const unsigned long count = items_per_worker + (i < remainder ? 1UL : 0UL);
+            workers.emplace_back([dataset, cache, start, count]() {
+                randomx_init_dataset(dataset, cache, start, count);
+            });
+            start += count;
+        }
+    } catch (...) {
+        for (std::size_t i = 0; i < workers.size(); ++i) {
+            if (workers[i].joinable()) {
+                workers[i].join();
+            }
+        }
+        randomx_init_dataset(dataset, cache, 0, item_count);
+        return;
+    }
+
+    for (std::size_t i = 0; i < workers.size(); ++i) {
+        workers[i].join();
+    }
+}
 
 struct SleepPandaRandomXContext {
     randomx_cache* cache;
@@ -46,9 +100,7 @@ static void* sleeppanda_randomx_create_mode(const void* key, std::size_t key_siz
             delete context;
             return nullptr;
         }
-        randomx_init_dataset(
-            context->dataset, context->cache, 0, randomx_dataset_item_count()
-        );
+        sleeppanda_randomx_init_dataset(context->dataset, context->cache);
     }
 
     int vm_flags = flags & (
@@ -92,9 +144,7 @@ bool sleeppanda_randomx_rekey(void* opaque, const void* key, std::size_t key_siz
     SleepPandaRandomXContext* context = static_cast<SleepPandaRandomXContext*>(opaque);
     randomx_init_cache(context->cache, key, key_size);
     if (context->fast_mode) {
-        randomx_init_dataset(
-            context->dataset, context->cache, 0, randomx_dataset_item_count()
-        );
+        sleeppanda_randomx_init_dataset(context->dataset, context->cache);
         randomx_vm_set_dataset(context->vm, context->dataset);
     } else {
         randomx_vm_set_cache(context->vm, context->cache);
