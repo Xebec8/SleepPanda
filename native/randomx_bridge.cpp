@@ -58,13 +58,6 @@ static void sleeppanda_randomx_init_dataset(randomx_dataset* dataset, randomx_ca
     }
 }
 
-struct SleepPandaRandomXContext {
-    randomx_cache* cache;
-    randomx_dataset* dataset;
-    randomx_vm* vm;
-    bool fast_mode;
-};
-
 extern "C" {
 
 static void* sleeppanda_randomx_create_mode(const void* key, std::size_t key_size, bool fast_mode) {
