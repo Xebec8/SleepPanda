@@ -19,6 +19,7 @@ pub enum BlockTransactionError {
     CoinbaseInputCount,
     InvalidCoinbaseOutpoint,
     CoinbaseHasNoOutputs,
+    UnsupportedTransactionVersion { transaction_index: usize, version: u32 },
     OrdinaryTransactionHasNoInputs {
         transaction_index: usize,
     },
@@ -60,6 +61,12 @@ pub fn validate_block_transactions(
         .split_first()
         .ok_or(BlockTransactionError::EmptyBlock)?;
 
+    if coinbase.version != 1 {
+        return Err(BlockTransactionError::UnsupportedTransactionVersion {
+            transaction_index: 0,
+            version: coinbase.version,
+        });
+    }
     if coinbase.inputs.len() != 1 {
         return Err(BlockTransactionError::CoinbaseInputCount);
     }
@@ -73,6 +80,12 @@ pub fn validate_block_transactions(
     for (offset, transaction) in ordinary.iter().enumerate() {
         let transaction_index = offset + 1;
 
+        if transaction.version != 1 {
+            return Err(BlockTransactionError::UnsupportedTransactionVersion {
+                transaction_index,
+                version: transaction.version,
+            });
+        }
         if transaction.inputs.is_empty() {
             return Err(BlockTransactionError::OrdinaryTransactionHasNoInputs {
                 transaction_index,
@@ -145,6 +158,33 @@ mod tests {
             }],
             lock_time: 0,
         }
+    }
+
+
+    #[test]
+    fn rejects_unsupported_coinbase_transaction_version() {
+        let mut tx = coinbase();
+        tx.version = 2;
+        assert_eq!(
+            validate_block_transactions(&[tx]).unwrap_err(),
+            BlockTransactionError::UnsupportedTransactionVersion {
+                transaction_index: 0,
+                version: 2,
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_unsupported_ordinary_transaction_version() {
+        let mut tx = ordinary();
+        tx.version = 2;
+        assert_eq!(
+            validate_block_transactions(&[coinbase(), tx]).unwrap_err(),
+            BlockTransactionError::UnsupportedTransactionVersion {
+                transaction_index: 1,
+                version: 2,
+            }
+        );
     }
 
     #[test]
