@@ -1320,6 +1320,20 @@ impl ChainstateJournal {
             return Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch));
         }
 
+        let first_undo = reorganization_undos
+            .first()
+            .ok_or(UtxoStoreError::Journal(JournalError::UndoNotFound))?;
+        if first_undo.0.height != common_ancestor.height.checked_add(1).unwrap_or(u64::MAX)
+            || first_undo.1 != common_ancestor.hash
+            || reorganization_undos.last().map(|entry| entry.0) != Some(resulting_tip)
+            || reorganization_undos.windows(2).any(|pair| {
+                pair[1].0.height != pair[0].0.height.checked_add(1).unwrap_or(u64::MAX)
+                    || pair[1].1 != pair[0].0.hash
+            })
+        {
+            return Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch));
+        }
+
         let sequence = current.sequence.checked_add(1).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidData, "journal sequence overflow")
         })?;
