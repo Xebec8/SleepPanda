@@ -72,6 +72,9 @@ pub fn scan_mixed_journal(
     let mut previous_tip: Option<ChainTip> = None;
 
     while cursor < bytes.len() {
+        if records.len() >= MAX_JOURNAL_RECORDS {
+            return Err(MixedJournalError::TooManyRecords);
+        }
         let remaining = &bytes[cursor..];
         if remaining.len() < 8 {
             return Ok((records, cursor));
