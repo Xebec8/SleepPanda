@@ -7,6 +7,8 @@ fn main() {
 
     #[cfg(target_os = "linux")]
     println!("cargo:rustc-link-lib=dylib=stdc++");
+    #[cfg(target_os = "linux")]
+    println!("cargo:rustc-link-lib=pthread");
     #[cfg(target_os = "macos")]
     println!("cargo:rustc-link-lib=dylib=c++");
     #[cfg(target_os = "windows")]
