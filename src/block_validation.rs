@@ -763,6 +763,49 @@ mod tests {
     }
 
     #[test]
+    fn rejects_unexpected_difficulty_target_before_pow_or_state_mutation() {
+        struct MustNotHash;
+        impl PowEngine for MustNotHash {
+            type Error = Infallible;
+
+            fn hash(&self, _key: &[u8], _input: &[u8]) -> Result<Hash256, Self::Error> {
+                panic!("proof of work must not run for an invalid target");
+            }
+        }
+
+        let index = index();
+        let transactions = vec![coinbase()];
+        let txid = transaction_id(&transactions[0], params().transaction_limits).unwrap();
+        let header = BlockHeader {
+            version: 1,
+            previous_block_hash: [1; 32],
+            transaction_merkle_root: transaction_merkle_root(&[txid]).unwrap(),
+            timestamp: 1_001,
+            target: [0xfe; 32],
+            nonce: 0,
+        };
+        let mut utxos = UtxoSet::new();
+        let before = utxos.clone();
+
+        assert_eq!(
+            validate_and_connect_block(
+                &MustNotHash,
+                &index,
+                &mut utxos,
+                &header,
+                &transactions,
+                &params(),
+                1_001,
+                &[0x51; NETWORK_ID_LENGTH],
+            ),
+            Err(BlockValidationError::HeaderTarget(
+                HeaderTargetError::UnexpectedTarget
+            ))
+        );
+        assert_eq!(utxos, before);
+    }
+
+    #[test]
     fn rejects_timestamp_at_branch_median_before_pow_or_state_mutation() {
         let index = index();
         let transactions = vec![coinbase()];
