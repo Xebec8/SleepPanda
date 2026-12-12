@@ -2901,6 +2901,85 @@ mod journal_tests {
     }
 
     #[test]
+    fn reorganization_bundle_decoder_rejects_every_truncated_prefix() {
+        let undo = BlockUndo::default().serialize().unwrap();
+        let mut bundle = Vec::new();
+        bundle.extend_from_slice(REORG_UNDO_BUNDLE_MAGIC);
+        bundle.extend_from_slice(&REORG_UNDO_BUNDLE_VERSION.to_le_bytes());
+        bundle.extend_from_slice(&1u32.to_le_bytes());
+        bundle.extend_from_slice(&5u64.to_le_bytes());
+        bundle.extend_from_slice(&[5; 32]);
+        bundle.extend_from_slice(&25u128.to_le_bytes());
+        bundle.extend_from_slice(&[4; 32]);
+        bundle.extend_from_slice(&(undo.len() as u32).to_le_bytes());
+        bundle.extend_from_slice(&undo);
+
+        assert_eq!(decode_reorganization_undo_bundle(&bundle).unwrap().len(), 1);
+        for end in 0..bundle.len() {
+            assert!(
+                decode_reorganization_undo_bundle(&bundle[..end]).is_err(),
+                "truncated bundle unexpectedly accepted at byte {end}"
+            );
+        }
+    }
+
+    #[test]
+    fn reorganization_bundle_decoder_rejects_invalid_metadata_and_trailing_bytes() {
+        let undo = BlockUndo::default().serialize().unwrap();
+        let mut bundle = Vec::new();
+        bundle.extend_from_slice(REORG_UNDO_BUNDLE_MAGIC);
+        bundle.extend_from_slice(&REORG_UNDO_BUNDLE_VERSION.to_le_bytes());
+        bundle.extend_from_slice(&2u32.to_le_bytes());
+        for (height, hash, parent_hash) in [(5u64, [5; 32], [4; 32]), (6, [6; 32], [5; 32])] {
+            bundle.extend_from_slice(&height.to_le_bytes());
+            bundle.extend_from_slice(&hash);
+            bundle.extend_from_slice(&25u128.to_le_bytes());
+            bundle.extend_from_slice(&parent_hash);
+            bundle.extend_from_slice(&(undo.len() as u32).to_le_bytes());
+            bundle.extend_from_slice(&undo);
+        }
+        assert_eq!(decode_reorganization_undo_bundle(&bundle).unwrap().len(), 2);
+
+        let mut invalid = Vec::new();
+        let mut zero_count = bundle.clone();
+        zero_count[12..16].copy_from_slice(&0u32.to_le_bytes());
+        invalid.push(zero_count);
+
+        let mut unsupported_version = bundle.clone();
+        unsupported_version[8..12].copy_from_slice(&99u32.to_le_bytes());
+        invalid.push(unsupported_version);
+
+        let mut zero_hash = bundle.clone();
+        zero_hash[24..56].fill(0);
+        invalid.push(zero_hash);
+
+        let mut duplicate_hash = bundle.clone();
+        let second_hash_offset = 16 + 92 + undo.len() + 8;
+        duplicate_hash[second_hash_offset..second_hash_offset + 32].copy_from_slice(&[5; 32]);
+        invalid.push(duplicate_hash);
+
+        let mut discontinuous_height = bundle.clone();
+        let second_height_offset = 16 + 92 + undo.len();
+        discontinuous_height[second_height_offset..second_height_offset + 8]
+            .copy_from_slice(&8u64.to_le_bytes());
+        invalid.push(discontinuous_height);
+
+        let mut trailing_bytes = bundle;
+        trailing_bytes.push(0);
+        invalid.push(trailing_bytes);
+
+        for malformed in invalid {
+            assert!(
+                matches!(
+                    decode_reorganization_undo_bundle(&malformed),
+                    Err(UtxoStoreError::Journal(JournalError::CorruptRecord))
+                ),
+                "malformed bundle was not rejected as a corrupt record"
+            );
+        }
+    }
+
+    #[test]
     fn legacy_v1_reorganization_bundle_recovers_parent_ancestry() {
         use crate::chainstate_journal_reader::JournalRecordSummary;
 
