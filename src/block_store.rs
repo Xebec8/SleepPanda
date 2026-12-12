@@ -316,9 +316,7 @@ impl BlockStore {
         }
         let mut bytes = Vec::with_capacity(metadata.len() as usize);
         let read_limit = max_file.checked_add(1).unwrap_or(max_file);
-        File::open(path)?
-            .take(read_limit)
-            .read_to_end(&mut bytes)?;
+        File::open(path)?.take(read_limit).read_to_end(&mut bytes)?;
         if u64::try_from(bytes.len()).map_err(|_| BlockStoreError::LengthOverflow)? > max_file {
             return Err(BlockStoreError::PayloadTooLarge.into());
         }
