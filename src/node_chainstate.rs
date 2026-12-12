@@ -18,7 +18,8 @@ use crate::block_index::{BranchBlockIndex, IndexedBlock};
 use crate::block_recovery::{recover_validated_chainstate_from_journal, BlockRecoveryError};
 use crate::block_store::BlockStore;
 use crate::block_validation::{
-    validate_and_connect_block, validate_store_and_commit_block, BlockValidationError,\n    BlockValidationParams, ConnectedBlock,
+    validate_and_connect_block, validate_store_and_commit_block, BlockValidationError,
+    BlockValidationParams, ConnectedBlock,
 };
 use crate::header::BlockHeader;
 use crate::pow_engine::PowEngine;
