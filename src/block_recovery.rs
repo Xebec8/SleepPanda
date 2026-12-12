@@ -636,6 +636,5 @@ where
             &checkpoint,
             validate_and_apply,
         )
-    })?
-    .map_err(BlockRecoveryError::Validation)?
+    })??
 }

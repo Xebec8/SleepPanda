@@ -847,7 +847,9 @@ impl ChainstateJournal {
     pub fn recover_mixed(
         path: impl AsRef<Path>,
     ) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
-        Self::with_recovered_mixed(path, Ok)
+        let path = path.as_ref();
+        let _lock = acquire_journal_lock(path)?;
+        Self::recover_mixed_unlocked(path)
     }
 
     /// Keep the journal's exclusive lock held while the caller validates the
