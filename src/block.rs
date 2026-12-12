@@ -64,9 +64,10 @@ impl Block {
             if transaction.len() > limits.max_transaction_bytes {
                 return Err(BlockEncodingError::TransactionTooLarge);
             }
-            let length = u32::try_from(transaction.len())
-                .map_err(|_| BlockEncodingError::LengthOverflow)?;
-            let new_len = bytes.len()
+            let length =
+                u32::try_from(transaction.len()).map_err(|_| BlockEncodingError::LengthOverflow)?;
+            let new_len = bytes
+                .len()
                 .checked_add(4)
                 .and_then(|n| n.checked_add(transaction.len()))
                 .ok_or(BlockEncodingError::LengthOverflow)?;
@@ -109,7 +110,9 @@ impl Block {
         let mut cursor = BLOCK_HEADER_SIZE + 4;
         let mut transactions = Vec::with_capacity(count);
         for _ in 0..count {
-            let length_end = cursor.checked_add(4).ok_or(BlockEncodingError::LengthOverflow)?;
+            let length_end = cursor
+                .checked_add(4)
+                .ok_or(BlockEncodingError::LengthOverflow)?;
             if length_end > bytes.len() {
                 return Err(BlockEncodingError::Truncated);
             }
@@ -125,7 +128,9 @@ impl Block {
             if length > limits.max_transaction_bytes {
                 return Err(BlockEncodingError::TransactionTooLarge);
             }
-            let end = cursor.checked_add(length).ok_or(BlockEncodingError::LengthOverflow)?;
+            let end = cursor
+                .checked_add(length)
+                .ok_or(BlockEncodingError::LengthOverflow)?;
             if end > bytes.len() {
                 return Err(BlockEncodingError::Truncated);
             }
@@ -135,7 +140,10 @@ impl Block {
         if cursor != bytes.len() {
             return Err(BlockEncodingError::TrailingBytes);
         }
-        Ok(Self { header, transactions })
+        Ok(Self {
+            header,
+            transactions,
+        })
     }
 }
 
@@ -185,9 +193,18 @@ mod tests {
     #[test]
     fn transaction_order_and_lengths_are_explicit() {
         let encoded = sample().serialize(limits()).unwrap();
-        assert_eq!(&encoded[BLOCK_HEADER_SIZE..BLOCK_HEADER_SIZE + 4], &2u32.to_le_bytes());
-        assert_eq!(&encoded[BLOCK_HEADER_SIZE + 4..BLOCK_HEADER_SIZE + 8], &2u32.to_le_bytes());
-        assert_eq!(&encoded[BLOCK_HEADER_SIZE + 8..BLOCK_HEADER_SIZE + 10], &[1, 2]);
+        assert_eq!(
+            &encoded[BLOCK_HEADER_SIZE..BLOCK_HEADER_SIZE + 4],
+            &2u32.to_le_bytes()
+        );
+        assert_eq!(
+            &encoded[BLOCK_HEADER_SIZE + 4..BLOCK_HEADER_SIZE + 8],
+            &2u32.to_le_bytes()
+        );
+        assert_eq!(
+            &encoded[BLOCK_HEADER_SIZE + 8..BLOCK_HEADER_SIZE + 10],
+            &[1, 2]
+        );
     }
 
     #[test]

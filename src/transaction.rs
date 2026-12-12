@@ -67,9 +67,12 @@ impl Transaction {
         bytes: &[u8],
         limits: crate::transaction_hash::TransactionEncodingLimits,
     ) -> Result<Self, TransactionError> {
-        if limits.max_encoded_bytes == 0 || limits.max_inputs == 0
-            || limits.max_outputs == 0 || limits.max_locking_script_bytes == 0
-            || limits.max_unlocking_data_bytes == 0 {
+        if limits.max_encoded_bytes == 0
+            || limits.max_inputs == 0
+            || limits.max_outputs == 0
+            || limits.max_locking_script_bytes == 0
+            || limits.max_unlocking_data_bytes == 0
+        {
             return Err(TransactionError::InvalidEncodingLimits);
         }
         if bytes.len() > limits.max_encoded_bytes {
@@ -91,7 +94,14 @@ impl Transaction {
             }
             let unlocking_data = read_bytes(bytes, &mut cursor, script_len)?.to_vec();
             let sequence = read_u32(bytes, &mut cursor)?;
-            inputs.push(TxInput { previous_output: OutPoint { transaction_id, output_index }, unlocking_data, sequence });
+            inputs.push(TxInput {
+                previous_output: OutPoint {
+                    transaction_id,
+                    output_index,
+                },
+                unlocking_data,
+                sequence,
+            });
         }
         let output_count = read_u32(bytes, &mut cursor)? as usize;
         if output_count > limits.max_outputs {
@@ -105,13 +115,21 @@ impl Transaction {
                 return Err(TransactionError::LockingScriptLimitExceeded);
             }
             let locking_script = read_bytes(bytes, &mut cursor, script_len)?.to_vec();
-            outputs.push(TxOutput { value, locking_script });
+            outputs.push(TxOutput {
+                value,
+                locking_script,
+            });
         }
         let lock_time = read_u32(bytes, &mut cursor)?;
         if cursor != bytes.len() {
             return Err(TransactionError::TrailingEncodingBytes);
         }
-        Ok(Self { version, inputs, outputs, lock_time })
+        Ok(Self {
+            version,
+            inputs,
+            outputs,
+            lock_time,
+        })
     }
 
     /// Serialize deterministically. All integers and lengths are little-endian.
@@ -328,19 +346,37 @@ mod tests {
     }
 }
 
-fn read_bytes<'a>(bytes: &'a [u8], cursor: &mut usize, length: usize) -> Result<&'a [u8], TransactionError> {
-    let end = cursor.checked_add(length).ok_or(TransactionError::TruncatedEncoding)?;
-    if end > bytes.len() { return Err(TransactionError::TruncatedEncoding); }
+fn read_bytes<'a>(
+    bytes: &'a [u8],
+    cursor: &mut usize,
+    length: usize,
+) -> Result<&'a [u8], TransactionError> {
+    let end = cursor
+        .checked_add(length)
+        .ok_or(TransactionError::TruncatedEncoding)?;
+    if end > bytes.len() {
+        return Err(TransactionError::TruncatedEncoding);
+    }
     let value = &bytes[*cursor..end];
     *cursor = end;
     Ok(value)
 }
 fn read_u32(bytes: &[u8], cursor: &mut usize) -> Result<u32, TransactionError> {
-    Ok(u32::from_le_bytes(read_bytes(bytes, cursor, 4)?.try_into().expect("four-byte field")))
+    Ok(u32::from_le_bytes(
+        read_bytes(bytes, cursor, 4)?
+            .try_into()
+            .expect("four-byte field"),
+    ))
 }
 fn read_u64(bytes: &[u8], cursor: &mut usize) -> Result<u64, TransactionError> {
-    Ok(u64::from_le_bytes(read_bytes(bytes, cursor, 8)?.try_into().expect("eight-byte field")))
+    Ok(u64::from_le_bytes(
+        read_bytes(bytes, cursor, 8)?
+            .try_into()
+            .expect("eight-byte field"),
+    ))
 }
 fn read_array_32(bytes: &[u8], cursor: &mut usize) -> Result<[u8; 32], TransactionError> {
-    Ok(read_bytes(bytes, cursor, 32)?.try_into().expect("32-byte field"))
+    Ok(read_bytes(bytes, cursor, 32)?
+        .try_into()
+        .expect("32-byte field"))
 }

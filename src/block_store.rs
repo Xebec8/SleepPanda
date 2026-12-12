@@ -468,17 +468,27 @@ mod tests {
         let genesis = [1; 32];
         let child = [2; 32];
         let grandchild = [3; 32];
-        store.put_block(&grandchild, &make_block(child, 3), limits).unwrap();
-        store.put_block(&child, &make_block(genesis, 2), limits).unwrap();
-        store.put_block(&genesis, &make_block([0; 32], 1), limits).unwrap();
-        let ordered = store.load_linked_blocks_from_genesis(&genesis, limits).unwrap();
+        store
+            .put_block(&grandchild, &make_block(child, 3), limits)
+            .unwrap();
+        store
+            .put_block(&child, &make_block(genesis, 2), limits)
+            .unwrap();
+        store
+            .put_block(&genesis, &make_block([0; 32], 1), limits)
+            .unwrap();
+        let ordered = store
+            .load_linked_blocks_from_genesis(&genesis, limits)
+            .unwrap();
         assert_eq!(
             ordered.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
             vec![genesis, child, grandchild]
         );
 
         let orphan = [9; 32];
-        store.put_block(&orphan, &make_block([8; 32], 9), limits).unwrap();
+        store
+            .put_block(&orphan, &make_block([8; 32], 9), limits)
+            .unwrap();
         assert!(matches!(
             store.load_linked_blocks_from_genesis(&genesis, limits),
             Err(BlockStoreIoError::Format(BlockStoreError::OrphanedBlocks))
@@ -506,7 +516,9 @@ mod tests {
         fs::write(path.join("not-a-block-id.blk"), b"ignored?").unwrap();
         assert!(matches!(
             store.list_block_ids(),
-            Err(BlockStoreIoError::Format(BlockStoreError::InvalidIdentifierFilename))
+            Err(BlockStoreIoError::Format(
+                BlockStoreError::InvalidIdentifierFilename
+            ))
         ));
         drop(store);
         fs::remove_dir_all(path).unwrap();

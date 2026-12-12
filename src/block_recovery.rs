@@ -22,10 +22,14 @@ pub enum BlockRecoveryError<E> {
     CheckpointMismatch,
 }
 impl<E> From<BlockStoreIoError> for BlockRecoveryError<E> {
-    fn from(error: BlockStoreIoError) -> Self { Self::Store(error) }
+    fn from(error: BlockStoreIoError) -> Self {
+        Self::Store(error)
+    }
 }
 impl<E> From<BlockIndexError> for BlockRecoveryError<E> {
-    fn from(error: BlockIndexError) -> Self { Self::Index(error) }
+    fn from(error: BlockIndexError) -> Self {
+        Self::Index(error)
+    }
 }
 
 /// Rebuild an index from stored blocks after caller-supplied full consensus
@@ -41,14 +45,23 @@ pub fn recover_validated_block_index<E, F>(
     mut validate: F,
 ) -> Result<BranchBlockIndex, BlockRecoveryError<E>>
 where
-    F: FnMut(&[u8; 32], &crate::block::Block, &[Transaction], Option<&IndexedBlock>) -> Result<IndexedBlock, E>,
+    F: FnMut(
+        &[u8; 32],
+        &crate::block::Block,
+        &[Transaction],
+        Option<&IndexedBlock>,
+    ) -> Result<IndexedBlock, E>,
 {
     let ordered = store.load_linked_blocks_from_genesis(genesis_id, limits)?;
     let mut index = BranchBlockIndex::new();
     for (block_id, block) in &ordered {
-        let transactions = block.transactions.iter()
-            .map(|bytes| Transaction::deserialize(bytes, transaction_limits)
-                .map_err(BlockRecoveryError::TransactionDecode))
+        let transactions = block
+            .transactions
+            .iter()
+            .map(|bytes| {
+                Transaction::deserialize(bytes, transaction_limits)
+                    .map_err(BlockRecoveryError::TransactionDecode)
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let parent = if block_id == genesis_id {
             if block.header.previous_block_hash != [0; 32] {
@@ -56,10 +69,14 @@ where
             }
             None
         } else {
-            Some(index.get(&block.header.previous_block_hash)
-                .ok_or(BlockRecoveryError::MetadataMismatch)?)
+            Some(
+                index
+                    .get(&block.header.previous_block_hash)
+                    .ok_or(BlockRecoveryError::MetadataMismatch)?,
+            )
         };
-        let metadata = validate(block_id, block, &transactions, parent).map_err(BlockRecoveryError::Validation)?;
+        let metadata = validate(block_id, block, &transactions, parent)
+            .map_err(BlockRecoveryError::Validation)?;
         if metadata.hash != *block_id
             || metadata.parent_hash != block.header.previous_block_hash
             || metadata.timestamp != block.header.timestamp
@@ -88,25 +105,50 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn directory() -> PathBuf {
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         std::env::temp_dir().join(format!("spnd-recovery-{}-{stamp}", std::process::id()))
     }
     fn block(parent: [u8; 32], marker: u8) -> Block {
         Block {
             header: BlockHeader {
-                version: 1, previous_block_hash: parent,
+                version: 1,
+                previous_block_hash: parent,
                 transaction_merkle_root: [marker; 32],
                 timestamp: 1_700_000_000 + u64::from(marker),
-                target: [0x33; 32], nonce: u64::from(marker),
+                target: [0x33; 32],
+                nonce: u64::from(marker),
             },
-            transactions: vec![Transaction { version: 1, inputs: vec![], outputs: vec![TxOutput { value: u64::from(marker), locking_script: vec![0x51] }], lock_time: 0 }.serialize().unwrap()],
+            transactions: vec![Transaction {
+                version: 1,
+                inputs: vec![],
+                outputs: vec![TxOutput {
+                    value: u64::from(marker),
+                    locking_script: vec![0x51],
+                }],
+                lock_time: 0,
+            }
+            .serialize()
+            .unwrap()],
         }
     }
     fn limits() -> BlockEncodingLimits {
-        BlockEncodingLimits { max_block_bytes: 4096, max_transactions: 2, max_transaction_bytes: 1024 }
+        BlockEncodingLimits {
+            max_block_bytes: 4096,
+            max_transactions: 2,
+            max_transaction_bytes: 1024,
+        }
     }
     fn tx_limits() -> TransactionEncodingLimits {
-        TransactionEncodingLimits { max_encoded_bytes: 1024, max_inputs: 10, max_outputs: 10, max_locking_script_bytes: 100, max_unlocking_data_bytes: 100 }
+        TransactionEncodingLimits {
+            max_encoded_bytes: 1024,
+            max_inputs: 10,
+            max_outputs: 10,
+            max_locking_script_bytes: 100,
+            max_unlocking_data_bytes: 100,
+        }
     }
 
     #[test]
@@ -115,20 +157,34 @@ mod tests {
         let store = BlockStore::open(&path).unwrap();
         let genesis = [1; 32];
         let child = [2; 32];
-        store.put_block(&child, &block(genesis, 2), limits()).unwrap();
-        store.put_block(&genesis, &block([0; 32], 1), limits()).unwrap();
-        let index = recover_validated_block_index(&store, &genesis, limits(), tx_limits(), |id, block, transactions, parent| {
-            assert_eq!(transactions.len(), 1);
-            let (height, subsidy) = match parent {
-                None => (0, 0),
-                Some(parent) => (parent.height + 1, parent.cumulative_subsidy_issued + 5),
-            };
-            Ok::<_, &'static str>(IndexedBlock {
-                hash: *id, parent_hash: block.header.previous_block_hash, height,
-                timestamp: block.header.timestamp, target: block.header.target,
-                cumulative_subsidy_issued: subsidy,
-            })
-        }).unwrap();
+        store
+            .put_block(&child, &block(genesis, 2), limits())
+            .unwrap();
+        store
+            .put_block(&genesis, &block([0; 32], 1), limits())
+            .unwrap();
+        let index = recover_validated_block_index(
+            &store,
+            &genesis,
+            limits(),
+            tx_limits(),
+            |id, block, transactions, parent| {
+                assert_eq!(transactions.len(), 1);
+                let (height, subsidy) = match parent {
+                    None => (0, 0),
+                    Some(parent) => (parent.height + 1, parent.cumulative_subsidy_issued + 5),
+                };
+                Ok::<_, &'static str>(IndexedBlock {
+                    hash: *id,
+                    parent_hash: block.header.previous_block_hash,
+                    height,
+                    timestamp: block.header.timestamp,
+                    target: block.header.target,
+                    cumulative_subsidy_issued: subsidy,
+                })
+            },
+        )
+        .unwrap();
         assert_eq!(index.get(&genesis).unwrap().height, 0);
         assert_eq!(index.get(&child).unwrap().height, 1);
         fs::remove_dir_all(path).unwrap();
@@ -143,14 +199,19 @@ mod tests {
         malformed.transactions = vec![vec![0x01]];
         store.put_block(&genesis, &malformed, limits()).unwrap();
         let result = recover_validated_block_index(
-            &store, &genesis, limits(), tx_limits(),
+            &store,
+            &genesis,
+            limits(),
+            tx_limits(),
             |_, _, _, _| -> Result<IndexedBlock, &'static str> {
                 panic!("validator must not see undecodable transactions")
             },
         );
         assert!(matches!(
             result,
-            Err(BlockRecoveryError::TransactionDecode(TransactionError::TruncatedEncoding))
+            Err(BlockRecoveryError::TransactionDecode(
+                TransactionError::TruncatedEncoding
+            ))
         ));
         fs::remove_dir_all(path).unwrap();
     }
@@ -160,10 +221,13 @@ mod tests {
         let path = directory();
         let store = BlockStore::open(&path).unwrap();
         let genesis = [1; 32];
-        store.put_block(&genesis, &block([0; 32], 1), limits()).unwrap();
-        let result = recover_validated_block_index(&store, &genesis, limits(), tx_limits(), |_, _, _, _| {
-            Err::<IndexedBlock, _>("consensus rejected genesis")
-        });
+        store
+            .put_block(&genesis, &block([0; 32], 1), limits())
+            .unwrap();
+        let result =
+            recover_validated_block_index(&store, &genesis, limits(), tx_limits(), |_, _, _, _| {
+                Err::<IndexedBlock, _>("consensus rejected genesis")
+            });
         assert!(matches!(result, Err(BlockRecoveryError::Validation(_))));
         fs::remove_dir_all(path).unwrap();
     }
@@ -173,14 +237,25 @@ mod tests {
         let path = directory();
         let store = BlockStore::open(&path).unwrap();
         let genesis = [1; 32];
-        store.put_block(&genesis, &block([0; 32], 1), limits()).unwrap();
-        let result = recover_validated_block_index(&store, &genesis, limits(), tx_limits(), |_, block, _, _| {
-            Ok::<_, &'static str>(IndexedBlock {
-                hash: [9; 32], parent_hash: block.header.previous_block_hash, height: 0,
-                timestamp: block.header.timestamp, target: block.header.target,
-                cumulative_subsidy_issued: 0,
-            })
-        });
+        store
+            .put_block(&genesis, &block([0; 32], 1), limits())
+            .unwrap();
+        let result = recover_validated_block_index(
+            &store,
+            &genesis,
+            limits(),
+            tx_limits(),
+            |_, block, _, _| {
+                Ok::<_, &'static str>(IndexedBlock {
+                    hash: [9; 32],
+                    parent_hash: block.header.previous_block_hash,
+                    height: 0,
+                    timestamp: block.header.timestamp,
+                    target: block.header.target,
+                    cumulative_subsidy_issued: 0,
+                })
+            },
+        );
         assert!(matches!(result, Err(BlockRecoveryError::MetadataMismatch)));
         fs::remove_dir_all(path).unwrap();
     }
@@ -197,10 +272,18 @@ mod tests {
         store.put_block(&genesis, &stored, limits()).unwrap();
 
         let mut expected = UtxoSet::new();
-        expected.insert_trusted(
-            OutPoint { transaction_id: genesis, output_index: 0 },
-            TxOutput { value: 1, locking_script: vec![0x51] },
-        ).unwrap();
+        expected
+            .insert_trusted(
+                OutPoint {
+                    transaction_id: genesis,
+                    output_index: 0,
+                },
+                TxOutput {
+                    value: 1,
+                    locking_script: vec![0x51],
+                },
+            )
+            .unwrap();
         let checkpoint = RecoveredChainstate {
             sequence: 0,
             height: 0,
@@ -210,14 +293,24 @@ mod tests {
             undo_payload: Vec::new(),
         };
         let recovered = recover_validated_chainstate(
-            &store, &genesis, limits(), tx_limits(), &UtxoSet::new(), &checkpoint,
+            &store,
+            &genesis,
+            limits(),
+            tx_limits(),
+            &UtxoSet::new(),
+            &checkpoint,
             |id, stored, transactions, staged, parent| {
                 assert!(parent.is_none());
                 assert_eq!(transactions.len(), 1);
-                staged.insert_trusted(
-                    OutPoint { transaction_id: *id, output_index: 0 },
-                    transactions[0].outputs[0].clone(),
-                ).unwrap();
+                staged
+                    .insert_trusted(
+                        OutPoint {
+                            transaction_id: *id,
+                            output_index: 0,
+                        },
+                        transactions[0].outputs[0].clone(),
+                    )
+                    .unwrap();
                 Ok::<_, &'static str>((
                     IndexedBlock {
                         hash: *id,
@@ -230,7 +323,8 @@ mod tests {
                     BlockUndo::default(),
                 ))
             },
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(recovered.utxos, expected);
         assert_eq!(recovered.index.get(&genesis).unwrap().hash, genesis);
         fs::remove_dir_all(path).unwrap();
@@ -254,12 +348,22 @@ mod tests {
             undo_payload: Vec::new(),
         };
         let result = recover_validated_chainstate(
-            &store, &genesis, limits(), tx_limits(), &UtxoSet::new(), &checkpoint,
+            &store,
+            &genesis,
+            limits(),
+            tx_limits(),
+            &UtxoSet::new(),
+            &checkpoint,
             |id, stored, transactions, staged, _| {
-                staged.insert_trusted(
-                    OutPoint { transaction_id: *id, output_index: 0 },
-                    transactions[0].outputs[0].clone(),
-                ).unwrap();
+                staged
+                    .insert_trusted(
+                        OutPoint {
+                            transaction_id: *id,
+                            output_index: 0,
+                        },
+                        transactions[0].outputs[0].clone(),
+                    )
+                    .unwrap();
                 Ok::<_, &'static str>((
                     IndexedBlock {
                         hash: *id,
@@ -273,11 +377,13 @@ mod tests {
                 ))
             },
         );
-        assert!(matches!(result, Err(BlockRecoveryError::CheckpointMismatch)));
+        assert!(matches!(
+            result,
+            Err(BlockRecoveryError::CheckpointMismatch)
+        ));
         fs::remove_dir_all(path).unwrap();
     }
 }
-
 
 /// Fully staged result of replaying stored blocks from a trusted genesis prestate.
 #[derive(Debug)]
@@ -320,9 +426,13 @@ where
     let mut tip_undo = BlockUndo::default();
 
     for (block_id, block) in &ordered {
-        let transactions = block.transactions.iter()
-            .map(|bytes| Transaction::deserialize(bytes, transaction_limits)
-                .map_err(BlockRecoveryError::TransactionDecode))
+        let transactions = block
+            .transactions
+            .iter()
+            .map(|bytes| {
+                Transaction::deserialize(bytes, transaction_limits)
+                    .map_err(BlockRecoveryError::TransactionDecode)
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let parent = if block_id == genesis_id {
             if block.header.previous_block_hash != [0; 32] {
@@ -330,12 +440,15 @@ where
             }
             None
         } else {
-            Some(index.get(&block.header.previous_block_hash)
-                .ok_or(BlockRecoveryError::MetadataMismatch)?)
+            Some(
+                index
+                    .get(&block.header.previous_block_hash)
+                    .ok_or(BlockRecoveryError::MetadataMismatch)?,
+            )
         };
-        let (metadata, undo) = validate_and_apply(
-            block_id, block, &transactions, &mut staged_utxos, parent,
-        ).map_err(BlockRecoveryError::Validation)?;
+        let (metadata, undo) =
+            validate_and_apply(block_id, block, &transactions, &mut staged_utxos, parent)
+                .map_err(BlockRecoveryError::Validation)?;
         if metadata.hash != *block_id
             || metadata.parent_hash != block.header.previous_block_hash
             || metadata.timestamp != block.header.timestamp
@@ -351,13 +464,16 @@ where
         tip_undo = undo;
     }
 
-    let tip = index.get(&checkpoint.block_hash)
+    let tip = index
+        .get(&checkpoint.block_hash)
         .ok_or(BlockRecoveryError::CheckpointMismatch)?;
     let undo_matches = if checkpoint.undo_payload.is_empty() {
         ordered.len() == 1 && tip_undo == BlockUndo::default()
     } else {
-        tip_undo == checkpoint.decode_undo()
-            .map_err(|_| BlockRecoveryError::CheckpointMismatch)?
+        tip_undo
+            == checkpoint
+                .decode_undo()
+                .map_err(|_| BlockRecoveryError::CheckpointMismatch)?
     };
     if ordered.is_empty()
         || tip.hash != checkpoint.block_hash
@@ -369,7 +485,9 @@ where
         return Err(BlockRecoveryError::CheckpointMismatch);
     }
 
-    Ok(RecoveredValidatedChainstate { index, utxos: staged_utxos, tip_undo })
-
+    Ok(RecoveredValidatedChainstate {
+        index,
+        utxos: staged_utxos,
+        tip_undo,
+    })
 }
-
