@@ -892,7 +892,7 @@ impl ChainstateJournal {
     ///
     /// This is a read/recovery API. The existing append methods still emit v1
     /// records and must not be used to append after a v2 disconnect history.
-    pub fn recover_mixed(
+    pub(crate) fn recover_mixed(
         path: impl AsRef<Path>,
     ) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
         let path = path.as_ref();
@@ -903,7 +903,7 @@ impl ChainstateJournal {
     /// Keep the journal's exclusive lock held while the caller validates the
     /// recovered checkpoint against other durable state. Writers using this
     /// journal API cannot append a newer checkpoint during that validation.
-    pub fn with_recovered_mixed<R, E, F>(
+    pub(crate) fn with_recovered_mixed<R, E, F>(
         path: impl AsRef<Path>,
         validate: F,
     ) -> Result<Result<R, E>, UtxoStoreError>
@@ -962,7 +962,7 @@ impl ChainstateJournal {
     /// under the journal lock, then decodes the most recent matching record.
     /// It is intended for a future reorganization executor; it does not prove
     /// that the requested tip belongs to a particular active branch.
-    pub fn load_undo_for_tip(
+    pub(crate) fn load_undo_for_tip(
         path: impl AsRef<Path>,
         expected_tip: ChainTip,
     ) -> Result<BlockUndo, UtxoStoreError> {
@@ -1402,7 +1402,7 @@ impl ChainstateJournal {
 
     /// Recover the latest complete record. A truncated final frame is ignored;
     /// a complete but corrupted frame is a hard error.
-    pub fn recover(path: impl AsRef<Path>) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
+    pub(crate) fn recover(path: impl AsRef<Path>) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
         let path = path.as_ref();
         let _lock = acquire_journal_lock(path)?;
         Self::recover_unlocked(path)
