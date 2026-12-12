@@ -108,6 +108,11 @@ impl Block {
             return Err(BlockEncodingError::TooManyTransactions);
         }
         let mut cursor = BLOCK_HEADER_SIZE + 4;
+        // Every transaction needs at least a four-byte length and one payload
+        // byte. Reject impossible counts before reserving attacker-sized memory.
+        if count > (bytes.len() - cursor) / 5 {
+            return Err(BlockEncodingError::Truncated);
+        }
         let mut transactions = Vec::with_capacity(count);
         for _ in 0..count {
             let length_end = cursor
@@ -257,6 +262,20 @@ mod tests {
         assert_eq!(
             block.serialize(small),
             Err(BlockEncodingError::BlockTooLarge)
+        );
+    }
+
+    #[test]
+    fn rejects_impossible_transaction_count_before_allocating() {
+        let block = sample();
+        let mut encoded = block.header.serialize().to_vec();
+        encoded.extend_from_slice(&u32::MAX.to_le_bytes());
+        let mut generous = limits();
+        generous.max_transactions = u32::MAX as usize;
+
+        assert_eq!(
+            Block::deserialize(&encoded, generous),
+            Err(BlockEncodingError::Truncated)
         );
     }
 
