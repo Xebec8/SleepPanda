@@ -1,6 +1,12 @@
 cmake_minimum_required(VERSION 3.15)
 project(SleepPandaRandomX LANGUAGES C CXX)
 
+# Match Rust's MSVC dynamic CRT (/MD) in every CMake configuration.
+# Cargo's test binaries use the release CRT even for debug builds.
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+endif()
+
 include(FetchContent)
 FetchContent_Declare(
     randomx
