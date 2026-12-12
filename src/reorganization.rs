@@ -730,6 +730,86 @@ mod tests {
     }
 
     #[test]
+    fn indexed_reorganization_commits_journal_and_publishes_active_utxos() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "sleep-panda-reorganization-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let journal = directory.join("chainstate.wal");
+
+        let index = forked_index();
+        let mut active = test_utxos();
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal,
+            ChainTip {
+                height: 0,
+                hash: [1; 32],
+                cumulative_subsidy_issued: 0,
+            },
+            &active,
+        )
+        .unwrap();
+        for (height, parent, hash) in [(1, [1; 32], [2; 32]), (2, [2; 32], [3; 32]), (3, [3; 32], [4; 32])] {
+            ChainstateJournal::append_block_commit_v2(
+                &journal,
+                height,
+                parent,
+                hash,
+                0,
+                &active,
+                &BlockUndo::default(),
+            )
+            .unwrap();
+        }
+
+        let (staged, sequence) = stage_and_commit_indexed_reorganization(
+            &index,
+            &[4; 32],
+            &[7; 32],
+            &[0xff; 32],
+            &mut active,
+            &journal,
+            |_| Ok::<_, &'static str>(BlockUndo::default()),
+            |branch, utxos, hash| {
+                let metadata = *branch.get(hash).unwrap();
+                utxos
+                    .insert_trusted(
+                        crate::transaction::OutPoint {
+                            transaction_id: *hash,
+                            output_index: 0,
+                        },
+                        crate::transaction::TxOutput {
+                            value: 1,
+                            locking_script: vec![0x51],
+                        },
+                    )
+                    .unwrap();
+                Ok::<_, &'static str>((metadata, BlockUndo::default()))
+            },
+        )
+        .unwrap();
+
+        assert_eq!(sequence, 4);
+        assert_eq!(active, staged.utxos);
+        assert_eq!(active.len(), test_utxos().len() + 3);
+        let recovered = ChainstateJournal::recover_mixed(&journal)
+            .unwrap()
+            .unwrap();
+        assert_eq!(recovered.height, 4);
+        assert_eq!(recovered.block_hash, [7; 32]);
+        assert_eq!(recovered.utxos, active);
+
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn planner_orders_disconnect_and_connect_paths() {
         let index = forked_index();
         let plan = plan_reorganization(&index, &[4; 32], &[7; 32]).unwrap();
