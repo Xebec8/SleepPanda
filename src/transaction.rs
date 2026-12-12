@@ -158,8 +158,16 @@ impl Transaction {
         for input in &self.inputs {
             let script_len = u32::try_from(input.unlocking_data.len())
                 .map_err(|_| TransactionError::ScriptTooLarge)?;
-            append_bounded(&mut bytes, &input.previous_output.transaction_id, max_encoded_bytes)?;
-            append_bounded(&mut bytes, &input.previous_output.output_index.to_le_bytes(), max_encoded_bytes)?;
+            append_bounded(
+                &mut bytes,
+                &input.previous_output.transaction_id,
+                max_encoded_bytes,
+            )?;
+            append_bounded(
+                &mut bytes,
+                &input.previous_output.output_index.to_le_bytes(),
+                max_encoded_bytes,
+            )?;
             append_bounded(&mut bytes, &script_len.to_le_bytes(), max_encoded_bytes)?;
             append_bounded(&mut bytes, &input.unlocking_data, max_encoded_bytes)?;
             append_bounded(&mut bytes, &input.sequence.to_le_bytes(), max_encoded_bytes)?;
