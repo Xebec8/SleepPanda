@@ -237,7 +237,7 @@ mod tests {
     fn competing_parent_is_rejected_without_mutating_active_state() {
         let root = root();
         let store = BlockStore::open(root.join("blocks")).unwrap();
-        let active = IndexedBlock { hash: [1; 32], parent_hash: [0; 32], height: 4,
+        let active = IndexedBlock { hash: [1; 32], parent_hash: [0; 32], height: 0,
             timestamp: 1_700_000_000, target: [0xff; 32], cumulative_subsidy_issued: 0 };
         let mut index = BranchBlockIndex::new();
         index.insert_genesis(active).unwrap();
