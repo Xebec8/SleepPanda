@@ -7,7 +7,9 @@ if(MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 endif()
 
-find_package(Threads REQUIRED)\n\ninclude(FetchContent)
+find_package(Threads REQUIRED)
+
+include(FetchContent)
 FetchContent_Declare(
     randomx
     GIT_REPOSITORY https://github.com/tevador/RandomX.git
