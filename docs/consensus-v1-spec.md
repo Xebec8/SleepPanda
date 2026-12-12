@@ -45,7 +45,7 @@ This identifies the block-ID rule, not the complete RandomX consensus profile. T
 
 A header target MUST be nonzero, MUST NOT exceed the network proof-of-work limit, and MUST equal the independently calculated expected target for the candidate height and exact parent branch. A miner-supplied target is never authoritative.
 
-The initial target is intended to equal the network proof-of-work limit (normalized launch difficulty 1). The numeric limit and complete retarget-boundary semantics remain separately unresolved; see Section 11. Until those are frozen, this document does not define a complete launchable difficulty algorithm.
+The proposed initial target is the network proof-of-work limit. The current proposal for that limit is the maximum unsigned 256-bit value, encoded as 32 bytes of `0xff` (`2^256 - 1`). This is a proposal for an initial development/network profile, not a mainnet security recommendation: at this value every possible 256-bit RandomX digest satisfies the `digest <= target` comparison, so the initial target provides no effective proof-of-work filtering. Do not activate a public network with this initial target without an explicit security review and a separately approved launch difficulty. The numeric limit and complete retarget-boundary semantics remain subject to the launch gates in Section 11.
 
 ## 3. Transaction identifiers and Merkle commitment
 
@@ -191,8 +191,8 @@ A reorganization MUST disconnect the old branch and connect the new branch using
 
 The following remain separate decisions or engineering launch gates and are not invented by this document:
 
-- numeric network proof-of-work limit and complete retarget boundary/sample-height convention;
-- confirmation of target spacing/retarget interval and all difficulty parameters as a single frozen profile;
+- confirmation of the proposed maximum 256-bit network proof-of-work limit (`ff` repeated 32 times) and its permitted use only as a development/initial profile; this value accepts every possible 256-bit digest and MUST NOT be treated as a secure public-network launch difficulty;
+- confirmation of the complete retarget boundary/sample-height convention and target spacing/retarget interval as one frozen difficulty profile;
 - exact RandomX release/build profile, key schedule, seed schedule, and cross-platform vectors;
 - genesis header, genesis transaction set, genesis timestamp, and fixed network-specific genesis identifiers;
 - 16-byte network identifier values;
