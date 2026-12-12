@@ -46,7 +46,9 @@ pub fn clamp_timespan_with_params(
     if max_factor == 0 {
         return Err(DifficultyError::ZeroAdjustmentFactor);
     }
-    let min = target_timespan / max_factor;
+    // Keep the lower bound positive even when integer division would round
+    // a very small configured timespan down to zero.
+    let min = (target_timespan / max_factor).max(1);
     let max = target_timespan.saturating_mul(max_factor);
     Ok(actual_seconds.clamp(min, max))
 }
@@ -610,6 +612,15 @@ mod tests {
         assert_eq!(
             retarget_with_params([1_000, 0, 0, 0], 240, LIMIT, 120, 4),
             Ok([2_000, 0, 0, 0])
+        );
+    }
+
+    #[test]
+    fn tiny_target_timespan_never_clamps_elapsed_time_to_zero() {
+        assert_eq!(clamp_timespan_with_params(0, 1, 4), Ok(1));
+        assert_eq!(
+            retarget_with_params([100, 0, 0, 0], 0, LIMIT, 1, 4),
+            Ok([100, 0, 0, 0])
         );
     }
 
