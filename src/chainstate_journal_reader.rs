@@ -11,6 +11,7 @@ const V1_MAGIC: &[u8; 8] = b"SPNDWAL1";
 const V1_FIXED_BODY: usize = 116;
 const V1_MIN_FRAME_BODY: usize = V1_FIXED_BODY + 8;
 const V1_MAX_BODY: usize = 1_073_741_824 + 64 * 1024 * 1024 + V1_MIN_FRAME_BODY;
+const MAX_JOURNAL_RECORDS: usize = 100_000;
 
 /// One validated journal entry's chain metadata, with state payload omitted.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,6 +36,7 @@ pub enum MixedJournalError {
     Truncated,
     InvalidMagic,
     InvalidLength,
+    TooManyRecords,
     ChecksumMismatch,
     UnsupportedV1Version(u32),
     InvalidV1Sequence,
@@ -170,6 +172,9 @@ pub fn scan_mixed_journal(
             } else if sequence != 0 {
                 return Err(MixedJournalError::InvalidV1Sequence);
             }
+            if records.len() >= MAX_JOURNAL_RECORDS {
+                return Err(MixedJournalError::TooManyRecords);
+            }
             records.push(JournalRecordSummary {
                 format_version: 1,
                 sequence,
@@ -202,6 +207,9 @@ pub fn scan_mixed_journal(
                 .transition
                 .validate_after(previous_sequence, previous_tip)?;
             let transition = record.transition;
+            if records.len() >= MAX_JOURNAL_RECORDS {
+                return Err(MixedJournalError::TooManyRecords);
+            }
             records.push(JournalRecordSummary {
                 format_version: 2,
                 sequence: transition.sequence,
@@ -286,6 +294,19 @@ mod tests {
         frame.extend_from_slice(&(body.len() as u64).to_le_bytes());
         frame.extend_from_slice(&body);
         frame
+    }
+
+    #[test]
+    fn rejects_journal_record_count_over_limit() {
+        let frame = v1(0, 0, [0; 32], [1; 32], 0);
+        let mut stream = Vec::with_capacity(frame.len() * (MAX_JOURNAL_RECORDS + 1));
+        for _ in 0..=MAX_JOURNAL_RECORDS {
+            stream.extend_from_slice(&frame);
+        }
+        assert_eq!(
+            scan_mixed_journal(&stream),
+            Err(MixedJournalError::TooManyRecords)
+        );
     }
 
     #[test]
