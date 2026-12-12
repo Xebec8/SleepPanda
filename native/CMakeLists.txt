@@ -7,7 +7,7 @@ if(MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 endif()
 
-include(FetchContent)
+find_package(Threads REQUIRED)\n\ninclude(FetchContent)
 FetchContent_Declare(
     randomx
     GIT_REPOSITORY https://github.com/tevador/RandomX.git
@@ -24,7 +24,7 @@ add_subdirectory(${randomx_SOURCE_DIR} ${randomx_BINARY_DIR} EXCLUDE_FROM_ALL)
 
 add_library(sleeppanda_randomx STATIC randomx_bridge.cpp)
 target_include_directories(sleeppanda_randomx PRIVATE ${randomx_SOURCE_DIR}/src)
-target_link_libraries(sleeppanda_randomx PRIVATE randomx)
+target_link_libraries(sleeppanda_randomx PRIVATE randomx Threads::Threads)
 set_target_properties(sleeppanda_randomx PROPERTIES
     POSITION_INDEPENDENT_CODE ON
     CXX_STANDARD 11
