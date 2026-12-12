@@ -674,27 +674,14 @@ mod tests {
             target: [0x20; 32],
             cumulative_subsidy_issued: 0,
         };
-        index
-            .insert_genesis(make(1, 0, 0, 1_000))
-            .unwrap();
-        index
-            .insert_validated_child(make(2, 1, 1, 1_060))
-            .unwrap();
-        index
-            .insert_validated_child(make(3, 2, 2, 1_180))
-            .unwrap();
+        index.insert_genesis(make(1, 0, 0, 1_000)).unwrap();
+        index.insert_validated_child(make(2, 1, 1, 1_060)).unwrap();
+        index.insert_validated_child(make(3, 2, 2, 1_180)).unwrap();
 
         let pow_limit = [0x60; 32];
-        let expected = expected_target_for_candidate_branch(
-            &index,
-            &[3; 32],
-            3,
-            3,
-            &pow_limit,
-            120,
-            4,
-        )
-        .unwrap();
+        let expected =
+            expected_target_for_candidate_branch(&index, &[3; 32], 3, 3, &pow_limit, 120, 4)
+                .unwrap();
         assert_ne!(expected, [0x20; 32]);
 
         let mut header = BlockHeader {
