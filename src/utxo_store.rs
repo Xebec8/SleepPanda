@@ -874,7 +874,7 @@ pub enum JournalError {
     UndoTipMismatch,
 }
 
-const REORG_UNDO_BUNDLE_MAGIC: &[u8; 8] = b"SPNDURB\\0";
+const REORG_UNDO_BUNDLE_MAGIC: &[u8; 8] = b"SPNDURB1";
 const REORG_UNDO_BUNDLE_VERSION: u32 = 1;
 const MAX_REORG_UNDO_BUNDLE_ITEMS: usize = 100_000;
 const MAX_REORG_UNDO_BUNDLE_BYTES: usize = 64 * 1024 * 1024;
@@ -1063,29 +1063,29 @@ impl ChainstateJournal {
         if valid_end != bytes.len() {
             return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
         }
-        let record = records
-            .iter()
-            .rev()
-            .find(|record| record.resulting_tip.hash == expected_tip.hash)
-            .ok_or(UtxoStoreError::Journal(JournalError::UndoNotFound))?;
-        if record.resulting_tip != expected_tip {
-            return Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch));
+        for record in records.iter().rev() {
+            if record.undo_payload.is_empty() {
+                if record.resulting_tip == expected_tip {
+                    return Err(UtxoStoreError::Journal(JournalError::UndoNotFound));
+                }
+                continue;
+            }
+            if record.undo_payload.starts_with(REORG_UNDO_BUNDLE_MAGIC) {
+                let entries = decode_reorganization_undo_bundle(&record.undo_payload)?;
+                if let Some((tip, undo)) = entries.into_iter().find(|(tip, _)| tip.hash == expected_tip.hash) {
+                    if tip != expected_tip {
+                        return Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch));
+                    }
+                    return Ok(undo);
+                }
+            } else if record.resulting_tip.hash == expected_tip.hash {
+                if record.resulting_tip != expected_tip {
+                    return Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch));
+                }
+                return Ok(BlockUndo::deserialize(&record.undo_payload)?);
+            }
         }
-        if record.undo_payload.is_empty() {
-            return Err(UtxoStoreError::Journal(JournalError::UndoNotFound));
-        }
-        if record.undo_payload.starts_with(REORG_UNDO_BUNDLE_MAGIC) {
-            let entries = decode_reorganization_undo_bundle(&record.undo_payload)?;
-            let (_, undo) = entries
-                .into_iter()
-                .find(|(tip, _)| *tip == expected_tip)
-                .ok_or(UtxoStoreError::Journal(JournalError::UndoNotFound))?;
-            Ok(undo)
-        } else {
-            // Existing Connect and legacy Reorganization records store one
-            // plain BlockUndo. Keep decoding those records unchanged.
-            Ok(BlockUndo::deserialize(&record.undo_payload)?)
-        }
+        Err(UtxoStoreError::Journal(JournalError::UndoNotFound))
     }
 
     /// Initialize an empty journal with an explicit version-2 genesis checkpoint.
