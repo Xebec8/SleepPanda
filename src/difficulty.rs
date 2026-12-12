@@ -31,6 +31,7 @@ pub enum DifficultyError {
     ZeroPreviousTarget,
     PreviousTargetAbovePowLimit,
     ZeroPowLimit,
+    CalculatedTargetIsZero,
 }
 
 /// Clamp elapsed time using caller-supplied bounds. This keeps arithmetic
@@ -123,6 +124,9 @@ pub fn retarget_with_params(
     }
 
     let candidate = [quotient[0], quotient[1], quotient[2], quotient[3]];
+    if candidate == [0; 4] {
+        return Err(DifficultyError::CalculatedTargetIsZero);
+    }
     if greater_than(candidate, pow_limit) {
         Ok(pow_limit)
     } else {
@@ -649,6 +653,14 @@ mod tests {
         assert_eq!(
             retarget_with_params([2, 0, 0, 0], 120, [1, 0, 0, 0], 120, 4),
             Err(DifficultyError::PreviousTargetAbovePowLimit)
+        );
+    }
+
+    #[test]
+    fn retarget_rejects_positive_inputs_that_round_result_down_to_zero() {
+        assert_eq!(
+            retarget_with_params([1, 0, 0, 0], 1, LIMIT, 120, 4),
+            Err(DifficultyError::CalculatedTargetIsZero)
         );
     }
 
