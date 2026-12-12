@@ -138,35 +138,43 @@ impl Transaction {
     /// Counts and script lengths are u32. Hashing this byte sequence is
     /// intentionally deferred until SleepPanda's transaction hash is selected.
     pub fn serialize(&self) -> Result<Vec<u8>, TransactionError> {
+        self.serialize_with_max_bytes(usize::MAX)
+    }
+
+    /// Serialize without allowing the output buffer to exceed a caller limit.
+    pub fn serialize_with_max_bytes(
+        &self,
+        max_encoded_bytes: usize,
+    ) -> Result<Vec<u8>, TransactionError> {
         let input_count =
             u32::try_from(self.inputs.len()).map_err(|_| TransactionError::TooManyInputs)?;
         let output_count =
             u32::try_from(self.outputs.len()).map_err(|_| TransactionError::TooManyOutputs)?;
 
         let mut bytes = Vec::new();
-        bytes.extend_from_slice(&self.version.to_le_bytes());
-        bytes.extend_from_slice(&input_count.to_le_bytes());
+        append_bounded(&mut bytes, &self.version.to_le_bytes(), max_encoded_bytes)?;
+        append_bounded(&mut bytes, &input_count.to_le_bytes(), max_encoded_bytes)?;
 
         for input in &self.inputs {
             let script_len = u32::try_from(input.unlocking_data.len())
                 .map_err(|_| TransactionError::ScriptTooLarge)?;
-            bytes.extend_from_slice(&input.previous_output.transaction_id);
-            bytes.extend_from_slice(&input.previous_output.output_index.to_le_bytes());
-            bytes.extend_from_slice(&script_len.to_le_bytes());
-            bytes.extend_from_slice(&input.unlocking_data);
-            bytes.extend_from_slice(&input.sequence.to_le_bytes());
+            append_bounded(&mut bytes, &input.previous_output.transaction_id, max_encoded_bytes)?;
+            append_bounded(&mut bytes, &input.previous_output.output_index.to_le_bytes(), max_encoded_bytes)?;
+            append_bounded(&mut bytes, &script_len.to_le_bytes(), max_encoded_bytes)?;
+            append_bounded(&mut bytes, &input.unlocking_data, max_encoded_bytes)?;
+            append_bounded(&mut bytes, &input.sequence.to_le_bytes(), max_encoded_bytes)?;
         }
 
-        bytes.extend_from_slice(&output_count.to_le_bytes());
+        append_bounded(&mut bytes, &output_count.to_le_bytes(), max_encoded_bytes)?;
         for output in &self.outputs {
             let script_len = u32::try_from(output.locking_script.len())
                 .map_err(|_| TransactionError::ScriptTooLarge)?;
-            bytes.extend_from_slice(&output.value.to_le_bytes());
-            bytes.extend_from_slice(&script_len.to_le_bytes());
-            bytes.extend_from_slice(&output.locking_script);
+            append_bounded(&mut bytes, &output.value.to_le_bytes(), max_encoded_bytes)?;
+            append_bounded(&mut bytes, &script_len.to_le_bytes(), max_encoded_bytes)?;
+            append_bounded(&mut bytes, &output.locking_script, max_encoded_bytes)?;
         }
 
-        bytes.extend_from_slice(&self.lock_time.to_le_bytes());
+        append_bounded(&mut bytes, &self.lock_time.to_le_bytes(), max_encoded_bytes)?;
         Ok(bytes)
     }
 
@@ -301,6 +309,20 @@ mod tests {
     }
 
     #[test]
+    fn bounded_transaction_serialization_accepts_exact_limit_and_rejects_one_byte_less() {
+        let transaction = sample();
+        let encoded = transaction.serialize().unwrap();
+        assert_eq!(
+            transaction.serialize_with_max_bytes(encoded.len()).unwrap(),
+            encoded
+        );
+        assert_eq!(
+            transaction.serialize_with_max_bytes(encoded.len() - 1),
+            Err(TransactionError::EncodedTransactionTooLarge)
+        );
+    }
+
+    #[test]
     fn canonical_transaction_decoder_round_trips_full_encoding() {
         let tx = sample();
         let encoded = tx.serialize().unwrap();
@@ -379,4 +401,20 @@ fn read_array_32(bytes: &[u8], cursor: &mut usize) -> Result<[u8; 32], Transacti
     Ok(read_bytes(bytes, cursor, 32)?
         .try_into()
         .expect("32-byte field"))
+}
+
+fn append_bounded(
+    bytes: &mut Vec<u8>,
+    field: &[u8],
+    max_encoded_bytes: usize,
+) -> Result<(), TransactionError> {
+    let new_len = bytes
+        .len()
+        .checked_add(field.len())
+        .ok_or(TransactionError::EncodedTransactionTooLarge)?;
+    if new_len > max_encoded_bytes {
+        return Err(TransactionError::EncodedTransactionTooLarge);
+    }
+    bytes.extend_from_slice(field);
+    Ok(())
 }

@@ -306,17 +306,58 @@ pub fn validate_store_and_commit_block<E: PowEngine>(
     network_id: &[u8; NETWORK_ID_LENGTH],
     block_limits: crate::block::BlockEncodingLimits,
 ) -> Result<(ConnectedBlock, u64), BlockValidationError> {
-    // Enforce the caller's block-envelope resource limits before hashing or
-    // proof of work. Oversized bodies must not consume consensus-validation
-    // work merely to be rejected by the block store afterward.
-    let encoded_transactions = transactions
-        .iter()
-        .map(|transaction| {
-            transaction
-                .serialize()
-                .map_err(|_| BlockValidationError::ChainstateStore)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    // Validate framing limits and bound each allocation before collecting
+    // transaction payloads. Account for the fixed header/count and every
+    // length prefix incrementally so aggregate limits are enforced as well.
+    if block_limits.max_block_bytes < crate::header::BLOCK_HEADER_SIZE + 4
+        || block_limits.max_transactions == 0
+        || block_limits.max_transaction_bytes == 0
+    {
+        return Err(BlockValidationError::BlockEncoding(
+            crate::block::BlockEncodingError::InvalidLimits,
+        ));
+    }
+    if transactions.is_empty() {
+        return Err(BlockValidationError::BlockEncoding(
+            crate::block::BlockEncodingError::EmptyTransactionList,
+        ));
+    }
+    if transactions.len() > block_limits.max_transactions {
+        return Err(BlockValidationError::BlockEncoding(
+            crate::block::BlockEncodingError::TooManyTransactions,
+        ));
+    }
+    let mut encoded_size = crate::header::BLOCK_HEADER_SIZE + 4;
+    let mut encoded_transactions = Vec::with_capacity(transactions.len());
+    for transaction in transactions {
+        let encoded = transaction
+            .serialize_with_max_bytes(block_limits.max_transaction_bytes)
+            .map_err(|error| match error {
+                crate::transaction::TransactionError::EncodedTransactionTooLarge => {
+                    BlockValidationError::BlockEncoding(
+                        crate::block::BlockEncodingError::TransactionTooLarge,
+                    )
+                }
+                _ => BlockValidationError::ChainstateStore,
+            })?;
+        if encoded.is_empty() {
+            return Err(BlockValidationError::BlockEncoding(
+                crate::block::BlockEncodingError::EmptyTransaction,
+            ));
+        }
+        encoded_size = encoded_size
+            .checked_add(4)
+            .and_then(|size| size.checked_add(encoded.len()))
+            .ok_or(BlockValidationError::BlockEncoding(
+                crate::block::BlockEncodingError::LengthOverflow,
+            ))?;
+        if encoded_size > block_limits.max_block_bytes {
+            return Err(BlockValidationError::BlockEncoding(
+                crate::block::BlockEncodingError::BlockTooLarge,
+            ));
+        }
+        encoded_transactions.push(encoded);
+    }
     let body = crate::block::Block {
         header: header.clone(),
         transactions: encoded_transactions,
