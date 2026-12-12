@@ -298,10 +298,19 @@ mod tests {
 
     #[test]
     fn rejects_journal_record_count_over_limit() {
-        let frame = v1(0, 0, [0; 32], [1; 32], 0);
-        let mut stream = Vec::with_capacity(frame.len() * (MAX_JOURNAL_RECORDS + 1));
-        for _ in 0..=MAX_JOURNAL_RECORDS {
+        let mut stream = Vec::new();
+        let mut previous_hash = [0; 32];
+        for sequence in 0..=MAX_JOURNAL_RECORDS {
+            let hash = [(sequence % 251 + 1) as u8; 32];
+            let frame = v1(
+                sequence as u64,
+                sequence as u64,
+                previous_hash,
+                hash,
+                sequence as u128,
+            );
             stream.extend_from_slice(&frame);
+            previous_hash = hash;
         }
         assert_eq!(
             scan_mixed_journal(&stream),
