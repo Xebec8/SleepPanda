@@ -314,8 +314,14 @@ pub fn validate_store_and_commit_block<E: PowEngine>(
         header: header.clone(),
         transactions: encoded_transactions,
     };
+    // Keep the block-store lock through the journal append. Startup recovery
+    // acquires locks in this same store-then-journal order, so it cannot observe
+    // the body without also observing the matching committed tip transition.
+    let store_lock = block_store
+        .lock_exclusive()
+        .map_err(|_| BlockValidationError::ChainstateStore)?;
     block_store
-        .put_block(&preflight.block_hash, &body, block_limits)
+        .put_block_with_store_lock(&store_lock, &preflight.block_hash, &body, block_limits)
         .map_err(|_| BlockValidationError::ChainstateStore)?;
 
     validate_connect_and_commit_block(

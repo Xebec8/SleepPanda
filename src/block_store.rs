@@ -100,12 +100,22 @@ impl BlockStore {
         payload: &[u8],
         max_payload_bytes: usize,
     ) -> Result<bool, BlockStoreIoError> {
+        let _store_lock = self.lock_exclusive()?;
+        self.put_unlocked(block_id, payload, max_payload_bytes)
+    }
+
+    /// Insert while the caller already holds this store's exclusive lock.
+    /// Used to keep block publication and the matching journal transition
+    /// inside one store-before-journal critical section.
+    fn put_unlocked(
+        &self,
+        block_id: &[u8; 32],
+        payload: &[u8],
+        max_payload_bytes: usize,
+    ) -> Result<bool, BlockStoreIoError> {
         if payload.is_empty() || payload.len() > max_payload_bytes {
             return Err(BlockStoreError::PayloadTooLarge.into());
         }
-        // Serialize inserts against a whole-store recovery scan. The lock file
-        // is stable across processes and is never renamed or removed.
-        let _store_lock = self.lock_exclusive()?;
         let destination = self.block_path(block_id);
         let lock = OpenOptions::new()
             .create(true)
@@ -265,6 +275,19 @@ impl BlockStore {
     ) -> Result<bool, BlockStoreIoError> {
         let payload = block.serialize(limits)?;
         self.put(block_id, &payload, limits.max_block_bytes)
+    }
+
+    /// Persist a block while the caller holds the store-wide exclusive lock.
+    /// The lock must remain held through the corresponding journal commit.
+    pub(crate) fn put_block_with_store_lock(
+        &self,
+        _store_lock: &File,
+        block_id: &[u8; 32],
+        block: &Block,
+        limits: BlockEncodingLimits,
+    ) -> Result<bool, BlockStoreIoError> {
+        let payload = block.serialize(limits)?;
+        self.put_unlocked(block_id, &payload, limits.max_block_bytes)
     }
 
     /// Load, checksum, and decode a canonical block envelope from disk.
