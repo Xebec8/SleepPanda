@@ -837,6 +837,24 @@ mod tests {
             assert_eq!(undo, BlockUndo::default());
         }
 
+        // Disconnecting the reorganization tip and then its parent must use
+        // the retained branch-link and undo bundle, not an old Connect record.
+        for (tip_hash, parent_hash) in [([7; 32], [6; 32]), ([6; 32], [5; 32])] {
+            let parent = index.get(&parent_hash).unwrap();
+            ChainstateJournal::disconnect_tip_and_commit_v2(
+                &journal,
+                &mut active,
+                tip_hash,
+                parent.height,
+                parent.hash,
+                parent.cumulative_subsidy_issued,
+            )
+            .unwrap();
+            let recovered = ChainstateJournal::recover_mixed(&journal).unwrap().unwrap();
+            assert_eq!(recovered.block_hash, parent_hash);
+            assert_eq!(recovered.utxos, active);
+        }
+
         std::fs::remove_dir_all(directory).unwrap();
     }
 
