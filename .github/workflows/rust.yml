@@ -11,11 +11,20 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install native build tools
+      - name: Install native build tools (Ubuntu)
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y cmake build-essential git
+      - name: Verify native build tools
+        run: |
+          cmake --version
+          git --version
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Run tests
