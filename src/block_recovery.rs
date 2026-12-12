@@ -489,7 +489,6 @@ mod tests {
         ));
         fs::remove_dir_all(path).unwrap();
     }
-
 }
 
 /// Fully staged result of replaying stored blocks from a trusted genesis prestate.
