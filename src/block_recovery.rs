@@ -112,14 +112,21 @@ mod tests {
     use crate::transaction_hash::TransactionEncodingLimits;
     use std::fs;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    static NEXT_TEST_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
     fn directory() -> PathBuf {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        std::env::temp_dir().join(format!("spnd-recovery-{}-{stamp}", std::process::id()))
+        let sequence = NEXT_TEST_DIRECTORY.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir().join(format!(
+            "spnd-recovery-{}-{stamp}-{sequence}",
+            std::process::id()
+        ))
     }
     fn block(parent: [u8; 32], marker: u8) -> Block {
         Block {
