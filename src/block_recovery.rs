@@ -628,7 +628,7 @@ mod tests {
                             .apply_block(*id, &transactions[0].outputs, &[], 0)
                             .unwrap()
                             .1
-                    },
+                    }
                 };
                 Ok::<_, &'static str>((
                     IndexedBlock {
