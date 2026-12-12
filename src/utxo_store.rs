@@ -135,6 +135,24 @@ fn acquire_journal_lock(path: &Path) -> io::Result<File> {
     Ok(lock_file)
 }
 
+/// Read a snapshot while enforcing its byte limit even if the file grows
+/// after the initial metadata check.
+fn read_bounded_snapshot(path: &Path, max_bytes: u64) -> Result<Vec<u8>, UtxoStoreError> {
+    let metadata = fs::metadata(path)?;
+    if metadata.len() > max_bytes {
+        return Err(SnapshotError::TooManyRecords.into());
+    }
+    let read_limit = max_bytes
+        .checked_add(1)
+        .ok_or(SnapshotError::TooManyRecords)?;
+    let mut bytes = Vec::new();
+    File::open(path)?.take(read_limit).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(SnapshotError::TooManyRecords.into());
+    }
+    Ok(bytes)
+}
+
 /// Load and atomically replace a single UTXO snapshot file.
 pub struct UtxoStore;
 
@@ -142,12 +160,7 @@ impl UtxoStore {
     /// Load a snapshot, rejecting unsupported, truncated, oversized, or
     /// corrupted files. A missing file is returned as an I/O error.
     pub fn load(path: impl AsRef<Path>) -> Result<UtxoSet, UtxoStoreError> {
-        let path = path.as_ref();
-        let metadata = fs::metadata(path)?;
-        if metadata.len() > MAX_SNAPSHOT_BYTES {
-            return Err(SnapshotError::TooManyRecords.into());
-        }
-        let bytes = fs::read(path)?;
+        let bytes = read_bounded_snapshot(path.as_ref(), MAX_SNAPSHOT_BYTES)?;
         decode_snapshot(&bytes).map_err(Into::into)
     }
 
@@ -502,6 +515,17 @@ mod tests {
         };
         ChainstateJournal::append_v2_record(path, &connect).unwrap();
         (genesis, active)
+    }
+
+    #[test]
+    fn snapshot_bounded_read_rejects_file_larger_than_limit() {
+        let path = test_path();
+        fs::write(&path, [1, 2, 3, 4]).unwrap();
+        assert!(matches!(
+            read_bounded_snapshot(&path, 3),
+            Err(UtxoStoreError::Snapshot(SnapshotError::TooManyRecords))
+        ));
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
