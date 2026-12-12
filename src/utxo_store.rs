@@ -2761,6 +2761,51 @@ mod journal_tests {
     }
 
     #[test]
+    fn v2_disconnect_rejects_stale_active_utxos_without_appending_or_mutating() {
+        let path = journal_path();
+        let mut active = state(43);
+        let before = active.clone();
+        let recorded = state(42);
+        ChainstateJournal::append_block_commit(
+            &path,
+            9,
+            [0; 32],
+            [9; 32],
+            400,
+            &recorded,
+            &BlockUndo::default(),
+        )
+        .unwrap();
+        ChainstateJournal::append_block_commit(
+            &path,
+            10,
+            [9; 32],
+            [10; 32],
+            500,
+            &recorded,
+            &BlockUndo::default(),
+        )
+        .unwrap();
+        let before_len = fs::metadata(&path).unwrap().len();
+
+        assert!(ChainstateJournal::disconnect_tip_and_commit_v2(
+            &path,
+            &mut active,
+            [10; 32],
+            9,
+            [9; 32],
+            400,
+        )
+        .is_err());
+        assert_eq!(active, before);
+        assert_eq!(fs::metadata(&path).unwrap().len(), before_len);
+        fs::remove_file(&path).unwrap();
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        fs::remove_file(PathBuf::from(lock_path)).unwrap();
+    }
+
+    #[test]
     fn v2_disconnect_rejects_wrong_tip_without_appending_or_mutating() {
         let path = journal_path();
         let mut active = state(42);
