@@ -322,13 +322,19 @@ pub(crate) fn stage_and_commit_indexed_reorganization<UndoError, ConnectError>(
         .connected_undo
         .iter()
         .map(|(hash, undo)| {
-            let block = staged.index.get(hash)
+            let block = staged
+                .index
+                .get(hash)
                 .ok_or(ReorganizationCommitError::MissingIndexedTip)?;
-            Ok((ChainTip {
-                height: block.height,
-                hash: block.hash,
-                cumulative_subsidy_issued: block.cumulative_subsidy_issued,
-            }, block.parent_hash, undo.clone()))
+            Ok((
+                ChainTip {
+                    height: block.height,
+                    hash: block.hash,
+                    cumulative_subsidy_issued: block.cumulative_subsidy_issued,
+                },
+                block.parent_hash,
+                undo.clone(),
+            ))
         })
         .collect::<Result<_, _>>()?;
 

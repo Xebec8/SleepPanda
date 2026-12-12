@@ -926,7 +926,8 @@ fn encode_reorganization_undo_bundle(
 fn decode_reorganization_undo_bundle(
     bytes: &[u8],
 ) -> Result<Vec<(ChainTip, [u8; 32], BlockUndo)>, UtxoStoreError> {
-    if bytes.len() > MAX_REORG_UNDO_BUNDLE_BYTES || bytes.len() < 16
+    if bytes.len() > MAX_REORG_UNDO_BUNDLE_BYTES
+        || bytes.len() < 16
         || &bytes[..8] != REORG_UNDO_BUNDLE_MAGIC
     {
         return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
@@ -945,22 +946,32 @@ fn decode_reorganization_undo_bundle(
     let mut previous_height: Option<u64> = None;
     for _ in 0..count {
         let fixed_bytes = if version == 1 { 60 } else { 92 };
-        let fixed_end = cursor.checked_add(fixed_bytes)
+        let fixed_end = cursor
+            .checked_add(fixed_bytes)
             .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
-        let fixed = bytes.get(cursor..fixed_end)
+        let fixed = bytes
+            .get(cursor..fixed_end)
             .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
         let height = u64::from_le_bytes(fixed[0..8].try_into().unwrap());
         let hash: [u8; 32] = fixed[8..40].try_into().unwrap();
         let cumulative_subsidy_issued = u128::from_le_bytes(fixed[40..56].try_into().unwrap());
         let (parent_hash, payload_len) = if version == 1 {
-            ([0; 32], u32::from_le_bytes(fixed[56..60].try_into().unwrap()) as usize)
+            (
+                [0; 32],
+                u32::from_le_bytes(fixed[56..60].try_into().unwrap()) as usize,
+            )
         } else {
-            (fixed[56..88].try_into().unwrap(), u32::from_le_bytes(fixed[88..92].try_into().unwrap()) as usize)
+            (
+                fixed[56..88].try_into().unwrap(),
+                u32::from_le_bytes(fixed[88..92].try_into().unwrap()) as usize,
+            )
         };
         cursor = fixed_end;
-        let payload_end = cursor.checked_add(payload_len)
+        let payload_end = cursor
+            .checked_add(payload_len)
             .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
-        let payload = bytes.get(cursor..payload_end)
+        let payload = bytes
+            .get(cursor..payload_end)
             .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
         if hash == [0; 32] || !hashes.insert(hash)
             || previous_height.is_some_and(|previous| previous.checked_add(1) != Some(height))
@@ -969,7 +980,15 @@ fn decode_reorganization_undo_bundle(
         }
         previous_height = Some(height);
         let undo = BlockUndo::deserialize(payload)?;
-        entries.push((ChainTip { height, hash, cumulative_subsidy_issued }, parent_hash, undo));
+        entries.push((
+            ChainTip {
+                height,
+                hash,
+                cumulative_subsidy_issued,
+            },
+            parent_hash,
+            undo,
+        ));
         cursor = payload_end;
     }
     if cursor != bytes.len() {
@@ -1090,7 +1109,10 @@ impl ChainstateJournal {
             }
             if record.undo_payload.starts_with(REORG_UNDO_BUNDLE_MAGIC) {
                 let entries = decode_reorganization_undo_bundle(&record.undo_payload)?;
-                if let Some((tip, _, undo)) = entries.into_iter().find(|(tip, _, _)| tip.hash == expected_tip.hash) {
+                if let Some((tip, _, undo)) = entries
+                    .into_iter()
+                    .find(|(tip, _, _)| tip.hash == expected_tip.hash)
+                {
                     if tip != expected_tip {
                         return Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch));
                     }
@@ -1328,16 +1350,19 @@ impl ChainstateJournal {
     ) -> Result<BlockUndo, UtxoStoreError> {
         for record in history.iter().rev() {
             if record.undo_payload.starts_with(REORG_UNDO_BUNDLE_MAGIC) {
-                if let Some((tip, _, undo)) = decode_reorganization_undo_bundle(&record.undo_payload)?
-                    .into_iter()
-                    .find(|(tip, _, _)| tip.hash == expected_tip.hash)
+                if let Some((tip, _, undo)) =
+                    decode_reorganization_undo_bundle(&record.undo_payload)?
+                        .into_iter()
+                        .find(|(tip, _, _)| tip.hash == expected_tip.hash)
                 {
                     if tip != expected_tip {
                         return Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch));
                     }
                     return Ok(undo);
                 }
-            } else if record.resulting_tip.hash == expected_tip.hash && !record.undo_payload.is_empty() {
+            } else if record.resulting_tip.hash == expected_tip.hash
+                && !record.undo_payload.is_empty()
+            {
                 if record.resulting_tip != expected_tip {
                     return Err(UtxoStoreError::Journal(JournalError::UndoTipMismatch));
                 }
