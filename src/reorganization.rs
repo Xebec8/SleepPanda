@@ -821,6 +821,22 @@ mod tests {
         assert_eq!(recovered.block_hash, [7; 32]);
         assert_eq!(recovered.utxos, active);
 
+        // The reorganization journal record must retain undo for every block
+        // on the replacement branch, not only the new active tip.
+        for hash in [[5; 32], [6; 32], [7; 32]] {
+            let metadata = index.get(&hash).unwrap();
+            let undo = ChainstateJournal::load_undo_for_tip(
+                &journal,
+                ChainTip {
+                    height: metadata.height,
+                    hash: metadata.hash,
+                    cumulative_subsidy_issued: metadata.cumulative_subsidy_issued,
+                },
+            )
+            .unwrap();
+            assert_eq!(undo, BlockUndo::default());
+        }
+
         std::fs::remove_dir_all(directory).unwrap();
     }
 
