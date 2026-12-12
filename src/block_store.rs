@@ -412,6 +412,34 @@ mod tests {
     }
 
     #[test]
+    fn store_wide_lock_blocks_concurrent_block_insertions() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let path = directory();
+        let store = BlockStore::open(&path).unwrap();
+        let guard = store.lock_exclusive().unwrap();
+        let worker_path = path.clone();
+        let (attempted_tx, attempted_rx) = mpsc::channel();
+        let (finished_tx, finished_rx) = mpsc::channel();
+
+        let worker = std::thread::spawn(move || {
+            let worker_store = BlockStore::open(worker_path).unwrap();
+            attempted_tx.send(()).unwrap();
+            let result = worker_store.put(&[0x77; 32], b"new block", 1024);
+            finished_tx.send(result.is_ok()).unwrap();
+        });
+
+        attempted_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(finished_rx.recv_timeout(Duration::from_millis(100)).is_err());
+        drop(guard);
+        assert!(finished_rx.recv_timeout(Duration::from_secs(2)).unwrap());
+        worker.join().unwrap();
+        drop(store);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn stores_and_reloads_immutable_block_bytes_after_reopen() {
         let path = directory();
         let id = [0x42; 32];
