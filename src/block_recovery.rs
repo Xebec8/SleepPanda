@@ -526,63 +526,49 @@ where
         Option<&IndexedBlock>,
     ) -> Result<(IndexedBlock, BlockUndo), E>,
 {
-    let ordered = store.load_linked_blocks_from_genesis(genesis_id, limits)?;
-    let mut index = BranchBlockIndex::new();
-    let mut staged_utxos = initial_utxos.clone();
-    let mut tip_undo = BlockUndo::default();
+    use std::collections::BTreeMap;
 
-    for (block_id, block) in &ordered {
-        let transactions = block
-            .transactions
-            .iter()
-            .map(|bytes| {
-                Transaction::deserialize(bytes, transaction_limits)
-                    .map_err(BlockRecoveryError::TransactionDecode)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let parent = if block_id == genesis_id {
-            if block.header.previous_block_hash != [0; 32] {
-                return Err(BlockRecoveryError::MetadataMismatch);
-            }
-            None
-        } else {
-            Some(
-                index
-                    .get(&block.header.previous_block_hash)
-                    .ok_or(BlockRecoveryError::MetadataMismatch)?,
-            )
-        };
-        let (metadata, undo) =
-            validate_and_apply(block_id, block, &transactions, &mut staged_utxos, parent)
-                .map_err(BlockRecoveryError::Validation)?;
-        if metadata.hash != *block_id
-            || metadata.parent_hash != block.header.previous_block_hash
-            || metadata.timestamp != block.header.timestamp
-            || metadata.target != block.header.target
-            || metadata.height != parent.map_or(0, |p| p.height.saturating_add(1))
-        {
-            return Err(BlockRecoveryError::MetadataMismatch);
-        }
-        match parent {
-            None => index.insert_genesis(metadata)?,
-            Some(_) => index.insert_validated_child(metadata)?,
-        }
-        tip_undo = undo;
+    let ordered = store.load_linked_blocks_from_genesis(genesis_id, limits)?;
+    let mut blocks = BTreeMap::new();
+    let mut children: BTreeMap<[u8; 32], Vec<[u8; 32]>> = BTreeMap::new();
+    for (id, block) in ordered {
+        children
+            .entry(block.header.previous_block_hash)
+            .or_default()
+            .push(id);
+        blocks.insert(id, block);
+    }
+    for ids in children.values_mut() {
+        ids.sort_unstable();
     }
 
-    let tip = index
-        .get(&checkpoint.block_hash)
-        .ok_or(BlockRecoveryError::CheckpointMismatch)?;
+    let mut index = BranchBlockIndex::new();
+    let mut checkpoint_state = None;
+    recover_branch_depth_first(
+        genesis_id,
+        None,
+        initial_utxos,
+        &blocks,
+        &children,
+        &mut index,
+        &mut checkpoint_state,
+        checkpoint.block_hash,
+        transaction_limits,
+        &mut validate_and_apply,
+    )?;
+
+    let (staged_utxos, tip_undo, tip) =
+        checkpoint_state.ok_or(BlockRecoveryError::CheckpointMismatch)?;
     let undo_matches = if checkpoint.undo_payload.is_empty() {
-        ordered.len() == 1 && tip_undo == BlockUndo::default()
+        checkpoint.height == 0 && tip_undo == BlockUndo::default()
     } else {
         tip_undo
             == checkpoint
                 .decode_undo()
                 .map_err(|_| BlockRecoveryError::CheckpointMismatch)?
     };
-    if ordered.is_empty()
-        || tip.hash != checkpoint.block_hash
+
+    if tip.hash != checkpoint.block_hash
         || tip.height != checkpoint.height
         || tip.cumulative_subsidy_issued != checkpoint.cumulative_subsidy_issued
         || staged_utxos != checkpoint.utxos
@@ -596,6 +582,90 @@ where
         utxos: staged_utxos,
         tip_undo,
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn recover_branch_depth_first<E, F>(
+    block_id: &[u8; 32],
+    parent: Option<IndexedBlock>,
+    parent_utxos: &UtxoSet,
+    blocks: &std::collections::BTreeMap<[u8; 32], crate::block::Block>,
+    children: &std::collections::BTreeMap<[u8; 32], Vec<[u8; 32]>>,
+    index: &mut BranchBlockIndex,
+    checkpoint_state: &mut Option<(UtxoSet, BlockUndo, IndexedBlock)>,
+    checkpoint_hash: [u8; 32],
+    transaction_limits: TransactionEncodingLimits,
+    validate_and_apply: &mut F,
+) -> Result<(), BlockRecoveryError<E>>
+where
+    F: FnMut(
+        &[u8; 32],
+        &crate::block::Block,
+        &[Transaction],
+        &mut UtxoSet,
+        Option<&IndexedBlock>,
+    ) -> Result<(IndexedBlock, BlockUndo), E>,
+{
+    let block = blocks
+        .get(block_id)
+        .ok_or(BlockRecoveryError::MetadataMismatch)?;
+    if parent.is_none() && block.header.previous_block_hash != [0; 32] {
+        return Err(BlockRecoveryError::MetadataMismatch);
+    }
+    let transactions = block
+        .transactions
+        .iter()
+        .map(|bytes| {
+            Transaction::deserialize(bytes, transaction_limits)
+                .map_err(BlockRecoveryError::TransactionDecode)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+
+    // Every fork gets an isolated copy of its own parent's state. Sibling
+    // branches must never be applied sequentially to one shared UTXO set.
+    let mut branch_utxos = parent_utxos.clone();
+    let (metadata, undo) = validate_and_apply(
+        block_id,
+        block,
+        &transactions,
+        &mut branch_utxos,
+        parent.as_ref(),
+    )
+    .map_err(BlockRecoveryError::Validation)?;
+    if metadata.hash != *block_id
+        || metadata.parent_hash != block.header.previous_block_hash
+        || metadata.timestamp != block.header.timestamp
+        || metadata.target != block.header.target
+        || metadata.height != parent.map_or(0, |p| p.height.saturating_add(1))
+    {
+        return Err(BlockRecoveryError::MetadataMismatch);
+    }
+
+    match parent {
+        None => index.insert_genesis(metadata)?,
+        Some(_) => index.insert_validated_child(metadata)?,
+    }
+    if metadata.hash == checkpoint_hash {
+        *checkpoint_state = Some((branch_utxos.clone(), undo.clone(), metadata));
+    }
+
+    if let Some(child_ids) = children.get(block_id) {
+        for child_id in child_ids {
+            recover_branch_depth_first(
+                child_id,
+                Some(metadata),
+                &branch_utxos,
+                blocks,
+                children,
+                index,
+                checkpoint_state,
+                checkpoint_hash,
+                transaction_limits,
+                validate_and_apply,
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// Load the latest durable journal checkpoint and verify it against a full,
