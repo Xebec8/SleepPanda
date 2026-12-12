@@ -174,7 +174,8 @@ impl ChainstateTransition {
                         {
                             return Err(TransitionError::HeightDiscontinuity);
                         }
-                        if self.resulting_tip.hash == [0; 32] || self.resulting_tip.hash == tip.hash {
+                        if self.resulting_tip.hash == [0; 32] || self.resulting_tip.hash == tip.hash
+                        {
                             return Err(TransitionError::HashDiscontinuity);
                         }
                         if self.resulting_tip.cumulative_subsidy_issued
