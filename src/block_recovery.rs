@@ -309,7 +309,7 @@ mod tests {
             tx_limits(),
             &UtxoSet::new(),
             &checkpoint,
-            |id, stored, transactions, staged, parent| {
+            |id, stored, transactions, index, staged, parent| {
                 assert!(parent.is_none());
                 assert_eq!(transactions.len(), 1);
                 staged
@@ -364,7 +364,7 @@ mod tests {
             tx_limits(),
             &UtxoSet::new(),
             &checkpoint,
-            |id, stored, transactions, staged, _| {
+            |id, stored, transactions, _index, staged, _| {
                 staged
                     .insert_trusted(
                         OutPoint {
@@ -456,7 +456,7 @@ mod tests {
             tx_limits(),
             &UtxoSet::new(),
             &checkpoint,
-            |id, stored, transactions, staged, parent| {
+            |id, stored, transactions, index, staged, parent| {
                 let (_, undo) = staged
                     .apply_block(*id, &transactions[0].outputs, &[], 0)
                     .unwrap();
@@ -529,7 +529,7 @@ mod tests {
             limits(),
             tx_limits(),
             &UtxoSet::new(),
-            |id, stored, transactions, staged, parent| {
+            |id, stored, transactions, index, staged, parent| {
                 assert!(parent.is_none());
                 staged
                     .insert_trusted(
@@ -609,7 +609,7 @@ mod tests {
             limits(),
             tx_limits(),
             &UtxoSet::new(),
-            |id, stored, transactions, staged, parent| {
+            |id, stored, transactions, index, staged, parent| {
                 let undo = match parent {
                     None => {
                         staged
@@ -673,7 +673,7 @@ mod tests {
             limits(),
             tx_limits(),
             &UtxoSet::new(),
-            |_, _, _, _, _| -> Result<(IndexedBlock, BlockUndo), &'static str> {
+            |_, _, _, _, _, _| -> Result<(IndexedBlock, BlockUndo), &'static str> {
                 panic!("consensus replay must not run without a journal checkpoint")
             },
         );
@@ -721,6 +721,7 @@ where
         &[u8; 32],
         &crate::block::Block,
         &[Transaction],
+        &BranchBlockIndex,
         &mut UtxoSet,
         Option<&IndexedBlock>,
     ) -> Result<(IndexedBlock, BlockUndo), E>,
@@ -780,6 +781,7 @@ where
                     &block_id,
                     block,
                     &transactions,
+                    &index,
                     &mut staged_utxos,
                     parent.as_ref(),
                 )
@@ -864,6 +866,7 @@ where
         &[u8; 32],
         &crate::block::Block,
         &[Transaction],
+        &BranchBlockIndex,
         &mut UtxoSet,
         Option<&IndexedBlock>,
     ) -> Result<(IndexedBlock, BlockUndo), E>,
