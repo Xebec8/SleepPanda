@@ -311,13 +311,26 @@ pub(crate) fn stage_and_commit_indexed_reorganization<UndoError, ConnectError>(
     )
     .map_err(ReorganizationCommitError::Stage)?;
 
-    let (undo_hash, resulting_undo) = staged
+    let (undo_hash, _) = staged
         .connected_undo
         .last()
         .ok_or(ReorganizationCommitError::MissingResultingUndo)?;
     if undo_hash != target_tip_hash {
         return Err(ReorganizationCommitError::MissingResultingUndo);
     }
+    let reorganization_undos: Vec<(ChainTip, BlockUndo)> = staged
+        .connected_undo
+        .iter()
+        .map(|(hash, undo)| {
+            let block = staged.index.get(hash)
+                .ok_or(ReorganizationCommitError::MissingIndexedTip)?;
+            Ok((ChainTip {
+                height: block.height,
+                hash: block.hash,
+                cumulative_subsidy_issued: block.cumulative_subsidy_issued,
+            }, undo.clone()))
+        })
+        .collect::<Result<_, _>>()?;
 
     let sequence = ChainstateJournal::commit_reorganization_v2(
         journal_path,
@@ -338,7 +351,7 @@ pub(crate) fn stage_and_commit_indexed_reorganization<UndoError, ConnectError>(
             cumulative_subsidy_issued: target.cumulative_subsidy_issued,
         },
         &staged.utxos,
-        resulting_undo,
+        &reorganization_undos,
     )
     .map_err(ReorganizationCommitError::Journal)?;
 

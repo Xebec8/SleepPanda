@@ -874,6 +874,96 @@ pub enum JournalError {
     UndoTipMismatch,
 }
 
+const REORG_UNDO_BUNDLE_MAGIC: &[u8; 8] = b"SPNDURB\\0";
+const REORG_UNDO_BUNDLE_VERSION: u32 = 1;
+const MAX_REORG_UNDO_BUNDLE_ITEMS: usize = 100_000;
+const MAX_REORG_UNDO_BUNDLE_BYTES: usize = 64 * 1024 * 1024;
+
+fn encode_reorganization_undo_bundle(
+    entries: &[(ChainTip, BlockUndo)],
+) -> Result<Vec<u8>, UtxoStoreError> {
+    if entries.is_empty() || entries.len() > MAX_REORG_UNDO_BUNDLE_ITEMS {
+        return Err(UtxoStoreError::Journal(JournalError::UndoTooLarge));
+    }
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(REORG_UNDO_BUNDLE_MAGIC);
+    bytes.extend_from_slice(&REORG_UNDO_BUNDLE_VERSION.to_le_bytes());
+    bytes.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+    let mut previous_height = None;
+    let mut hashes = std::collections::BTreeSet::new();
+    for (tip, undo) in entries {
+        if tip.hash == [0; 32]
+            || !hashes.insert(tip.hash)
+            || previous_height.is_some_and(|height| height.checked_add(1) != Some(tip.height))
+        {
+            return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+        }
+        previous_height = Some(tip.height);
+        let payload = undo.serialize()?;
+        let payload_len = u32::try_from(payload.len())
+            .map_err(|_| UtxoStoreError::Journal(JournalError::UndoTooLarge))?;
+        bytes.extend_from_slice(&tip.height.to_le_bytes());
+        bytes.extend_from_slice(&tip.hash);
+        bytes.extend_from_slice(&tip.cumulative_subsidy_issued.to_le_bytes());
+        bytes.extend_from_slice(&payload_len.to_le_bytes());
+        bytes.extend_from_slice(&payload);
+        if bytes.len() > MAX_REORG_UNDO_BUNDLE_BYTES {
+            return Err(UtxoStoreError::Journal(JournalError::UndoTooLarge));
+        }
+    }
+    Ok(bytes)
+}
+
+fn decode_reorganization_undo_bundle(
+    bytes: &[u8],
+) -> Result<Vec<(ChainTip, BlockUndo)>, UtxoStoreError> {
+    if bytes.len() > MAX_REORG_UNDO_BUNDLE_BYTES || bytes.len() < 16
+        || &bytes[..8] != REORG_UNDO_BUNDLE_MAGIC
+    {
+        return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+    }
+    let version = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+    if version != REORG_UNDO_BUNDLE_VERSION {
+        return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+    }
+    let count = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    if count == 0 || count > MAX_REORG_UNDO_BUNDLE_ITEMS {
+        return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+    }
+    let mut cursor = 16usize;
+    let mut entries = Vec::with_capacity(count);
+    let mut hashes = std::collections::BTreeSet::new();
+    let mut previous_height = None;
+    for _ in 0..count {
+        let fixed_end = cursor.checked_add(60)
+            .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
+        let fixed = bytes.get(cursor..fixed_end)
+            .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
+        let height = u64::from_le_bytes(fixed[0..8].try_into().unwrap());
+        let hash: [u8; 32] = fixed[8..40].try_into().unwrap();
+        let cumulative_subsidy_issued = u128::from_le_bytes(fixed[40..56].try_into().unwrap());
+        let payload_len = u32::from_le_bytes(fixed[56..60].try_into().unwrap()) as usize;
+        cursor = fixed_end;
+        let payload_end = cursor.checked_add(payload_len)
+            .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
+        let payload = bytes.get(cursor..payload_end)
+            .ok_or(UtxoStoreError::Journal(JournalError::CorruptRecord))?;
+        if hash == [0; 32] || !hashes.insert(hash)
+            || previous_height.is_some_and(|previous| previous.checked_add(1) != Some(height))
+        {
+            return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+        }
+        previous_height = Some(height);
+        let undo = BlockUndo::deserialize(payload)?;
+        entries.push((ChainTip { height, hash, cumulative_subsidy_issued }, undo));
+        cursor = payload_end;
+    }
+    if cursor != bytes.len() {
+        return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
+    }
+    Ok(entries)
+}
+
 /// Append-only, single-writer journal of committed full chainstate after-images.
 ///
 /// Each durable record contains chain-tip metadata, a complete UTXO snapshot,
@@ -984,7 +1074,18 @@ impl ChainstateJournal {
         if record.undo_payload.is_empty() {
             return Err(UtxoStoreError::Journal(JournalError::UndoNotFound));
         }
-        Ok(BlockUndo::deserialize(&record.undo_payload)?)
+        if record.undo_payload.starts_with(REORG_UNDO_BUNDLE_MAGIC) {
+            let entries = decode_reorganization_undo_bundle(&record.undo_payload)?;
+            let (_, undo) = entries
+                .into_iter()
+                .find(|(tip, _)| *tip == expected_tip)
+                .ok_or(UtxoStoreError::Journal(JournalError::UndoNotFound))?;
+            Ok(undo)
+        } else {
+            // Existing Connect and legacy Reorganization records store one
+            // plain BlockUndo. Keep decoding those records unchanged.
+            Ok(BlockUndo::deserialize(&record.undo_payload)?)
+        }
     }
 
     /// Initialize an empty journal with an explicit version-2 genesis checkpoint.
@@ -1135,7 +1236,7 @@ impl ChainstateJournal {
         common_ancestor: ChainTip,
         resulting_tip: ChainTip,
         staged_utxos: &UtxoSet,
-        resulting_tip_undo: &BlockUndo,
+        reorganization_undos: &[(ChainTip, BlockUndo)],
     ) -> Result<u64, UtxoStoreError> {
         let path = path.as_ref();
         let _lock = acquire_journal_lock(path)?;
@@ -1183,7 +1284,7 @@ impl ChainstateJournal {
         let record = ChainstateV2Record {
             transition,
             snapshot: encode_snapshot(staged_utxos)?,
-            undo_payload: resulting_tip_undo.serialize()?,
+            undo_payload: encode_reorganization_undo_bundle(reorganization_undos)?,
         };
         Self::append_v2_record_unlocked(path, &record)?;
         *active_utxos = staged_utxos.clone();
