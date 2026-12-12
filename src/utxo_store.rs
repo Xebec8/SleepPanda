@@ -497,8 +497,7 @@ mod tests {
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
         let recovery_path = path.clone();
-        let recovery = std::thread::spawn(move || {
-            ChainstateJournal::with_recovered_mixed(recovery_path, |_checkpoint| {
+        let recovery = std::thread::spawn(move || {            ChainstateJournal::with_recovered_mixed(recovery_path, |_checkpoint| {
                 entered_tx.send(()).unwrap();
                 release_rx.recv().unwrap();
                 Ok::<_, ()>(())
@@ -997,7 +996,6 @@ fn decode_reorganization_undo_bundle(
     }
     Ok(entries)
 }
-
 /// Append-only, single-writer journal of committed full chainstate after-images.
 ///
 /// Each durable record contains chain-tip metadata, a complete UTXO snapshot,
@@ -1497,8 +1495,7 @@ impl ChainstateJournal {
         active_utxos: &mut UtxoSet,
         height: u64,
         parent_block_hash: [u8; 32],
-        block_hash: [u8; 32],
-        cumulative_subsidy_issued_after_block: u128,
+        block_hash: [u8; 32],        cumulative_subsidy_issued_after_block: u128,
         coinbase_transaction_id: [u8; 32],
         coinbase_outputs: &[TxOutput],
         transactions: &[(&Transaction, [u8; 32])],
@@ -1997,8 +1994,7 @@ mod journal_tests {
                 durable: durable_prefix.clone(),
                 pending: Vec::new(),
                 fail_after: Some(write_boundary),
-                fail_sync: false,
-            };
+                fail_sync: false,            };
             assert!(append_synced_frame(&mut sink, &frame).is_err());
             let disk_image = sink_power_loss_image(&sink, sink.pending.len());
             fs::write(&path, &disk_image).unwrap();
@@ -2497,8 +2493,7 @@ mod journal_tests {
 
         fs::remove_file(&seed_path).unwrap();
         let mut seed_lock = seed_path.as_os_str().to_os_string();
-        seed_lock.push(".lock");
-        fs::remove_file(PathBuf::from(seed_lock)).unwrap();
+        seed_lock.push(".lock");        fs::remove_file(PathBuf::from(seed_lock)).unwrap();
     }
 
     #[test]
@@ -2899,6 +2894,77 @@ mod journal_tests {
         let mut lock_path = path.as_os_str().to_os_string();
         lock_path.push(".lock");
         fs::remove_file(PathBuf::from(lock_path)).unwrap();
+    }
+
+    #[test]
+    fn legacy_v1_reorganization_bundle_recovers_parent_ancestry() {
+        use crate::chainstate_journal_reader::JournalRecordSummary;
+
+        let first = ChainTip {
+            height: 5,
+            hash: [5; 32],
+            cumulative_subsidy_issued: 25,
+        };
+        let second = ChainTip {
+            height: 6,
+            hash: [6; 32],
+            cumulative_subsidy_issued: 30,
+        };
+        let undo = BlockUndo::default().serialize().unwrap();
+        let mut bundle = Vec::new();
+        bundle.extend_from_slice(REORG_UNDO_BUNDLE_MAGIC);
+        bundle.extend_from_slice(&1u32.to_le_bytes());
+        bundle.extend_from_slice(&2u32.to_le_bytes());
+        for tip in [first, second] {
+            bundle.extend_from_slice(&tip.height.to_le_bytes());
+            bundle.extend_from_slice(&tip.hash);
+            bundle.extend_from_slice(&tip.cumulative_subsidy_issued.to_le_bytes());
+            bundle.extend_from_slice(&(undo.len() as u32).to_le_bytes());
+            bundle.extend_from_slice(&undo);
+        }
+
+        let record = JournalRecordSummary {
+            format_version: 2,
+            sequence: 7,
+            kind: TransitionKind::Reorganization,
+            previous_tip: None,
+            resulting_tip: second,
+            transition_parent_hash: [4; 32],
+            byte_offset: 0,
+            byte_length: 0,
+            snapshot: Vec::new(),
+            undo_payload: bundle.clone(),
+        };
+        assert_eq!(
+            ChainstateJournal::parent_hash_for_tip_in_history(&[record.clone()], first).unwrap(),
+            [4; 32]
+        );
+        assert_eq!(
+            ChainstateJournal::parent_hash_for_tip_in_history(&[record], second).unwrap(),
+            first.hash
+        );
+
+        let mut missing_ancestor = JournalRecordSummary {
+            transition_parent_hash: [0; 32],
+            undo_payload: bundle,
+            ..JournalRecordSummary {
+                format_version: 2,
+                sequence: 7,
+                kind: TransitionKind::Reorganization,
+                previous_tip: None,
+                resulting_tip: second,
+                transition_parent_hash: [4; 32],
+                byte_offset: 0,
+                byte_length: 0,
+                snapshot: Vec::new(),
+                undo_payload: Vec::new(),
+            }
+        };
+        assert!(matches!(
+            ChainstateJournal::parent_hash_for_tip_in_history(&[missing_ancestor.clone()], first),
+            Err(UtxoStoreError::Journal(JournalError::UndoNotFound))
+        ));
+        missing_ancestor.transition_parent_hash = [0; 32];
     }
 
     #[test]
