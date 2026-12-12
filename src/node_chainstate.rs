@@ -13,12 +13,12 @@
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 
-use crate::block::BlockEncodingLimits;
+use crate::block::{Block, BlockEncodingLimits};
 use crate::block_index::{BranchBlockIndex, IndexedBlock};
 use crate::block_recovery::{recover_validated_chainstate_from_journal, BlockRecoveryError};
 use crate::block_store::BlockStore;
 use crate::block_validation::{
-    validate_store_and_commit_block, BlockValidationError, BlockValidationParams, ConnectedBlock,
+    validate_and_connect_block, validate_store_and_commit_block, BlockValidationError,\n    BlockValidationParams, ConnectedBlock,
 };
 use crate::header::BlockHeader;
 use crate::pow_engine::PowEngine;
@@ -46,6 +46,13 @@ pub enum NodeChainstateError<E> {
     Validation(BlockValidationError),
     CandidateDoesNotExtendActiveTip,
     ActiveTipMissingAfterCommit,
+}
+
+/// Failure while applying production consensus rules during recovery.
+#[derive(Debug)]
+pub enum RecoveryConsensusError<E> {
+    Genesis(E),
+    Block(BlockValidationError),
 }
 
 /// Owns one recovered active chainstate and its persistence endpoints.
@@ -102,6 +109,108 @@ impl NodeChainstate {
             active_tip: recovered.active_tip,
             utxos: recovered.utxos,
             tip_undo: recovered.tip_undo,
+        })
+    }
+
+    /// Recover using the production contextual validator for every non-genesis block.
+    ///
+    /// Genesis is a network trust anchor and must be checked by the caller's
+    /// dedicated genesis validator. Every descendant is checked with the same
+    /// RandomX, difficulty, timestamp, Merkle, transaction and UTXO transition
+    /// path used for live block acceptance.
+    #[allow(clippy::too_many_arguments)]
+    pub fn recover_with_consensus<E, P, G>(
+        block_store: BlockStore,
+        journal_path: impl AsRef<Path>,
+        config: NodeChainstateConfig,
+        trusted_pre_genesis_utxos: &UtxoSet,
+        engine: &P,
+        adjusted_time: u64,
+        mut validate_genesis: G,
+    ) -> Result<Self, NodeChainstateError<RecoveryConsensusError<E>>>
+    where
+        P: PowEngine,
+        G: FnMut(
+            &[u8; 32],
+            &Block,
+            &[Transaction],
+            &mut UtxoSet,
+        ) -> Result<(IndexedBlock, BlockUndo), E>,
+    {
+        Self::recover(
+            block_store,
+            journal_path,
+            config,
+            trusted_pre_genesis_utxos,
+            |id, block, transactions, index, staged_utxos, parent| {
+                if parent.is_none() {
+                    return validate_genesis(id, block, transactions, staged_utxos)
+                        .map_err(RecoveryConsensusError::Genesis);
+                }
+
+                let connected = validate_and_connect_block(
+                    engine,
+                    index,
+                    staged_utxos,
+                    &block.header,
+                    transactions,
+                    &config.validation,
+                    adjusted_time,
+                    &config.network_id,
+                )
+                .map_err(RecoveryConsensusError::Block)?;
+
+                let parent = parent.expect("checked above");
+                let claimed_reward = transactions
+                    .first()
+                    .ok_or(RecoveryConsensusError::Block(
+                        BlockValidationError::Merkle(
+                            crate::merkle::MerkleError::EmptyTransactionList,
+                        ),
+                    ))?
+                    .outputs
+                    .iter()
+                    .try_fold(0u128, |sum, output| {
+                        sum.checked_add(u128::from(output.value)).ok_or(
+                            RecoveryConsensusError::Block(
+                                BlockValidationError::SubsidyIssuanceOverflow,
+                            ),
+                        )
+                    })?;
+                let subsidy_delta = claimed_reward.saturating_sub(u128::from(connected.fees));
+                let cumulative_subsidy_issued = parent
+                    .cumulative_subsidy_issued
+                    .checked_add(subsidy_delta)
+                    .ok_or(RecoveryConsensusError::Block(
+                        BlockValidationError::SubsidyIssuanceOverflow,
+                    ))?;
+
+                Ok((
+                    IndexedBlock {
+                        hash: connected.block_hash,
+                        parent_hash: block.header.previous_block_hash,
+                        height: connected.height,
+                        timestamp: block.header.timestamp,
+                        target: block.header.target,
+                        cumulative_subsidy_issued,
+                    },
+                    connected.undo,
+                ))
+            },
+        )
+        .map_err(|error| match error {
+            NodeChainstateError::Recovery(recovery) => {
+                NodeChainstateError::Recovery(recovery)
+            }
+            NodeChainstateError::Validation(validation) => {
+                NodeChainstateError::Validation(validation)
+            }
+            NodeChainstateError::CandidateDoesNotExtendActiveTip => {
+                NodeChainstateError::CandidateDoesNotExtendActiveTip
+            }
+            NodeChainstateError::ActiveTipMissingAfterCommit => {
+                NodeChainstateError::ActiveTipMissingAfterCommit
+            }
         })
     }
 
