@@ -1351,7 +1351,7 @@ impl ChainstateJournal {
                     return Ok(parent_hash);
                 }
             }
-            if record.resulting_tip == expected_tip {
+            if record.kind == TransitionKind::Connect && record.resulting_tip == expected_tip {
                 if let Some(parent) = record.previous_tip {
                     return Ok(parent.hash);
                 }
