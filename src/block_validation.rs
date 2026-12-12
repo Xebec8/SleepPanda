@@ -537,6 +537,154 @@ mod tests {
     }
 
     #[test]
+    fn stored_block_body_exists_before_journal_selects_it_as_active() {
+        let mut index = index();
+        let mut utxos = UtxoSet::new();
+        let transactions = vec![coinbase()];
+        let txid = transaction_id(&transactions[0], params().transaction_limits).unwrap();
+        let header = BlockHeader {
+            version: 1,
+            previous_block_hash: [1; 32],
+            transaction_merkle_root: transaction_merkle_root(&[txid]).unwrap(),
+            timestamp: 1_001,
+            target: [0xff; 32],
+            nonce: 0,
+        };
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "spnd-body-before-journal-{}-{nonce}",
+            std::process::id()
+        ));
+        let store_path = root.join("blocks");
+        let journal_path = root.join("chainstate.wal");
+        std::fs::create_dir_all(&root).unwrap();
+        let store = crate::block_store::BlockStore::open(&store_path).unwrap();
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal_path,
+            crate::chainstate_transition::ChainTip {
+                height: 0,
+                hash: [1; 32],
+                cumulative_subsidy_issued: 0,
+            },
+            &utxos,
+        )
+        .unwrap();
+
+        let (connected, sequence) = validate_store_and_commit_block(
+            &AcceptAll,
+            &mut index,
+            &mut utxos,
+            &store,
+            &journal_path,
+            &header,
+            &transactions,
+            &params(),
+            1_001,
+            &[0x51; NETWORK_ID_LENGTH],
+            crate::block::BlockEncodingLimits {
+                max_block_bytes: 1_000_000,
+                max_transactions: 10_000,
+                max_transaction_bytes: 100_000,
+            },
+        )
+        .unwrap();
+
+        let stored = store
+            .get_block(
+                &connected.block_hash,
+                crate::block::BlockEncodingLimits {
+                    max_block_bytes: 1_000_000,
+                    max_transactions: 10_000,
+                    max_transaction_bytes: 100_000,
+                },
+            )
+            .unwrap();
+        assert_eq!(stored.header, header);
+        assert_eq!(stored.transactions.len(), 1);
+        assert_eq!(sequence, 1);
+        let recovered = ChainstateJournal::recover_mixed(&journal_path)
+            .unwrap()
+            .unwrap();
+        assert_eq!(recovered.block_hash, connected.block_hash);
+        assert_eq!(recovered.height, 1);
+        assert_eq!(recovered.utxos, utxos);
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn block_store_failure_does_not_advance_journal_or_live_state() {
+        let mut index = index();
+        let mut utxos = UtxoSet::new();
+        let before_utxos = utxos.clone();
+        let before_index = index.clone();
+        let transactions = vec![coinbase()];
+        let txid = transaction_id(&transactions[0], params().transaction_limits).unwrap();
+        let header = BlockHeader {
+            version: 1,
+            previous_block_hash: [1; 32],
+            transaction_merkle_root: transaction_merkle_root(&[txid]).unwrap(),
+            timestamp: 1_001,
+            target: [0xff; 32],
+            nonce: 0,
+        };
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "spnd-body-store-failure-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let store_path = root.join("blocks");
+        let store = crate::block_store::BlockStore::open(&store_path).unwrap();
+        std::fs::remove_dir(&store_path).unwrap();
+        let journal_path = root.join("chainstate.wal");
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal_path,
+            crate::chainstate_transition::ChainTip {
+                height: 0,
+                hash: [1; 32],
+                cumulative_subsidy_issued: 0,
+            },
+            &utxos,
+        )
+        .unwrap();
+
+        let result = validate_store_and_commit_block(
+            &AcceptAll,
+            &mut index,
+            &mut utxos,
+            &store,
+            &journal_path,
+            &header,
+            &transactions,
+            &params(),
+            1_001,
+            &[0x51; NETWORK_ID_LENGTH],
+            crate::block::BlockEncodingLimits {
+                max_block_bytes: 1_000_000,
+                max_transactions: 10_000,
+                max_transaction_bytes: 100_000,
+            },
+        );
+        assert!(matches!(result, Err(BlockValidationError::ChainstateStore)));
+        assert_eq!(utxos, before_utxos);
+        assert_eq!(index, before_index);
+        let recovered = ChainstateJournal::recover_mixed(&journal_path)
+            .unwrap()
+            .unwrap();
+        assert_eq!(recovered.block_hash, [1; 32]);
+        assert_eq!(recovered.height, 0);
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn derives_subsidy_limit_from_validated_parent_history() {
         let index = index_with_issued(crate::MAX_SUPPLY);
         let transactions = vec![coinbase()];
