@@ -511,15 +511,14 @@ mod tests {
         let append_path = path.clone();
         let append = std::thread::spawn(move || {
             attempted_tx.send(()).unwrap();
-            let result = ChainstateJournal::append_v2_record(
-                append_path,
-                &next_connect_record(),
-            );
+            let result = ChainstateJournal::append_v2_record(append_path, &next_connect_record());
             finished_tx.send(result.is_ok()).unwrap();
         });
 
         attempted_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert!(finished_rx.recv_timeout(Duration::from_millis(100)).is_err());
+        assert!(finished_rx
+            .recv_timeout(Duration::from_millis(100))
+            .is_err());
         release_tx.send(()).unwrap();
         recovery.join().unwrap();
         assert!(finished_rx.recv_timeout(Duration::from_secs(2)).unwrap());

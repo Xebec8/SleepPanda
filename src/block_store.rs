@@ -431,7 +431,9 @@ mod tests {
         });
 
         attempted_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert!(finished_rx.recv_timeout(Duration::from_millis(100)).is_err());
+        assert!(finished_rx
+            .recv_timeout(Duration::from_millis(100))
+            .is_err());
         drop(guard);
         assert!(finished_rx.recv_timeout(Duration::from_secs(2)).unwrap());
         worker.join().unwrap();
