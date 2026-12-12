@@ -1306,7 +1306,7 @@ impl ChainstateJournal {
     /// The caller supplies the parent tip metadata obtained from validated
     /// block-chain state; this method checks it against the undo transition.
     fn undo_for_tip_in_history(
-        history: &[MixedJournalRecord],
+        history: &[crate::chainstate_journal_reader::JournalRecordSummary],
         expected_tip: ChainTip,
     ) -> Result<BlockUndo, UtxoStoreError> {
         for record in history.iter().rev() {
