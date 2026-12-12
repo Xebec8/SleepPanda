@@ -467,15 +467,15 @@ mod tests {
 
     #[test]
     fn journal_growth_check_rejects_append_past_read_limit() {
-        assert_eq!(check_journal_growth(8, 2, 10), Ok(()));
-        assert_eq!(
+        assert!(check_journal_growth(8, 2, 10).is_ok());
+        assert!(matches!(
             check_journal_growth(8, 3, 10),
             Err(UtxoStoreError::Journal(JournalError::InvalidLength))
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             check_journal_growth(u64::MAX, 1, u64::MAX),
             Err(UtxoStoreError::Journal(JournalError::InvalidLength))
-        );
+        ));
     }
 
     fn state(value: u64) -> UtxoSet {
