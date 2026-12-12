@@ -2650,7 +2650,10 @@ mod journal_tests {
             let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
             assert_eq!(recovered.sequence, 1, "write boundary {write_boundary}");
             assert_eq!(recovered.height, 1, "write boundary {write_boundary}");
-            assert_eq!(recovered.block_hash, [2; 32], "write boundary {write_boundary}");
+            assert_eq!(
+                recovered.block_hash, [2; 32],
+                "write boundary {write_boundary}"
+            );
             assert_eq!(
                 fs::metadata(&path).unwrap().len(),
                 durable_prefix.len() as u64,
