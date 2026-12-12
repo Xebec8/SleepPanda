@@ -635,43 +635,59 @@ mod tests {
 
     #[test]
     fn reorganization_commit_rejects_inconsistent_undo_ancestry() {
-        for invalid_case in 0..2 {
+        for invalid_case in 0..4 {
             let path = journal_path();
             let mut active_utxos = state(1);
             let (common_ancestor, active_tip) = seed_v2_active_tip(&path, &active_utxos);
             let resulting_tip = ChainTip {
-                height: 2,
-                hash: [4; 32],
-                cumulative_subsidy_issued: 10,
+                height: 4,
+                hash: [5; 32],
+                cumulative_subsidy_issued: 20,
             };
             let first_parent = if invalid_case == 0 {
                 [99; 32]
             } else {
                 common_ancestor.hash
             };
+            let middle_parent = if invalid_case == 2 {
+                [99; 32]
+            } else {
+                [3; 32]
+            };
+            let middle_tip = if invalid_case == 3 {
+                ChainTip {
+                    height: 5,
+                    hash: [4; 32],
+                    cumulative_subsidy_issued: 15,
+                }
+            } else {
+                ChainTip {
+                    height: 3,
+                    hash: [4; 32],
+                    cumulative_subsidy_issued: 15,
+                }
+            };
+            let final_tip = if invalid_case == 1 {
+                ChainTip {
+                    height: 4,
+                    hash: [8; 32],
+                    cumulative_subsidy_issued: 20,
+                }
+            } else {
+                resulting_tip
+            };
             let undo_entries = vec![
                 (
                     ChainTip {
-                        height: 1,
+                        height: 2,
                         hash: [3; 32],
-                        cumulative_subsidy_issued: 5,
+                        cumulative_subsidy_issued: 10,
                     },
                     first_parent,
                     BlockUndo::default(),
                 ),
-                (
-                    if invalid_case == 1 {
-                        ChainTip {
-                            height: 2,
-                            hash: [8; 32],
-                            cumulative_subsidy_issued: 10,
-                        }
-                    } else {
-                        resulting_tip
-                    },
-                    [3; 32],
-                    BlockUndo::default(),
-                ),
+                (middle_tip, middle_parent, BlockUndo::default()),
+                (final_tip, [4; 32], BlockUndo::default()),
             ];
             let before = active_utxos.clone();
             let before_len = fs::metadata(&path).unwrap().len();
