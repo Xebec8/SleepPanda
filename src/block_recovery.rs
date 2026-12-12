@@ -238,6 +238,8 @@ mod tests {
 
     #[test]
     fn checkpoint_mismatch_discards_replayed_chainstate() {
+        use crate::transaction::OutPoint;
+
         let path = directory();
         let store = BlockStore::open(&path).unwrap();
         let genesis = [1; 32];
@@ -253,17 +255,23 @@ mod tests {
         };
         let result = recover_validated_chainstate(
             &store, &genesis, limits(), tx_limits(), &UtxoSet::new(), &checkpoint,
-            |id, stored, _, _, _| Ok::<_, &'static str>((
-                IndexedBlock {
-                    hash: *id,
-                    parent_hash: stored.header.previous_block_hash,
-                    height: 0,
-                    timestamp: stored.header.timestamp,
-                    target: stored.header.target,
-                    cumulative_subsidy_issued: 0,
-                },
-                BlockUndo::default(),
-            )),
+            |id, stored, transactions, staged, _| {
+                staged.insert_trusted(
+                    OutPoint { transaction_id: *id, output_index: 0 },
+                    transactions[0].outputs[0].clone(),
+                ).unwrap();
+                Ok::<_, &'static str>((
+                    IndexedBlock {
+                        hash: *id,
+                        parent_hash: stored.header.previous_block_hash,
+                        height: 0,
+                        timestamp: stored.header.timestamp,
+                        target: stored.header.target,
+                        cumulative_subsidy_issued: 0,
+                    },
+                    BlockUndo::default(),
+                ))
+            },
         );
         assert!(matches!(result, Err(BlockRecoveryError::CheckpointMismatch)));
         fs::remove_dir_all(path).unwrap();
