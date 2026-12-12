@@ -535,16 +535,6 @@ mod tests {
         store.put_block(&child_id, &child, limits()).unwrap();
 
         let mut expected_utxos = UtxoSet::new();
-        expected_utxos
-            .apply_block_with_context(
-                txid,
-                &coinbase.outputs,
-                &[],
-                0,
-                child_id,
-                1,
-            )
-            .unwrap();
         let (_, expected_undo) = expected_utxos
             .apply_block_with_context(
                 txid,
