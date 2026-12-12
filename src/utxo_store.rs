@@ -1022,6 +1022,7 @@ fn decode_reorganization_undo_bundle(
     let mut entries = Vec::with_capacity(count);
     let mut hashes = std::collections::BTreeSet::new();
     let mut previous_height: Option<u64> = None;
+    let mut previous_hash: Option<[u8; 32]> = None;
     for _ in 0..count {
         let fixed_bytes = if version == 1 { 60 } else { 92 };
         let fixed_end = cursor
@@ -1054,10 +1055,14 @@ fn decode_reorganization_undo_bundle(
         if hash == [0; 32]
             || !hashes.insert(hash)
             || previous_height.is_some_and(|previous| previous.checked_add(1) != Some(height))
+            || (version == 2
+                && (parent_hash == [0; 32]
+                    || previous_hash.is_some_and(|previous| parent_hash != previous)))
         {
             return Err(UtxoStoreError::Journal(JournalError::CorruptRecord));
         }
         previous_height = Some(height);
+        previous_hash = Some(hash);
         let undo = BlockUndo::deserialize(payload)?;
         entries.push((
             ChainTip {
@@ -3118,6 +3123,16 @@ mod journal_tests {
         let mut trailing_bytes = bundle;
         trailing_bytes.push(0);
         invalid.push(trailing_bytes);
+
+        let mut zero_parent_hash = bundle.clone();
+        zero_parent_hash[16 + 56..16 + 88].fill(0);
+        invalid.push(zero_parent_hash);
+
+        let mut discontinuous_parent_hash = bundle.clone();
+        let second_parent_offset = second_height_offset + 8 + 32 + 16;
+        discontinuous_parent_hash[second_parent_offset..second_parent_offset + 32]
+            .copy_from_slice(&[99; 32]);
+        invalid.push(discontinuous_parent_hash);
 
         for malformed in invalid {
             assert!(
