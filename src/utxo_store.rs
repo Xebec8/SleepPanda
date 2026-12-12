@@ -650,7 +650,14 @@ mod tests {
                 cumulative_subsidy_issued: 5,
             },
             &state(3),
-            &[(ChainTip { height: 1, hash: [3; 32], cumulative_subsidy_issued: 5 }, BlockUndo::default())],
+            &[(
+                ChainTip {
+                    height: 1,
+                    hash: [3; 32],
+                    cumulative_subsidy_issued: 5,
+                },
+                BlockUndo::default(),
+            )],
         );
         assert!(matches!(
             result,
@@ -1226,7 +1233,7 @@ impl ChainstateJournal {
     ///
     /// This method verifies the currently published tip/state, confirms that
     /// the supplied common ancestor appears in retained journal history, then
-    /// appends one after-image containing the resulting tip and its undo data.
+    /// appends one after-image containing the resulting tip and all replacement-branch undo data.
     /// In-memory UTXOs are replaced only after the append and sync succeed.
     /// Branch ancestry and consensus validity remain the caller's responsibility.
     pub(crate) fn commit_reorganization_v2(
