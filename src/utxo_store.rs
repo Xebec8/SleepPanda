@@ -1250,7 +1250,7 @@ impl ChainstateJournal {
         common_ancestor: ChainTip,
         resulting_tip: ChainTip,
         staged_utxos: &UtxoSet,
-        reorganization_undos: &[(ChainTip, BlockUndo)],
+        reorganization_undos: &[(ChainTip, [u8; 32], BlockUndo)],
     ) -> Result<u64, UtxoStoreError> {
         let path = path.as_ref();
         let _lock = acquire_journal_lock(path)?;
@@ -1335,7 +1335,7 @@ impl ChainstateJournal {
     }
 
     fn parent_hash_for_tip_in_history(
-        history: &[MixedJournalRecord],
+        history: &[crate::chainstate_journal_reader::JournalRecordSummary],
         expected_tip: ChainTip,
     ) -> Result<[u8; 32], UtxoStoreError> {
         for record in history.iter().rev() {
