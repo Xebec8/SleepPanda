@@ -1,0 +1,90 @@
+name: RandomX v2 dataset benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      workers:
+        description: Number of hashing workers (each worker gets its own VM)
+        required: true
+        type: number
+        default: 8
+      nonces:
+        description: Number of hashes to calculate (bounded benchmark workload)
+        required: true
+        type: number
+        default: 10000
+
+permissions:
+  contents: read
+
+concurrency:
+  group: randomx-dataset-benchmark-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    name: RandomX v2 fast-mode benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out SleepPanda
+        uses: actions/checkout@v4
+
+      - name: Validate benchmark inputs
+        env:
+          WORKERS: ${{ inputs.workers }}
+          NONCES: ${{ inputs.nonces }}
+        run: |
+          if ! [[ "$WORKERS" =~ ^[0-9]+$ ]] || (( WORKERS < 1 || WORKERS > 32 )); then
+            echo "::error::workers must be between 1 and 32"
+            exit 1
+          fi
+          if ! [[ "$NONCES" =~ ^[0-9]+$ ]] || (( NONCES < 1000 || NONCES > 100000 )); then
+            echo "::error::nonces must be between 1000 and 100000"
+            exit 1
+          fi
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes build-essential cmake git
+
+      - name: Fetch pinned RandomX v2.0.1 source
+        run: |
+          git clone https://github.com/tevador/RandomX.git randomx-upstream
+          git -C randomx-upstream checkout --detach aaafe71322df6602c21a5c72937ac284724ae561
+          echo "RandomX source commit: $(git -C randomx-upstream rev-parse HEAD)"
+
+      - name: Build upstream RandomX benchmark
+        working-directory: randomx-upstream
+        run: |
+          cmake -S . -B build -DARCH=native -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target randomx-benchmark --parallel 2
+
+      - name: Initialize full dataset and benchmark
+        env:
+          WORKERS: ${{ inputs.workers }}
+          NONCES: ${{ inputs.nonces }}
+        run: |
+          ./randomx-upstream/build/randomx-benchmark \
+            --mine --jit --v2 \
+            --threads "$WORKERS" \
+            --init "$WORKERS" \
+            --nonces "$NONCES" | tee randomx-benchmark.log
+
+      - name: Publish benchmark output
+        if: always()
+        run: |
+          {
+            echo "## RandomX v2 dataset benchmark"
+            echo
+            echo "- Upstream: tevador/RandomX at aaafe71322df6602c21a5c72937ac284724ae561 (v2.0.1)"
+            echo "- Mode: fast/full dataset (about 2,080 MiB)"
+            echo "- Hashing workers: ${{ inputs.workers }}"
+            echo "- Hashes requested: ${{ inputs.nonces }}"
+            echo
+            echo '### Benchmark log'
+            echo '```text'
+            cat randomx-benchmark.log 2>/dev/null || echo "No benchmark log was produced."
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
