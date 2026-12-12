@@ -149,12 +149,11 @@ pub fn scan_mixed_journal(
             let snapshot = payload[snapshot_start..snapshot_end].to_vec();
             let undo_payload = payload[snapshot_end..].to_vec();
             if let Some(prev) = previous_tip {
-                if sequence
-                    != previous_sequence
-                        .unwrap()
-                        .checked_add(1)
-                        .ok_or(MixedJournalError::InvalidV1Sequence)?
-                {
+                let expected_sequence = previous_sequence
+                    .ok_or(MixedJournalError::InvalidV1Sequence)?
+                    .checked_add(1)
+                    .ok_or(MixedJournalError::InvalidV1Sequence)?;
+                if sequence != expected_sequence {
                     return Err(MixedJournalError::InvalidV1Sequence);
                 }
                 if height
