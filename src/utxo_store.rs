@@ -612,7 +612,7 @@ mod tests {
             common_ancestor,
             resulting_tip,
             &staged_utxos,
-            &BlockUndo::default(),
+            &[(resulting_tip, BlockUndo::default())],
         )
         .unwrap();
         assert_eq!(sequence, 2);
@@ -650,7 +650,7 @@ mod tests {
                 cumulative_subsidy_issued: 5,
             },
             &state(3),
-            &BlockUndo::default(),
+            &[(ChainTip { height: 1, hash: [3; 32], cumulative_subsidy_issued: 5 }, BlockUndo::default())],
         );
         assert!(matches!(
             result,
@@ -889,7 +889,7 @@ fn encode_reorganization_undo_bundle(
     bytes.extend_from_slice(REORG_UNDO_BUNDLE_MAGIC);
     bytes.extend_from_slice(&REORG_UNDO_BUNDLE_VERSION.to_le_bytes());
     bytes.extend_from_slice(&(entries.len() as u32).to_le_bytes());
-    let mut previous_height = None;
+    let mut previous_height: Option<u64> = None;
     let mut hashes = std::collections::BTreeSet::new();
     for (tip, undo) in entries {
         if tip.hash == [0; 32]
