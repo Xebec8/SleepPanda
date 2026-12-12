@@ -623,10 +623,12 @@ mod tests {
                             .unwrap();
                         BlockUndo::default()
                     }
-                    Some(_) => staged
-                        .apply_block(*id, &transactions[0].outputs, &[], 0)
-                        .unwrap()
-                        .1,
+                    Some(_) => {
+                        staged
+                            .apply_block(*id, &transactions[0].outputs, &[], 0)
+                            .unwrap()
+                            .1
+                    },
                 };
                 Ok::<_, &'static str>((
                     IndexedBlock {
@@ -647,10 +649,13 @@ mod tests {
         assert_eq!(recovered.active_tip.height, 0);
         assert_eq!(recovered.utxos, genesis_utxos);
         assert!(recovered.index.get(&uncommitted_child).is_some());
-        assert!(recovered.utxos.get(&OutPoint {
-            transaction_id: uncommitted_child,
-            output_index: 0,
-        }).is_none());
+        assert!(recovered
+            .utxos
+            .get(&OutPoint {
+                transaction_id: uncommitted_child,
+                output_index: 0,
+            })
+            .is_none());
 
         fs::remove_dir_all(path).unwrap();
     }
