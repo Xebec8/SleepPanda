@@ -2610,6 +2610,75 @@ mod journal_tests {
     }
 
     #[test]
+    fn power_loss_during_reorganization_append_recovers_old_or_new_branch() {
+        let path = journal_path();
+        ChainstateJournal::append_v2_record(&path, &checkpoint_record()).unwrap();
+        ChainstateJournal::append_v2_record(&path, &next_connect_record()).unwrap();
+        let durable_prefix = fs::read(&path).unwrap();
+        let reorganization = ChainstateV2Record {
+            transition: ChainstateTransition {
+                sequence: 2,
+                kind: TransitionKind::Reorganization,
+                previous_tip: Some(ChainTip {
+                    height: 1,
+                    hash: [2; 32],
+                    cumulative_subsidy_issued: 5,
+                }),
+                transition_parent_hash: [1; 32],
+                resulting_tip: ChainTip {
+                    height: 2,
+                    hash: [3; 32],
+                    cumulative_subsidy_issued: 10,
+                },
+            },
+            snapshot: encode_snapshot(&state(3)).unwrap(),
+            undo_payload: BlockUndo::default().serialize().unwrap(),
+        };
+        let frame = reorganization.serialize().unwrap();
+
+        for write_boundary in 0..frame.len() {
+            let mut sink = CrashModelSink {
+                durable: durable_prefix.clone(),
+                pending: Vec::new(),
+                fail_after: Some(write_boundary),
+                fail_sync: false,
+            };
+            assert!(append_synced_frame(&mut sink, &frame).is_err());
+            let disk_image = sink_power_loss_image(&sink, sink.pending.len());
+            fs::write(&path, disk_image).unwrap();
+
+            let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+            assert_eq!(recovered.sequence, 1, "write boundary {write_boundary}");
+            assert_eq!(recovered.height, 1, "write boundary {write_boundary}");
+            assert_eq!(recovered.block_hash, [2; 32], "write boundary {write_boundary}");
+            assert_eq!(
+                fs::metadata(&path).unwrap().len(),
+                durable_prefix.len() as u64,
+                "write boundary {write_boundary}"
+            );
+        }
+
+        let mut synced = CrashModelSink {
+            durable: durable_prefix.clone(),
+            pending: Vec::new(),
+            fail_after: None,
+            fail_sync: false,
+        };
+        append_synced_frame(&mut synced, &frame).unwrap();
+        fs::write(&path, sink_power_loss_image(&synced, 0)).unwrap();
+        let recovered = ChainstateJournal::recover_mixed(&path).unwrap().unwrap();
+        assert_eq!(recovered.sequence, 2);
+        assert_eq!(recovered.height, 2);
+        assert_eq!(recovered.block_hash, [3; 32]);
+        assert_eq!(recovered.utxos, state(3));
+
+        fs::remove_file(&path).unwrap();
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        fs::remove_file(PathBuf::from(lock_path)).unwrap();
+    }
+
+    #[test]
     fn journal_rejects_non_extending_block_tip() {
         let path = journal_path();
         ChainstateJournal::append_commit(&path, 10, [0; 32], [1; 32], 5, &state(5), b"undo")
