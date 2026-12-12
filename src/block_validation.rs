@@ -761,4 +761,76 @@ mod tests {
         ));
         assert_eq!(utxos, before);
     }
+
+    #[test]
+    fn rejects_timestamp_at_branch_median_before_pow_or_state_mutation() {
+        let index = index();
+        let transactions = vec![coinbase()];
+        let txid = transaction_id(&transactions[0], params().transaction_limits).unwrap();
+        let header = BlockHeader {
+            version: 1,
+            previous_block_hash: [1; 32],
+            transaction_merkle_root: transaction_merkle_root(&[txid]).unwrap(),
+            timestamp: 1_000,
+            target: [0xff; 32],
+            nonce: 0,
+        };
+        let mut utxos = UtxoSet::new();
+        let before = utxos.clone();
+        assert!(matches!(
+            validate_and_connect_block(
+                &AcceptAll,
+                &index,
+                &mut utxos,
+                &header,
+                &transactions,
+                &params(),
+                1_000,
+                &[0x51; NETWORK_ID_LENGTH],
+            ),
+            Err(BlockValidationError::Timestamp(
+                TimestampValidationError::MedianTimePastViolation {
+                    timestamp: 1_000,
+                    median_time_past: 1_000,
+                }
+            ))
+        ));
+        assert_eq!(utxos, before);
+    }
+
+    #[test]
+    fn rejects_timestamp_beyond_adjusted_clock_limit_before_pow() {
+        let index = index();
+        let transactions = vec![coinbase()];
+        let txid = transaction_id(&transactions[0], params().transaction_limits).unwrap();
+        let header = BlockHeader {
+            version: 1,
+            previous_block_hash: [1; 32],
+            transaction_merkle_root: transaction_merkle_root(&[txid]).unwrap(),
+            timestamp: 8_201,
+            target: [0xff; 32],
+            nonce: 0,
+        };
+        let mut utxos = UtxoSet::new();
+        let before = utxos.clone();
+        assert!(matches!(
+            validate_and_connect_block(
+                &AcceptAll,
+                &index,
+                &mut utxos,
+                &header,
+                &transactions,
+                &params(),
+                1_000,
+                &[0x51; NETWORK_ID_LENGTH],
+            ),
+            Err(BlockValidationError::Timestamp(
+                TimestampValidationError::TooFarInFuture {
+                    timestamp: 8_201,
+                    maximum_allowed: 8_200,
+                }
+            ))
+        ));
+        assert_eq!(utxos, before);
+    }
 }
