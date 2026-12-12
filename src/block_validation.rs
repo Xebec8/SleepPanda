@@ -270,6 +270,67 @@ pub fn validate_connect_and_commit_block<E: PowEngine>(
     Ok((connected, sequence))
 }
 
+/// Validate a candidate, persist its canonical body, then journal-commit chainstate.
+///
+/// The block body is made durable before the journal can select its hash as the
+/// active tip. A crash after the body write but before the journal append may
+/// leave an unreferenced immutable block, which recovery safely treats as a
+/// side block. The second validation inside the commit path binds publication
+/// to the current journal tip and live state.
+#[allow(clippy::too_many_arguments)]
+pub fn validate_store_and_commit_block<E: PowEngine>(
+    engine: &E,
+    index: &mut BranchBlockIndex,
+    active_utxos: &mut UtxoSet,
+    block_store: &crate::block_store::BlockStore,
+    journal_path: impl AsRef<Path>,
+    header: &BlockHeader,
+    transactions: &[Transaction],
+    params: &BlockValidationParams,
+    adjusted_time: u64,
+    network_id: &[u8; NETWORK_ID_LENGTH],
+    block_limits: crate::block::BlockEncodingLimits,
+) -> Result<(ConnectedBlock, u64), BlockValidationError> {
+    let mut preflight_utxos = active_utxos.clone();
+    let preflight = validate_and_connect_block(
+        engine,
+        index,
+        &mut preflight_utxos,
+        header,
+        transactions,
+        params,
+        adjusted_time,
+        network_id,
+    )?;
+    let encoded_transactions = transactions
+        .iter()
+        .map(|transaction| {
+            transaction
+                .serialize()
+                .map_err(|_| BlockValidationError::ChainstateStore)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let body = crate::block::Block {
+        header: header.clone(),
+        transactions: encoded_transactions,
+    };
+    block_store
+        .put_block(&preflight.block_hash, &body, block_limits)
+        .map_err(|_| BlockValidationError::ChainstateStore)?;
+
+    validate_connect_and_commit_block(
+        engine,
+        index,
+        active_utxos,
+        journal_path,
+        header,
+        transactions,
+        params,
+        adjusted_time,
+        network_id,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
