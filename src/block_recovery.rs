@@ -667,6 +667,96 @@ mod tests {
     }
 
     #[test]
+    fn invalid_stored_side_branch_rejects_recovery_even_when_checkpoint_branch_is_valid() {
+        use crate::transaction::TxOutput;
+        use crate::utxo_store::RecoveredChainstate;
+
+        let path = directory();
+        let store = BlockStore::open(&path).unwrap();
+        let genesis = [1; 32];
+        let selected = [2; 32];
+        let invalid_sibling = [3; 32];
+        store
+            .put_block(&genesis, &block([0; 32], 1), limits())
+            .unwrap();
+        store
+            .put_block(&selected, &block(genesis, 2), limits())
+            .unwrap();
+        store
+            .put_block(&invalid_sibling, &block(genesis, 3), limits())
+            .unwrap();
+
+        let mut expected = UtxoSet::new();
+        expected
+            .apply_block(
+                genesis,
+                &[TxOutput {
+                    value: 1,
+                    locking_script: vec![0x51],
+                }],
+                &[],
+                0,
+            )
+            .unwrap();
+        let (_, selected_undo) = expected
+            .apply_block(
+                selected,
+                &[TxOutput {
+                    value: 2,
+                    locking_script: vec![0x51],
+                }],
+                &[],
+                0,
+            )
+            .unwrap();
+        let checkpoint = RecoveredChainstate {
+            sequence: 1,
+            height: 1,
+            block_hash: selected,
+            cumulative_subsidy_issued: 5,
+            utxos: expected,
+            undo_payload: selected_undo.serialize().unwrap(),
+        };
+
+        let result = recover_validated_chainstate(
+            &store,
+            &genesis,
+            limits(),
+            tx_limits(),
+            &UtxoSet::new(),
+            &checkpoint,
+            |id, stored, transactions, _index, staged, parent| {
+                if *id == invalid_sibling {
+                    return Err("stored side branch failed consensus validation");
+                }
+                let (_, undo) = staged
+                    .apply_block(*id, &transactions[0].outputs, &[], 0)
+                    .unwrap();
+                Ok::<_, &'static str>((
+                    IndexedBlock {
+                        hash: *id,
+                        parent_hash: stored.header.previous_block_hash,
+                        height: parent.map_or(0, |p| p.height + 1),
+                        timestamp: stored.header.timestamp,
+                        target: stored.header.target,
+                        cumulative_subsidy_issued: parent
+                            .map_or(0, |p| p.cumulative_subsidy_issued + 5),
+                    },
+                    undo,
+                ))
+            },
+        );
+
+        assert!(matches!(
+            result,
+            Err(BlockRecoveryError::Validation(
+                "stored side branch failed consensus validation"
+            ))
+        ));
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn missing_journal_checkpoint_fails_before_consensus_replay() {
         let path = directory();
         let store = BlockStore::open(path.join("blocks")).unwrap();
