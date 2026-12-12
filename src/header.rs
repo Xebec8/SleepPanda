@@ -1,15 +1,15 @@
-//! Canonical serialization for the proposed SleepPanda block header.
+//! Canonical serialization for the SleepPanda v1 block header.
 //!
-//! This implements the 116-byte draft in docs/block-header-and-proof-of-work.md.
+//! This implements the 116-byte encoding specified in docs/consensus-v1-spec.md.
 //! It does not calculate a block hash or validate consensus fields such as
 //! the expected difficulty target, timestamp, or proof of work.
 
 use crate::pow::{is_zero, Hash256};
 
-/// Serialized size of the proposed block header.
+/// Serialized size of the v1 block header.
 pub const BLOCK_HEADER_SIZE: usize = 116;
 
-/// Proposed version-1 block header.
+/// Version-1 block header.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlockHeader {
     /// Header format version, little-endian in serialized form.
@@ -177,6 +177,32 @@ mod tests {
     #[test]
     fn serialized_header_is_exactly_116_bytes() {
         assert_eq!(sample_header().serialize().len(), BLOCK_HEADER_SIZE);
+    }
+
+    #[test]
+    fn serialization_matches_independent_116_byte_known_answer_vector() {
+        // Vector generated independently from the field table in
+        // docs/consensus-v1-spec.md, using the sample values above.
+        let expected_hex = concat!(
+            "78563412",
+            "1111111111111111111111111111111111111111111111111111111111111111",
+            "2222222222222222222222222222222222222222222222222222222222222222",
+            "0807060504030201",
+            "3333333333333333333333333333333333333333333333333333333333333333",
+            "1817161514131211"
+        );
+        let expected: Vec<u8> = expected_hex
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|pair| {
+                let byte = std::str::from_utf8(pair).unwrap();
+                u8::from_str_radix(byte, 16).unwrap()
+            })
+            .collect();
+
+        assert_eq!(expected.len(), BLOCK_HEADER_SIZE);
+        assert_eq!(sample_header().serialize().as_slice(), expected.as_slice());
+        assert_eq!(BlockHeader::deserialize(&expected), Ok(sample_header()));
     }
 
     #[test]
