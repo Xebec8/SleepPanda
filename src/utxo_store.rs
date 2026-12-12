@@ -987,7 +987,7 @@ impl ChainstateJournal {
 
     /// Initialize an empty journal with an explicit version-2 genesis checkpoint.
     /// This must be called once before the first block is connected through the v2 path.
-    pub fn initialize_v2_checkpoint(
+    pub(crate) fn initialize_v2_checkpoint(
         path: impl AsRef<Path>,
         genesis_tip: ChainTip,
         utxos: &UtxoSet,
@@ -1192,7 +1192,7 @@ impl ChainstateJournal {
     /// durably append the v2 after-image before publishing it in memory.
     /// The caller supplies the parent tip metadata obtained from validated
     /// block-chain state; this method checks it against the undo transition.
-    pub fn disconnect_tip_and_commit_v2(
+    pub(crate) fn disconnect_tip_and_commit_v2(
         path: impl AsRef<Path>,
         active_utxos: &mut UtxoSet,
         expected_disconnected_tip: [u8; 32],
@@ -1274,7 +1274,7 @@ impl ChainstateJournal {
     /// An I/O error during sync can leave commit status uncertain: after a
     /// restart, recovery may find a complete valid record even if this method
     /// returned an error. Callers must treat restart recovery as authoritative.
-    pub fn connect_block_and_commit(
+    pub(crate) fn connect_block_and_commit(
         path: impl AsRef<Path>,
         active_utxos: &mut UtxoSet,
         height: u64,
@@ -1307,7 +1307,7 @@ impl ChainstateJournal {
     }
 
     /// Append a block commit with its typed, versioned UTXO undo record.
-    pub fn append_block_commit(
+    pub(crate) fn append_block_commit(
         path: impl AsRef<Path>,
         height: u64,
         parent_block_hash: [u8; 32],
@@ -1333,7 +1333,7 @@ impl ChainstateJournal {
     /// For the first record, height and parent hash define the chosen starting
     /// checkpoint. Every later record must extend the previous record by one
     /// block and name its hash as parent.
-    pub fn append_commit(
+    pub(crate) fn append_commit(
         path: impl AsRef<Path>,
         height: u64,
         parent_block_hash: [u8; 32],
