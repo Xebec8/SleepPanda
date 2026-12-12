@@ -31,3 +31,14 @@ jobs:
         run: cargo test --all-targets
       - name: Check formatting
         run: cargo fmt --all -- --check
+
+  benchmark-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native build tools
+        run: sudo apt-get update && sudo apt-get install -y cmake build-essential git
+      - name: Configure optional benchmark
+        run: cmake -S native -B build-randomx-bench -DCMAKE_BUILD_TYPE=Release -DSLEEPPANDA_BUILD_BENCHMARKS=ON
+      - name: Compile optional benchmark
+        run: cmake --build build-randomx-bench --target randomx_dataset_bench --config Release --parallel 2
