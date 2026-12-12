@@ -1402,7 +1402,9 @@ impl ChainstateJournal {
 
     /// Recover the latest complete record. A truncated final frame is ignored;
     /// a complete but corrupted frame is a hard error.
-    pub(crate) fn recover(path: impl AsRef<Path>) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
+    pub(crate) fn recover(
+        path: impl AsRef<Path>,
+    ) -> Result<Option<RecoveredChainstate>, UtxoStoreError> {
         let path = path.as_ref();
         let _lock = acquire_journal_lock(path)?;
         Self::recover_unlocked(path)
