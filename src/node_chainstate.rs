@@ -77,6 +77,7 @@ impl NodeChainstate {
             &[u8; 32],
             &crate::block::Block,
             &[Transaction],
+            &BranchBlockIndex,
             &mut UtxoSet,
             Option<&IndexedBlock>,
         ) -> Result<(IndexedBlock, BlockUndo), E>,
@@ -273,7 +274,7 @@ mod tests {
             &journal,
             config(genesis),
             &UtxoSet::new(),
-            |_, _, _, _, _| Err::<(IndexedBlock, BlockUndo), _>("invalid genesis"),
+            |_, _, _, _, _, _| Err::<(IndexedBlock, BlockUndo), _>("invalid genesis"),
         );
         assert!(matches!(
             result,
@@ -288,6 +289,7 @@ mod tests {
         hash: &[u8; 32],
         block: &Block,
         transactions: &[Transaction],
+        _index: &BranchBlockIndex,
         utxos: &mut UtxoSet,
         parent: Option<&IndexedBlock>,
     ) -> Result<(IndexedBlock, BlockUndo), String> {
