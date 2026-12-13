@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdlib>
 #include <iostream>
-#include <string>
 #include <thread>
 #include <vector>
 
@@ -77,22 +76,14 @@ int main(int argc, char** argv) {
 
     std::cout << "dataset items: " << randomx_dataset_item_count() << "\n"
               << "serial seconds: " << serial << "\n";
-    if (sweep) {
-        std::cout << "mode: sequential worker sweep (same runner)\n";
-        for (unsigned int count = 1; count <= 8; ++count) {
-            const double parallel = measure_seconds([&]() {
-                initialize_parallel(dataset, cache, count);
-            });
-            std::cout << "parallel workers: " << count << "\n"
-                      << "parallel seconds: " << parallel << "\n"
-                      << "speedup: " << (parallel > 0.0 ? serial / parallel : 0.0)
-                      << "x\n";
-        }
-    } else {
+
+    const unsigned int first = sweep ? 1U : workers;
+    const unsigned int last = sweep ? 8U : workers;
+    for (unsigned int count = first; count <= last; ++count) {
         const double parallel = measure_seconds([&]() {
-            initialize_parallel(dataset, cache, workers);
+            initialize_parallel(dataset, cache, count);
         });
-        std::cout << "parallel workers: " << workers << "\n"
+        std::cout << "parallel workers: " << count << "\n"
                   << "parallel seconds: " << parallel << "\n"
                   << "speedup: " << (parallel > 0.0 ? serial / parallel : 0.0)
                   << "x\n";
