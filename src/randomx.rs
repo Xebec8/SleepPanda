@@ -220,8 +220,7 @@ mod tests {
         let first_key = b"test key 000";
         let first_input = b"This is a test";
         let second_key = b"test key 001";
-        let second_input =
-            b"sed do eiusmod tempor incididunt ut labore et dolore magna aliqua";
+        let second_input = b"sed do eiusmod tempor incididunt ut labore et dolore magna aliqua";
 
         let light = RandomXEngine::new(first_key).unwrap();
         let fast = RandomXEngine::new_fast(first_key).unwrap();
