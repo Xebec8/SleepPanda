@@ -45,11 +45,12 @@ static double measure_seconds(Fn fn) {
 }
 
 int main(int argc, char** argv) {
+    const bool sweep = argc > 1 && std::string(argv[1]) == "--sweep";
     const unsigned int detected = std::thread::hardware_concurrency();
-    const unsigned int workers = argc > 1
+    const unsigned int workers = argc > 1 && !sweep
         ? static_cast<unsigned int>(std::max(1, std::atoi(argv[1])))
         : std::min(detected == 0 ? 1U : detected, 8U);
-    if (workers > 8) {
+    if (!sweep && workers > 8) {
         std::cerr << "worker count must be between 1 and 8\n";
         return 2;
     }
@@ -72,16 +73,29 @@ int main(int argc, char** argv) {
     const double serial = measure_seconds([&]() {
         randomx_init_dataset(dataset, cache, 0, randomx_dataset_item_count());
     });
-    const double parallel = measure_seconds([&]() {
-        initialize_parallel(dataset, cache, workers);
-    });
 
     std::cout << "dataset items: " << randomx_dataset_item_count() << "\n"
-              << "serial seconds: " << serial << "\n"
-              << "parallel workers: " << workers << "\n"
-              << "parallel seconds: " << parallel << "\n"
-              << "speedup: " << (parallel > 0.0 ? serial / parallel : 0.0)
-              << "x\n";
+              << "serial seconds: " << serial << "\n";
+    if (sweep) {
+        std::cout << "mode: sequential worker sweep (same runner)\n";
+        for (unsigned int count = 1; count <= 8; ++count) {
+            const double parallel = measure_seconds([&]() {
+                initialize_parallel(dataset, cache, count);
+            });
+            std::cout << "parallel workers: " << count << "\n"
+                      << "parallel seconds: " << parallel << "\n"
+                      << "speedup: " << (parallel > 0.0 ? serial / parallel : 0.0)
+                      << "x\n";
+        }
+    } else {
+        const double parallel = measure_seconds([&]() {
+            initialize_parallel(dataset, cache, workers);
+        });
+        std::cout << "parallel workers: " << workers << "\n"
+                  << "parallel seconds: " << parallel << "\n"
+                  << "speedup: " << (parallel > 0.0 ? serial / parallel : 0.0)
+                  << "x\n";
+    }
 
     randomx_release_dataset(dataset);
     randomx_release_cache(cache);
