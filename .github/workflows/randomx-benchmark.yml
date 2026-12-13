@@ -8,14 +8,9 @@ permissions:
 
 jobs:
   benchmark:
-    name: Benchmark ${{ matrix.workers }} worker(s)
+    name: Sequential 1–8 worker sweep
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        workers: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - name: Install native build tools
@@ -24,34 +19,33 @@ jobs:
         run: |
           mkdir -p benchmark-results
           {
-            echo "Worker count: ${{ matrix.workers }}"
+            echo "Mode: sequential 1–8 worker sweep"
             echo "Runner: $RUNNER_OS / $RUNNER_ARCH"
             echo
             lscpu
             echo
             free -h
-          } | tee benchmark-results/worker-${{ matrix.workers }}.txt
+          } | tee benchmark-results/worker-sweep.txt
       - name: Configure benchmark
         run: cmake -S native -B build-randomx-bench -DCMAKE_BUILD_TYPE=Release -DSLEEPPANDA_BUILD_BENCHMARKS=ON
       - name: Build benchmark
         run: cmake --build build-randomx-bench --target randomx_dataset_bench --config Release --parallel 2
-      - name: Run full-dataset benchmark
+      - name: Run sequential full-dataset sweep
         shell: bash
         run: |
           set -o pipefail
-          ./build-randomx-bench/randomx_dataset_bench "${{ matrix.workers }}" | tee -a benchmark-results/worker-${{ matrix.workers }}.txt
+          ./build-randomx-bench/randomx_dataset_bench --sweep | tee -a benchmark-results/worker-sweep.txt
       - name: Add result to run summary
         if: always()
         run: |
           {
-            echo "## ${{ matrix.workers }} worker(s)"
-            cat benchmark-results/worker-${{ matrix.workers }}.txt 2>/dev/null || echo "No benchmark output was produced."
-            echo
+            echo "## Sequential RandomX worker sweep"
+            cat benchmark-results/worker-sweep.txt 2>/dev/null || echo "No benchmark output was produced."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload benchmark result
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: randomx-workers-${{ matrix.workers }}
-          path: benchmark-results/worker-${{ matrix.workers }}.txt
+          name: randomx-sequential-worker-sweep
+          path: benchmark-results/worker-sweep.txt
           if-no-files-found: warn
