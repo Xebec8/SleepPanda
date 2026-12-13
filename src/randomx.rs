@@ -244,6 +244,65 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_hashes_with_key_switches_remain_correct() {
+        use std::sync::Arc;
+        use std::thread;
+
+        let engine = Arc::new(RandomXEngine::new(b"test key 000").unwrap());
+        let first_expected =
+            decode_hex("22ec6b861b3eb23686b2efbad69513c967ecfce80983df66c9c5b4fbfb4cdb6f");
+        let second_expected =
+            decode_hex("97024134686ce27d362ea8d86d8ef16483ac272abdabd46ef13359400777fe5e");
+
+        let workers: Vec<_> = (0..8)
+            .map(|index| {
+                let engine = Arc::clone(&engine);
+                thread::spawn(move || {
+                    if index % 2 == 0 {
+                        engine
+                            .try_hash(b"test key 000", b"This is a test")
+                            .unwrap()
+                    } else {
+                        engine
+                            .try_hash(
+                                b"test key 001",
+                                b"sed do eiusmod tempor incididunt ut labore et dolore magna aliqua",
+                            )
+                            .unwrap()
+                    }
+                })
+            })
+            .collect();
+
+        for (index, worker) in workers.into_iter().enumerate() {
+            let actual = worker.join().expect("hash worker panicked");
+            let expected = if index % 2 == 0 {
+                first_expected.as_slice()
+            } else {
+                second_expected.as_slice()
+            };
+            assert_eq!(actual.as_slice(), expected);
+        }
+    }
+
+    #[test]
+    fn invalid_rekey_does_not_change_active_key() {
+        let engine = RandomXEngine::new(b"test key 000").unwrap();
+        assert_eq!(
+            engine.try_hash(b"", b"This is a test"),
+            Err(RandomXError::InvalidKeyLength)
+        );
+        assert_eq!(
+            engine
+                .try_hash(b"test key 000", b"This is a test")
+                .unwrap()
+                .as_slice(),
+            decode_hex("22ec6b861b3eb23686b2efbad69513c967ecfce80983df66c9c5b4fbfb4cdb6f")
+                .as_slice()
+        );
+    }
+
+    #[test]
     fn rejects_empty_key() {
         assert_eq!(
             RandomXEngine::new(b"").err(),
