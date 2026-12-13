@@ -216,15 +216,31 @@ mod tests {
     // Run explicitly on a machine with sufficient RAM; keep it out of default CI.
     #[test]
     #[ignore = "requires roughly 2.1 GiB RAM and full dataset initialization"]
-    fn fast_and_light_modes_produce_identical_hashes() {
-        let key = b"test key 000";
-        let input = b"This is a test";
-        let light = RandomXEngine::new(key).unwrap();
-        let fast = RandomXEngine::new_fast(key).unwrap();
-        assert_eq!(
-            light.try_hash(key, input).unwrap(),
-            fast.try_hash(key, input).unwrap()
-        );
+    fn fast_and_light_modes_match_known_answers_across_rekey() {
+        let first_key = b"test key 000";
+        let first_input = b"This is a test";
+        let second_key = b"test key 001";
+        let second_input =
+            b"sed do eiusmod tempor incididunt ut labore et dolore magna aliqua";
+
+        let light = RandomXEngine::new(first_key).unwrap();
+        let fast = RandomXEngine::new_fast(first_key).unwrap();
+
+        let first_light = light.try_hash(first_key, first_input).unwrap();
+        let first_fast = fast.try_hash(first_key, first_input).unwrap();
+        let first_expected =
+            decode_hex("22ec6b861b3eb23686b2efbad69513c967ecfce80983df66c9c5b4fbfb4cdb6f");
+        assert_eq!(first_light.as_slice(), first_expected.as_slice());
+        assert_eq!(first_fast, first_light);
+
+        // Rekey both VMs. The fast VM must rebuild the full dataset and still
+        // match the upstream RandomX v2 known-answer vector.
+        let second_light = light.try_hash(second_key, second_input).unwrap();
+        let second_fast = fast.try_hash(second_key, second_input).unwrap();
+        let second_expected =
+            decode_hex("97024134686ce27d362ea8d86d8ef16483ac272abdabd46ef13359400777fe5e");
+        assert_eq!(second_light.as_slice(), second_expected.as_slice());
+        assert_eq!(second_fast, second_light);
     }
 
     #[test]
