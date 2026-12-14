@@ -816,6 +816,7 @@ mod tests {
     }
 
     fn mempool_test_node(root: &Path) -> NodeChainstate {
+        fs::create_dir_all(root).unwrap();
         let active = IndexedBlock {
             hash: [7; 32],
             parent_hash: [0; 32],
