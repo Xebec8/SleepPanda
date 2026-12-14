@@ -6,6 +6,7 @@
 
 use crate::block_validation::ConnectedBlock;
 use crate::coinbase_builder::{build_coinbase_transaction, BuiltCoinbase, CoinbaseBuildError};
+use crate::mempool::Mempool;
 use crate::mining_template::{build_mining_work, MiningTemplateError};
 use crate::node_chainstate::{NodeChainstate, NodeChainstateError};
 use crate::pow_engine::PowEngine;
@@ -20,6 +21,8 @@ use std::convert::Infallible;
 pub enum MiningServiceError {
     Template(MiningTemplateError),
     Coinbase(CoinbaseBuildError),
+    MempoolStale,
+    FeeOverflow,
     Registry(WorkRegistryError),
     Chainstate(NodeChainstateError<Infallible>),
 }
@@ -84,6 +87,44 @@ pub fn publish_active_work(
         .publish(work.clone())
         .map_err(MiningServiceError::Registry)?;
     Ok(work)
+}
+
+/// Select transactions from a chain-bound mempool, derive their aggregate fee,
+/// build the coinbase, and publish a complete mining job.
+pub fn publish_active_mempool_work(
+    chainstate: &NodeChainstate,
+    registry: &NodeWorkRegistry,
+    mempool: &Mempool,
+    payout_script: Vec<u8>,
+    max_transaction_bytes: usize,
+    timestamp: u64,
+    adjusted_time: u64,
+    job_id: u64,
+    max_attempts: u64,
+) -> Result<MiningWork, MiningServiceError> {
+    if mempool
+        .active_tip_hash()
+        .is_some_and(|tip| tip != chainstate.active_tip().hash)
+    {
+        return Err(MiningServiceError::MempoolStale);
+    }
+    let selected = mempool.select(max_transaction_bytes);
+    let fees = selected.iter().try_fold(0u64, |total, entry| {
+        total.checked_add(entry.fee()).ok_or(MiningServiceError::FeeOverflow)
+    })?;
+    let coinbase = build_active_coinbase(chainstate, fees, payout_script)?;
+    let mut transactions = Vec::with_capacity(selected.len() + 1);
+    transactions.push(coinbase.transaction);
+    transactions.extend(selected.into_iter().map(|entry| entry.transaction().clone()));
+    publish_active_work(
+        chainstate,
+        registry,
+        &transactions,
+        timestamp,
+        adjusted_time,
+        job_id,
+        max_attempts,
+    )
 }
 
 /// Recheck a miner response, connect its complete block body, then invalidate
