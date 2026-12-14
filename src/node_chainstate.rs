@@ -1472,8 +1472,7 @@ mod tests {
             .get(&larger.inputs[0].previous_output)
             .unwrap()
             .output;
-        let preimage =
-            build_signing_preimage(&larger, 0, previous, node.network_id()).unwrap();
+        let preimage = build_signing_preimage(&larger, 0, previous, node.network_id()).unwrap();
         larger.inputs[0].unlocking_data = signing_key.sign(&preimage).to_bytes().to_vec();
         let larger_id = pool.admit(&node, larger).unwrap();
 
