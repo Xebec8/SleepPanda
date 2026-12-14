@@ -920,7 +920,11 @@ mod tests {
         let first = signed_mempool_test_transaction_for(&node, [0x11; 32], 9_000);
         let second = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
         let first_size = first
-            .serialize_with_max_bytes(node.validation_params().transaction_limits.max_encoded_bytes)
+            .serialize_with_max_bytes(
+                node.validation_params()
+                    .transaction_limits
+                    .max_encoded_bytes,
+            )
             .unwrap()
             .len();
         let mut pool = Mempool::new(MempoolLimits::new(10, first_size)).unwrap();
