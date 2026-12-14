@@ -956,6 +956,76 @@ mod tests {
     }
 
     #[test]
+    fn accepted_miner_candidate_revalidates_mempool_after_commit() {
+        use crate::mining_service::{
+            accept_miner_candidate_with_mempool, build_active_coinbase, publish_active_work,
+        };
+        use crate::pow_engine::PowEngine;
+        use crate::work_protocol::CandidateBlock;
+        use crate::work_registry::NodeWorkRegistry;
+
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let transaction = signed_mempool_test_transaction(&node);
+        let txid = pool.admit(&node, transaction.clone()).unwrap();
+        let original_tip = *node.active_tip();
+
+        let coinbase = build_active_coinbase(&node, 1_000, vec![0x51])
+            .unwrap()
+            .transaction;
+        let transactions = vec![coinbase, transaction];
+        let timestamp = original_tip.timestamp + 1;
+        let registry = NodeWorkRegistry::default();
+        let work = publish_active_work(
+            &node,
+            &registry,
+            &transactions,
+            timestamp,
+            timestamp,
+            1,
+            1,
+        )
+        .unwrap();
+        let candidate = CandidateBlock {
+            job_id: work.job_id,
+            header: work.header.clone(),
+            digest: [1; 32],
+        };
+
+        struct AcceptAll;
+        impl PowEngine for AcceptAll {
+            type Error = std::convert::Infallible;
+
+            fn hash(&self, _key: &[u8], _input: &[u8]) -> Result<[u8; 32], Self::Error> {
+                Ok([1; 32])
+            }
+        }
+
+        let (accepted, dropped) = accept_miner_candidate_with_mempool(
+            &mut node,
+            &registry,
+            &AcceptAll,
+            &candidate,
+            &transactions,
+            timestamp,
+            &mut pool,
+        )
+        .unwrap();
+
+        assert_eq!(accepted.connected.height, 1);
+        assert_eq!(node.active_tip().hash, accepted.connected.block_hash);
+        assert_ne!(node.active_tip().hash, original_tip.hash);
+        assert_eq!(dropped, vec![txid]);
+        assert!(pool.is_empty());
+        assert_eq!(pool.total_bytes(), 0);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        assert!(accepted.work_invalidated);
+        assert!(registry.active_work().is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_revalidation_retains_valid_entry_and_rebinds_tip() {
         let root = root();
         let node = mempool_test_node(&root);
