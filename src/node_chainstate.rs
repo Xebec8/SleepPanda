@@ -1071,6 +1071,34 @@ mod tests {
     }
 
     #[test]
+    fn rejected_authorization_preserves_mempool_state_and_spent_inputs() {
+        let root = root();
+        let node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let existing = signed_mempool_test_transaction_for(&node, [0x11; 32], 9_000);
+        let existing_id = pool.admit(&node, existing).unwrap();
+        let original_bytes = pool.total_bytes();
+
+        let mut invalid = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
+        invalid.inputs[0].unlocking_data[0] ^= 1;
+        assert!(matches!(
+            pool.admit(&node, invalid),
+            Err(crate::mempool::MempoolError::Authorization(_))
+        ));
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.total_bytes(), original_bytes);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        assert_eq!(pool.select(100_000)[0].transaction_id(), existing_id);
+
+        let valid = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
+        let valid_id = pool.admit(&node, valid).unwrap();
+        assert_eq!(pool.len(), 2);
+        assert_eq!(pool.total_bytes(), original_bytes + pool.select(100_000)[1].encoded_size());
+        assert!(pool.select(100_000).iter().any(|entry| entry.transaction_id() == valid_id));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_capacity_rejection_preserves_existing_entries_and_accounting() {
         let root = root();
         let node = mempool_test_node(&root);
