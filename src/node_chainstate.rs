@@ -1010,6 +1010,7 @@ mod tests {
         let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
         let txid = pool.admit(&node, transaction).unwrap();
         let original_bytes = pool.total_bytes();
+        assert!(original_bytes > 0);
 
         pool.remove_confirmed(&[[0x99; 32], txid, txid, [0x98; 32]]);
 
@@ -1018,8 +1019,6 @@ mod tests {
         assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
         assert!(pool.select(100_000).is_empty());
         fs::remove_dir_all(root).unwrap();
-
-        assert!(original_bytes > 0);
     }
 
     #[test]
