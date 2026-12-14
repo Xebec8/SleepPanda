@@ -1059,7 +1059,7 @@ mod tests {
         assert_eq!(pool.len(), 2);
 
         let active = *node.active_tip();
-        let mut replacement_utxos = node.utxos().clone();
+        let mut replacement_utxos = UtxoSet::new();
         replacement_utxos
             .insert_trusted(
                 crate::transaction::OutPoint {
@@ -1081,7 +1081,9 @@ mod tests {
         node.active_tip.hash = [0x08; 32];
 
         let dropped = pool.revalidate(&node);
-        assert_eq!(dropped, vec![first_id, second_id].into_iter().collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>());
+        let mut expected_dropped = vec![first_id, second_id];
+        expected_dropped.sort_unstable();
+        assert_eq!(dropped, expected_dropped);
         assert!(pool.is_empty());
         assert_eq!(pool.total_bytes(), 0);
         assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
