@@ -22,6 +22,9 @@ The wrapper returns transaction IDs removed during refresh. This includes
 transactions confirmed by the accepted block and transactions whose inputs
 were consumed or otherwise became invalid. Retained entries are re-admitted
 against the new active UTXO state, so their fee accounting is recalculated.
+Input authorization commits to the previous output, including its value: if a
+reorganization changes a spent output's value, the old signature no longer
+validates and the transaction is dropped rather than assigned a new fee.
 
 ## Chain changes and limitations
 
