@@ -1025,6 +1025,21 @@ mod tests {
     }
 
     #[test]
+    fn mempool_revalidation_binds_empty_pool_to_active_tip() {
+        let root = root();
+        let node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+
+        assert_eq!(pool.active_tip_hash(), None);
+        assert!(pool.revalidate(&node).is_empty());
+
+        assert!(pool.is_empty());
+        assert_eq!(pool.total_bytes(), 0);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_clear_resets_entries_spent_bytes_and_tip_binding() {
         let root = root();
         let node = mempool_test_node(&root);
