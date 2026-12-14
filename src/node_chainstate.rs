@@ -1214,7 +1214,7 @@ mod tests {
         let mut parent = genesis;
         for height in 1..=100u64 {
             let block = IndexedBlock {
-                hash: [height as u8 + 20; 32],
+                hash: [height as u8 + 100; 32],
                 parent_hash: parent.hash,
                 height,
                 timestamp: genesis.timestamp + height,
