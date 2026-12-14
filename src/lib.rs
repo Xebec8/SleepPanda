@@ -21,6 +21,7 @@ pub mod difficulty;
 pub mod header;
 pub mod merkle;
 pub mod miner;
+pub mod mining_template;
 pub mod node_chainstate;
 pub mod pow;
 pub mod pow_engine;
