@@ -2107,6 +2107,89 @@ mod tests {
     }
 
     #[test]
+    fn accepted_non_mining_block_revalidates_mempool_after_commit() {
+        use crate::mining_service::{accept_block_with_mempool, build_active_coinbase, publish_active_work};
+        use crate::work_registry::NodeWorkRegistry;
+
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let transaction = signed_mempool_test_transaction(&node);
+        let txid = pool.admit(&node, transaction.clone()).unwrap();
+        let original_tip = *node.active_tip();
+        let coinbase = build_active_coinbase(&node, 1_000, vec![0x51])
+            .unwrap()
+            .transaction;
+        let transactions = vec![coinbase, transaction];
+        let timestamp = original_tip.timestamp + 1;
+        let registry = NodeWorkRegistry::default();
+        let work = publish_active_work(&node, &registry, &transactions, timestamp, timestamp, 1, 1)
+            .unwrap();
+
+        let (connected, _journal_sequence, dropped) = accept_block_with_mempool(
+            &mut node,
+            &AcceptAll,
+            &work.header,
+            &transactions,
+            timestamp,
+            &mut pool,
+        )
+        .unwrap();
+
+        assert_eq!(connected.height, 1);
+        assert_eq!(node.active_tip().hash, connected.block_hash);
+        assert_ne!(node.active_tip().hash, original_tip.hash);
+        assert_eq!(dropped, vec![txid]);
+        assert!(pool.is_empty());
+        assert_eq!(pool.total_bytes(), 0);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejected_non_mining_block_does_not_mutate_mempool() {
+        use crate::mining_service::{accept_block_with_mempool, MiningServiceError};
+
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let transaction = signed_mempool_test_transaction(&node);
+        let txid = pool.admit(&node, transaction).unwrap();
+        let original_tip = *node.active_tip();
+        let original_bytes = pool.total_bytes();
+        let mut header = BlockHeader {
+            version: 2,
+            previous_block_hash: original_tip.hash,
+            transaction_merkle_root: [3; 32],
+            timestamp: original_tip.timestamp + 1,
+            target: [0xff; 32],
+            nonce: 0,
+        };
+
+        let result = accept_block_with_mempool(
+            &mut node,
+            &AcceptAll,
+            &header,
+            &[],
+            header.timestamp,
+            &mut pool,
+        );
+
+        assert!(matches!(
+            result,
+            Err(MiningServiceError::Chainstate(NodeChainstateError::Validation(
+                BlockValidationError::UnsupportedHeaderVersion(2)
+            )))
+        ));
+        assert_eq!(*node.active_tip(), original_tip);
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.total_bytes(), original_bytes);
+        assert_eq!(pool.select(100_000)[0].transaction_id(), txid);
+        assert_eq!(pool.active_tip_hash(), Some(original_tip.hash));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn rejected_miner_candidate_does_not_mutate_mempool() {
         use crate::mining_service::{accept_miner_candidate_with_mempool, MiningServiceError};
         use crate::pow_engine::PowEngine;
