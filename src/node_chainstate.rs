@@ -1003,6 +1003,26 @@ mod tests {
     }
 
     #[test]
+    fn mempool_remove_confirmed_is_idempotent_for_duplicate_and_unknown_ids() {
+        let root = root();
+        let node = mempool_test_node(&root);
+        let transaction = signed_mempool_test_transaction(&node);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let txid = pool.admit(&node, transaction).unwrap();
+        let original_bytes = pool.total_bytes();
+
+        pool.remove_confirmed(&[[0x99; 32], txid, txid, [0x98; 32]]);
+
+        assert!(pool.is_empty());
+        assert_eq!(pool.total_bytes(), 0);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        assert!(pool.select(100_000).is_empty());
+        fs::remove_dir_all(root).unwrap();
+
+        assert!(original_bytes > 0);
+    }
+
+    #[test]
     fn mempool_clear_resets_entries_spent_bytes_and_tip_binding() {
         let root = root();
         let node = mempool_test_node(&root);
