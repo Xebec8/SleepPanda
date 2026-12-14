@@ -60,8 +60,7 @@ pub fn build_mining_work(
         .checked_add(1)
         .ok_or(MiningTemplateError::CandidateHeightOverflow)?;
 
-    validate_block_transactions(transactions)
-        .map_err(MiningTemplateError::InvalidTransactions)?;
+    validate_block_transactions(transactions).map_err(MiningTemplateError::InvalidTransactions)?;
     validate_candidate_timestamp(index, &parent_hash, height, timestamp, adjusted_time)
         .map_err(MiningTemplateError::Timestamp)?;
 
