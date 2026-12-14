@@ -885,6 +885,81 @@ mod tests {
     }
 
     #[test]
+    fn rejected_miner_candidate_does_not_mutate_mempool() {
+        use crate::mining_service::{
+            accept_miner_candidate_with_mempool, MiningServiceError,
+        };
+        use crate::pow_engine::PowEngine;
+        use crate::work_protocol::{CandidateBlock, MiningWork};
+        use crate::work_registry::NodeWorkRegistry;
+
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let transaction = signed_mempool_test_transaction(&node);
+        let txid = pool.admit(&node, transaction.clone()).unwrap();
+        let original_tip = *node.active_tip();
+        let original_bytes = pool.total_bytes();
+
+        let work = MiningWork {
+            job_id: 1,
+            key: b"test-key".to_vec(),
+            header: BlockHeader {
+                version: 2,
+                previous_block_hash: original_tip.hash,
+                transaction_merkle_root: [3; 32],
+                timestamp: original_tip.timestamp + 1,
+                target: [0xff; 32],
+                nonce: 0,
+            },
+            pow_limit: [0xff; 32],
+            max_attempts: 1,
+        };
+        let candidate = CandidateBlock {
+            job_id: work.job_id,
+            header: work.header.clone(),
+            digest: [1; 32],
+        };
+        let registry = NodeWorkRegistry::default();
+        registry.publish(work).unwrap();
+
+        struct AcceptAll;
+        impl PowEngine for AcceptAll {
+            type Error = std::convert::Infallible;
+
+            fn hash(&self, _key: &[u8], _input: &[u8]) -> Result<[u8; 32], Self::Error> {
+                Ok([1; 32])
+            }
+        }
+
+        let result = accept_miner_candidate_with_mempool(
+            &mut node,
+            &registry,
+            &AcceptAll,
+            &candidate,
+            &[transaction],
+            original_tip.timestamp + 1,
+            &mut pool,
+        );
+
+        assert!(matches!(
+            result,
+            Err(MiningServiceError::Chainstate(
+                NodeChainstateError::Validation(
+                    BlockValidationError::UnsupportedHeaderVersion(2)
+                )
+            ))
+        ));
+        assert_eq!(*node.active_tip(), original_tip);
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.total_bytes(), original_bytes);
+        assert_eq!(pool.select(100_000)[0].transaction_id(), txid);
+        assert_eq!(pool.active_tip_hash(), Some(original_tip.hash));
+        assert_eq!(registry.active_work().unwrap().job_id, 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_revalidation_retains_valid_entry_and_rebinds_tip() {
         let root = root();
         let node = mempool_test_node(&root);
