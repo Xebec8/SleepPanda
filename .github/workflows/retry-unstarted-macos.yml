@@ -1,0 +1,30 @@
+name: Retry unstarted macOS runner jobs
+
+on:
+  workflow_run:
+    workflows: ["Rust checks"]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry-unstarted-macos:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    steps:
+      - name: Retry only macOS jobs that never acquired a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          job_id="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.jobs[] | select(.name == "test (macos-latest)" and .conclusion == "cancelled" and ((.steps // []) | length == 0)) | .id' | head -n 1)"
+
+          if [ -n "$job_id" ]; then
+            echo "Retrying macOS job $job_id: it was cancelled before any step ran."
+            gh api --method POST "repos/$GH_REPO/actions/jobs/$job_id/rerun"
+          else
+            echo "No unstarted macOS job to retry; genuine test and formatting failures are left untouched."
+          fi
