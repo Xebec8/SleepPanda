@@ -2486,6 +2486,58 @@ mod tests {
     }
 
     #[test]
+    fn mempool_revalidation_updates_fee_rate_selection_order() {
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let first = signed_mempool_test_transaction_for(&node, [0x11; 32], 9_000);
+        let second = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
+        let first_id = pool.admit(&node, first).unwrap();
+        let second_id = pool.admit(&node, second).unwrap();
+
+        let signing_key = SigningKey::from_bytes(&[0x19; 32]);
+        let mut locking_script = SINGLE_KEY_LOCK_TAG.to_vec();
+        locking_script.extend_from_slice(&signing_key.verifying_key().to_bytes());
+        let mut replacement_utxos = UtxoSet::new();
+        replacement_utxos
+            .insert_trusted(
+                crate::transaction::OutPoint {
+                    transaction_id: [0x11; 32],
+                    output_index: 0,
+                },
+                TxOutput {
+                    value: 9_500,
+                    locking_script: locking_script.clone(),
+                },
+            )
+            .unwrap();
+        replacement_utxos
+            .insert_trusted(
+                crate::transaction::OutPoint {
+                    transaction_id: [0x12; 32],
+                    output_index: 0,
+                },
+                TxOutput {
+                    value: 12_000,
+                    locking_script,
+                },
+            )
+            .unwrap();
+        node.utxos = replacement_utxos;
+        node.active_tip.hash = [0x0a; 32];
+        node.active_tip.height += 1;
+
+        assert!(pool.revalidate(&node).is_empty());
+        let selected = pool.select(100_000);
+        assert_eq!(selected.len(), 2);
+        assert_eq!(selected[0].transaction_id(), second_id);
+        assert_eq!(selected[0].fee(), 3_000);
+        assert_eq!(selected[1].transaction_id(), first_id);
+        assert_eq!(selected[1].fee(), 500);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_revalidation_retains_valid_entry_and_rebinds_tip() {
         let root = root();
         let node = mempool_test_node(&root);
