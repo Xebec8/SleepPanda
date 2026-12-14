@@ -1031,6 +1031,55 @@ mod tests {
     }
 
     #[test]
+    fn mempool_work_publication_includes_selected_transactions_and_validated_fees() {
+        use crate::mining_service::{build_active_coinbase, publish_active_mempool_work};
+        use crate::work_registry::NodeWorkRegistry;
+
+        let root = root();
+        let node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let transaction = signed_mempool_test_transaction(&node);
+        let txid = pool.admit(&node, transaction.clone()).unwrap();
+        let selected = pool.select(100_000);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].transaction_id(), txid);
+        assert_eq!(selected[0].fee(), 1_000);
+
+        let payout_script = vec![0x51];
+        let expected_coinbase =
+            build_active_coinbase(&node, 1_000, payout_script.clone())
+                .unwrap()
+                .transaction;
+        let coinbase_id = transaction_id(
+            &expected_coinbase,
+            node.validation_params().transaction_limits,
+        )
+        .unwrap();
+        let expected_root = transaction_merkle_root(&[coinbase_id, txid]).unwrap();
+
+        let registry = NodeWorkRegistry::default();
+        let timestamp = node.active_tip().timestamp + 1;
+        let work = crate::mining_service::publish_active_mempool_work(
+            &node,
+            &registry,
+            &pool,
+            payout_script,
+            100_000,
+            timestamp,
+            timestamp,
+            42,
+            1,
+        )
+        .unwrap();
+
+        assert_eq!(work.job_id, 42);
+        assert_eq!(work.header.previous_block_hash, node.active_tip().hash);
+        assert_eq!(work.header.transaction_merkle_root, expected_root);
+        assert_eq!(registry.active_work().unwrap().header, work.header);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_work_publication_rejects_stale_pool_without_publishing_work() {
         use crate::mining_service::{publish_active_mempool_work, MiningServiceError};
         use crate::work_registry::NodeWorkRegistry;
