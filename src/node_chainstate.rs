@@ -249,6 +249,11 @@ impl NodeChainstate {
         Ok((connected, sequence))
     }
 
+    /// Fixed network identifier used for transaction authorization.
+    pub fn network_id(&self) -> &[u8; NETWORK_ID_LENGTH] {
+        &self.config.network_id
+    }
+
     /// Trusted consensus parameters used by this chainstate instance.
     pub fn validation_params(&self) -> &BlockValidationParams {
         &self.config.validation
