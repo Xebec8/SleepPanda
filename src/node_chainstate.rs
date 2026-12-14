@@ -289,11 +289,11 @@ mod tests {
     use crate::header::BlockHeader;
     use crate::mempool::{Mempool, MempoolLimits};
     use crate::merkle::transaction_merkle_root;
+    use crate::signing::build_signing_preimage;
+    use crate::spend_validation::SINGLE_KEY_LOCK_TAG;
     use crate::transaction::{Transaction, TxInput, TxOutput};
     use crate::transaction_hash::transaction_id;
     use crate::transaction_hash::TransactionEncodingLimits;
-    use crate::signing::build_signing_preimage;
-    use crate::spend_validation::SINGLE_KEY_LOCK_TAG;
     use crate::utxo_store::ChainstateJournal;
     use ed25519_dalek::{Signer, SigningKey};
     use std::fs;
@@ -921,5 +921,4 @@ mod tests {
         assert_eq!(pool.active_tip_hash(), Some([8; 32]));
         fs::remove_dir_all(root).unwrap();
     }
-
 }
