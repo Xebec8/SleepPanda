@@ -1091,6 +1091,43 @@ mod tests {
     }
 
     #[test]
+    fn mempool_revalidation_allows_admission_against_new_active_tip() {
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+
+        let existing = signed_mempool_test_transaction_for(&node, [0x11; 32], 9_000);
+        let existing_id = pool.admit(&node, existing).unwrap();
+
+        node.active_tip.hash = [0x08; 32];
+        node.active_tip.height += 1;
+
+        assert!(matches!(
+            pool.admit(
+                &node,
+                signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000)
+            ),
+            Err(crate::mempool::MempoolError::StaleChain)
+        ));
+
+        assert!(pool.revalidate(&node).is_empty());
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.select(100_000)[0].transaction_id(), existing_id);
+
+        let next = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
+        let next_id = pool.admit(&node, next).unwrap();
+        assert_eq!(pool.len(), 2);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        assert!(pool
+            .select(100_000)
+            .iter()
+            .any(|entry| entry.transaction_id() == next_id));
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_stale_chain_rejection_preserves_existing_entries_and_accounting() {
         let root = root();
         let mut node = mempool_test_node(&root);
