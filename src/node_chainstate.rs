@@ -844,6 +844,22 @@ mod tests {
                 },
             )
             .unwrap();
+        utxos
+            .insert_trusted(
+                crate::transaction::OutPoint {
+                    transaction_id: [0x12; 32],
+                    output_index: 0,
+                },
+                TxOutput {
+                    value: 10_000,
+                    locking_script: {
+                        let mut script = SINGLE_KEY_LOCK_TAG.to_vec();
+                        script.extend_from_slice(&signing_key.verifying_key().to_bytes());
+                        script
+                    },
+                },
+            )
+            .unwrap();
 
         let journal_path = root.join("chainstate.wal");
         ChainstateJournal::initialize_v2_checkpoint(
@@ -882,6 +898,69 @@ mod tests {
             }],
             outputs: vec![TxOutput {
                 value: 9_000,
+                locking_script: vec![0x51],
+            }],
+            lock_time: 0,
+        };
+        let previous = &node
+            .utxos()
+            .get(&transaction.inputs[0].previous_output)
+            .unwrap()
+            .output;
+        let preimage =
+            build_signing_preimage(&transaction, 0, previous, node.network_id()).unwrap();
+        transaction.inputs[0].unlocking_data = signing_key.sign(&preimage).to_bytes().to_vec();
+        transaction
+    }
+
+    #[test]
+    fn mempool_selection_prioritizes_fee_rate_with_deterministic_ties() {
+        let root = root();
+        let node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+
+        let low_fee = signed_mempool_test_transaction_for(&node, [0x11; 32], 9_500);
+        let high_fee = signed_mempool_test_transaction_for(&node, [0x12; 32], 8_000);
+        let low_fee_id = pool.admit(&node, low_fee).unwrap();
+        let high_fee_id = pool.admit(&node, high_fee).unwrap();
+
+        let low_entry = pool
+            .select(100_000)
+            .into_iter()
+            .find(|entry| entry.transaction_id() == low_fee_id)
+            .unwrap();
+        let high_entry = pool
+            .select(100_000)
+            .into_iter()
+            .find(|entry| entry.transaction_id() == high_fee_id)
+            .unwrap();
+        assert_eq!(low_entry.encoded_size(), high_entry.encoded_size());
+        assert!(high_entry.fee() > low_entry.fee());
+
+        let selected = pool.select(high_entry.encoded_size());
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].transaction_id(), high_fee_id);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn signed_mempool_test_transaction_for(
+        node: &NodeChainstate,
+        previous_transaction_id: [u8; 32],
+        output_value: u64,
+    ) -> Transaction {
+        let signing_key = SigningKey::from_bytes(&[0x19; 32]);
+        let mut transaction = Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: crate::transaction::OutPoint {
+                    transaction_id: previous_transaction_id,
+                    output_index: 0,
+                },
+                unlocking_data: vec![0; crate::signature::ED25519_SIGNATURE_LENGTH],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput {
+                value: output_value,
                 locking_script: vec![0x51],
             }],
             lock_time: 0,
