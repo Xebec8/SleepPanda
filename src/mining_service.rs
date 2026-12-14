@@ -110,12 +110,18 @@ pub fn publish_active_mempool_work(
     }
     let selected = mempool.select(max_transaction_bytes);
     let fees = selected.iter().try_fold(0u64, |total, entry| {
-        total.checked_add(entry.fee()).ok_or(MiningServiceError::FeeOverflow)
+        total
+            .checked_add(entry.fee())
+            .ok_or(MiningServiceError::FeeOverflow)
     })?;
     let coinbase = build_active_coinbase(chainstate, fees, payout_script)?;
     let mut transactions = Vec::with_capacity(selected.len() + 1);
     transactions.push(coinbase.transaction);
-    transactions.extend(selected.into_iter().map(|entry| entry.transaction().clone()));
+    transactions.extend(
+        selected
+            .into_iter()
+            .map(|entry| entry.transaction().clone()),
+    );
     publish_active_work(
         chainstate,
         registry,
