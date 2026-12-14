@@ -1443,7 +1443,7 @@ mod tests {
         let genesis = node.active_tip;
 
         let origin = IndexedBlock {
-            hash: [0xe1; 32],
+            hash: [0xfa; 32],
             parent_hash: genesis.hash,
             height: 1,
             timestamp: genesis.timestamp + 1,
