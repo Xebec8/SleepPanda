@@ -1437,6 +1437,90 @@ mod tests {
     }
 
     #[test]
+    fn mempool_revalidation_drops_coinbase_spend_if_reorg_makes_it_immature() {
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let genesis = node.active_tip;
+
+        let origin = IndexedBlock {
+            hash: [0xe1; 32],
+            parent_hash: genesis.hash,
+            height: 1,
+            timestamp: genesis.timestamp + 1,
+            target: [0xff; 32],
+            cumulative_subsidy_issued: 0,
+        };
+        node.index.insert_validated_child(origin).unwrap();
+
+        let mut old_parent = origin;
+        for height in 2..=100u64 {
+            let block = IndexedBlock {
+                hash: [height as u8 + 20; 32],
+                parent_hash: old_parent.hash,
+                height,
+                timestamp: genesis.timestamp + height,
+                target: [0xff; 32],
+                cumulative_subsidy_issued: 0,
+            };
+            node.index.insert_validated_child(block).unwrap();
+            old_parent = block;
+        }
+        node.active_tip = old_parent;
+
+        let signing_key = SigningKey::from_bytes(&[0x19; 32]);
+        let mut locking_script = SINGLE_KEY_LOCK_TAG.to_vec();
+        locking_script.extend_from_slice(&signing_key.verifying_key().to_bytes());
+        let mut replacement_utxos = UtxoSet::new();
+        replacement_utxos
+            .insert_trusted_with_coinbase_origin(
+                crate::transaction::OutPoint {
+                    transaction_id: [0x11; 32],
+                    output_index: 0,
+                },
+                TxOutput {
+                    value: 10_000,
+                    locking_script,
+                },
+                crate::utxo::CoinbaseOrigin {
+                    block_hash: origin.hash,
+                    height: origin.height,
+                },
+            )
+            .unwrap();
+        node.utxos = replacement_utxos;
+
+        let transaction = signed_mempool_test_transaction(&node);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let txid = pool.admit(&node, transaction).unwrap();
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.active_tip_hash(), Some(old_parent.hash));
+
+        // The shorter fork keeps the coinbase origin but moves the candidate
+        // height below the maturity threshold.
+        let mut fork_parent = origin;
+        for height in 2..=98u64 {
+            let block = IndexedBlock {
+                hash: [height as u8 + 130; 32],
+                parent_hash: fork_parent.hash,
+                height,
+                timestamp: genesis.timestamp + height + 1_000,
+                target: [0xff; 32],
+                cumulative_subsidy_issued: 0,
+            };
+            node.index.insert_validated_child(block).unwrap();
+            fork_parent = block;
+        }
+        node.active_tip = fork_parent;
+
+        assert_eq!(pool.revalidate(&node), vec![txid]);
+        assert!(pool.is_empty());
+        assert_eq!(pool.total_bytes(), 0);
+        assert_eq!(pool.active_tip_hash(), Some(fork_parent.hash));
+        assert!(pool.select(100_000).is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_revalidation_drops_entries_with_unknown_origin_metadata() {
         let root = root();
         let mut node = mempool_test_node(&root);
