@@ -914,6 +914,32 @@ mod tests {
     }
 
     #[test]
+    fn mempool_byte_capacity_rejection_preserves_existing_entries_and_accounting() {
+        let root = root();
+        let node = mempool_test_node(&root);
+        let first = signed_mempool_test_transaction_for(&node, [0x11; 32], 9_000);
+        let second = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
+        let first_size = first
+            .serialize_with_max_bytes(node.validation_params().transaction_limits.max_encoded_bytes)
+            .unwrap()
+            .len();
+        let mut pool = Mempool::new(MempoolLimits::new(10, first_size)).unwrap();
+        let first_id = pool.admit(&node, first).unwrap();
+        let original_bytes = pool.total_bytes();
+
+        assert!(matches!(
+            pool.admit(&node, second),
+            Err(crate::mempool::MempoolError::PoolFull)
+        ));
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.total_bytes(), original_bytes);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        assert_eq!(pool.select(100_000).len(), 1);
+        assert_eq!(pool.select(100_000)[0].transaction_id(), first_id);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_capacity_rejection_preserves_existing_entries_and_accounting() {
         let root = root();
         let node = mempool_test_node(&root);
