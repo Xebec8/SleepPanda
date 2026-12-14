@@ -50,6 +50,7 @@ impl MempoolEntry {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MempoolError {
     InvalidLimits,
+    StaleChain,
     UnsupportedVersion(u32),
     EmptyInputs,
     EmptyOutputs,
@@ -79,6 +80,7 @@ pub struct Mempool {
     entries: BTreeMap<[u8; 32], MempoolEntry>,
     spent: BTreeSet<OutPoint>,
     total_bytes: usize,
+    active_tip: Option<[u8; 32]>,
 }
 
 impl Mempool {
@@ -91,12 +93,14 @@ impl Mempool {
             entries: BTreeMap::new(),
             spent: BTreeSet::new(),
             total_bytes: 0,
+            active_tip: None,
         })
     }
 
     pub fn len(&self) -> usize { self.entries.len() }
     pub fn is_empty(&self) -> bool { self.entries.is_empty() }
     pub fn total_bytes(&self) -> usize { self.total_bytes }
+    pub fn active_tip_hash(&self) -> Option<[u8; 32]> { self.active_tip }
 
     /// Validate against the current active chainstate and atomically admit.
     /// No caller-supplied fee, transaction ID, or UTXO data is trusted.
@@ -105,6 +109,10 @@ impl Mempool {
         chainstate: &NodeChainstate,
         transaction: Transaction,
     ) -> Result<[u8; 32], MempoolError> {
+        let current_tip = chainstate.active_tip().hash;
+        if self.active_tip.is_some_and(|tip| tip != current_tip) {
+            return Err(MempoolError::StaleChain);
+        }
         if transaction.version != 1 {
             return Err(MempoolError::UnsupportedVersion(transaction.version));
         }
@@ -159,6 +167,7 @@ impl Mempool {
 
         for input in &transaction.inputs { self.spent.insert(input.previous_output); }
         self.total_bytes = next_bytes;
+        self.active_tip = Some(current_tip);
         self.entries.insert(txid, MempoolEntry {
             transaction, transaction_id: txid, authentication_id: authid, fee, encoded_size,
         });
@@ -203,5 +212,6 @@ impl Mempool {
         self.entries.clear();
         self.spent.clear();
         self.total_bytes = 0;
+        self.active_tip = None;
     }
 }
