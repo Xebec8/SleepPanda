@@ -1207,9 +1207,7 @@ mod tests {
             target: [0xff; 32],
             cumulative_subsidy_issued: 0,
         };
-        node.index
-            .insert_validated_child(competing_block)
-            .unwrap();
+        node.index.insert_validated_child(competing_block).unwrap();
 
         let mut parent = genesis;
         for height in 1..=100u64 {
