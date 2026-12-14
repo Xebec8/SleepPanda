@@ -1091,6 +1091,52 @@ mod tests {
     }
 
     #[test]
+    fn mempool_revalidation_retains_valid_entries_when_other_inputs_disappear() {
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let invalid = signed_mempool_test_transaction_for(&node, [0x11; 32], 9_000);
+        let retained = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
+        let invalid_id = pool.admit(&node, invalid).unwrap();
+        let retained_id = pool.admit(&node, retained).unwrap();
+        let retained_size = pool
+            .select(100_000)
+            .into_iter()
+            .find(|entry| entry.transaction_id() == retained_id)
+            .unwrap()
+            .encoded_size();
+
+        let mut replacement_utxos = UtxoSet::new();
+        replacement_utxos
+            .insert_trusted(
+                crate::transaction::OutPoint {
+                    transaction_id: [0x12; 32],
+                    output_index: 0,
+                },
+                TxOutput {
+                    value: 10_000,
+                    locking_script: {
+                        let signing_key = SigningKey::from_bytes(&[0x19; 32]);
+                        let mut script = SINGLE_KEY_LOCK_TAG.to_vec();
+                        script.extend_from_slice(&signing_key.verifying_key().to_bytes());
+                        script
+                    },
+                },
+            )
+            .unwrap();
+        node.utxos = replacement_utxos;
+        node.active_tip.hash = [0x09; 32];
+        node.active_tip.height += 1;
+
+        assert_eq!(pool.revalidate(&node), vec![invalid_id]);
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.total_bytes(), retained_size);
+        assert_eq!(pool.select(100_000)[0].transaction_id(), retained_id);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_revalidation_allows_admission_against_new_active_tip() {
         let root = root();
         let mut node = mempool_test_node(&root);
