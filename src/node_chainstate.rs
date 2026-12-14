@@ -1714,10 +1714,8 @@ mod tests {
 
     #[test]
     fn failed_mempool_work_build_preserves_active_job() {
-        use crate::mining_service::{
-            publish_active_mempool_work, MiningServiceError,
-        };
-        use crate::mining_template::{MiningTemplateError};
+        use crate::mining_service::{publish_active_mempool_work, MiningServiceError};
+        use crate::mining_template::MiningTemplateError;
         use crate::timestamp::TimestampValidationError;
         use crate::work_registry::NodeWorkRegistry;
 
