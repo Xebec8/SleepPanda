@@ -2147,6 +2147,51 @@ mod tests {
     }
 
     #[test]
+    fn accepted_non_mining_block_retains_unconfirmed_valid_mempool_entry() {
+        use crate::mining_service::{accept_block_with_mempool, build_active_coinbase, publish_active_work};
+        use crate::work_registry::NodeWorkRegistry;
+
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let confirmed = signed_mempool_test_transaction(&node);
+        let confirmed_id = pool.admit(&node, confirmed.clone()).unwrap();
+        let unconfirmed = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
+        let unconfirmed_id = pool.admit(&node, unconfirmed.clone()).unwrap();
+        let unconfirmed_size = pool.select(100_000)
+            .into_iter()
+            .find(|entry| entry.transaction_id() == unconfirmed_id)
+            .unwrap()
+            .encoded_size();
+        let original_tip = *node.active_tip();
+        let coinbase = build_active_coinbase(&node, 1_000, vec![0x51])
+            .unwrap()
+            .transaction;
+        let transactions = vec![coinbase, confirmed];
+        let timestamp = original_tip.timestamp + 1;
+        let registry = NodeWorkRegistry::default();
+        let work = publish_active_work(&node, &registry, &transactions, timestamp, timestamp, 1, 1)
+            .unwrap();
+
+        let (_connected, _journal_sequence, dropped) = accept_block_with_mempool(
+            &mut node,
+            &AcceptAll,
+            &work.header,
+            &transactions,
+            timestamp,
+            &mut pool,
+        )
+        .unwrap();
+
+        assert_eq!(dropped, vec![confirmed_id]);
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.total_bytes(), unconfirmed_size);
+        assert_eq!(pool.select(100_000)[0].transaction_id(), unconfirmed_id);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn rejected_non_mining_block_does_not_mutate_mempool() {
         use crate::mining_service::{accept_block_with_mempool, MiningServiceError};
 
