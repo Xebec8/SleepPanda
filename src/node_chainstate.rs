@@ -292,6 +292,10 @@ mod tests {
     use crate::transaction_hash::transaction_id;
     use crate::transaction_hash::TransactionEncodingLimits;
     use crate::utxo_store::ChainstateJournal;
+    use crate::mempool::{Mempool, MempoolLimits};
+    use crate::signing::build_signing_preimage;
+    use crate::spend_validation::SINGLE_KEY_LOCK_TAG;
+    use ed25519_dalek::{Signer, SigningKey};
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -810,4 +814,115 @@ mod tests {
         assert_eq!(node.utxos, before_utxos);
         fs::remove_dir_all(root).unwrap();
     }
+
+    fn mempool_test_node(root: &Path) -> NodeChainstate {
+        let active = IndexedBlock {
+            hash: [7; 32],
+            parent_hash: [0; 32],
+            height: 0,
+            timestamp: 1_700_000_000,
+            target: [0xff; 32],
+            cumulative_subsidy_issued: 0,
+        };
+        let mut index = BranchBlockIndex::new();
+        index.insert_genesis(active).unwrap();
+
+        let signing_key = SigningKey::from_bytes(&[0x19; 32]);
+        let mut locking_script = SINGLE_KEY_LOCK_TAG.to_vec();
+        locking_script.extend_from_slice(&signing_key.verifying_key().to_bytes());
+        let mut utxos = UtxoSet::new();
+        utxos
+            .insert_trusted(
+                crate::transaction::OutPoint {
+                    transaction_id: [0x11; 32],
+                    output_index: 0,
+                },
+                TxOutput {
+                    value: 10_000,
+                    locking_script,
+                },
+            )
+            .unwrap();
+
+        NodeChainstate {
+            block_store: BlockStore::open(root.join("blocks")).unwrap(),
+            journal_path: root.join("chainstate.wal"),
+            config: config(active.hash),
+            index,
+            active_tip: active,
+            utxos,
+            tip_undo: BlockUndo::default(),
+        }
+    }
+
+    fn signed_mempool_test_transaction(node: &NodeChainstate) -> Transaction {
+        let signing_key = SigningKey::from_bytes(&[0x19; 32]);
+        let mut transaction = Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: crate::transaction::OutPoint {
+                    transaction_id: [0x11; 32],
+                    output_index: 0,
+                },
+                unlocking_data: vec![0; crate::signature::ED25519_SIGNATURE_LENGTH],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput {
+                value: 9_000,
+                locking_script: vec![0x51],
+            }],
+            lock_time: 0,
+        };
+        let previous = &node.utxos().get(&transaction.inputs[0].previous_output).unwrap().output;
+        let preimage = build_signing_preimage(
+            &transaction,
+            0,
+            previous,
+            node.network_id(),
+        )
+        .unwrap();
+        transaction.inputs[0].unlocking_data = signing_key.sign(&preimage).to_bytes().to_vec();
+        transaction
+    }
+
+    #[test]
+    fn mempool_revalidation_retains_valid_entry_and_rebinds_tip() {
+        let root = root();
+        let node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let transaction = signed_mempool_test_transaction(&node);
+        let txid = pool.admit(&node, transaction).unwrap();
+
+        let mut updated_node = node;
+        updated_node.active_tip.hash = [8; 32];
+        updated_node.active_tip.height += 1;
+
+        assert!(pool.revalidate(&updated_node).is_empty());
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.active_tip_hash(), Some([8; 32]));
+        assert_eq!(pool.select(100_000)[0].transaction_id(), txid);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn mempool_revalidation_drops_transaction_confirmed_on_new_tip() {
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let transaction = signed_mempool_test_transaction(&node);
+        let txid = pool.admit(&node, transaction.clone()).unwrap();
+
+        node.utxos
+            .apply_transaction(&transaction, txid)
+            .unwrap();
+        node.active_tip.hash = [8; 32];
+        node.active_tip.height += 1;
+
+        assert_eq!(pool.revalidate(&node), vec![txid]);
+        assert!(pool.is_empty());
+        assert_eq!(pool.total_bytes(), 0);
+        assert_eq!(pool.active_tip_hash(), Some([8; 32]));
+        fs::remove_dir_all(root).unwrap();
+    }
+
 }
