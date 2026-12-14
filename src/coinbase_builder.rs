@@ -38,10 +38,10 @@ pub fn build_coinbase_transaction(
     payout_script: Vec<u8>,
     limits: TransactionEncodingLimits,
 ) -> Result<BuiltCoinbase, CoinbaseBuildError> {
-    let reward = maximum_block_reward(issued_subsidy, validated_fees)
-        .map_err(CoinbaseBuildError::Reward)?;
-    let reward = u64::try_from(reward)
-        .map_err(|_| CoinbaseBuildError::RewardDoesNotFitTransactionAmount)?;
+    let reward =
+        maximum_block_reward(issued_subsidy, validated_fees).map_err(CoinbaseBuildError::Reward)?;
+    let reward =
+        u64::try_from(reward).map_err(|_| CoinbaseBuildError::RewardDoesNotFitTransactionAmount)?;
 
     let transaction = Transaction {
         version: 1,
@@ -56,8 +56,8 @@ pub fn build_coinbase_transaction(
         }],
         lock_time: 0,
     };
-    let transaction_id = transaction_id(&transaction, limits)
-        .map_err(CoinbaseBuildError::TransactionHash)?;
+    let transaction_id =
+        transaction_id(&transaction, limits).map_err(CoinbaseBuildError::TransactionHash)?;
 
     Ok(BuiltCoinbase {
         transaction,
@@ -86,8 +86,14 @@ mod tests {
         let built = build_coinbase_transaction(0, 125_000, vec![0x51], limits()).unwrap();
         assert_eq!(built.reward, (INITIAL_SUBSIDY + 125_000) as u64);
         assert_eq!(built.transaction.outputs[0].value, built.reward);
-        assert_eq!(built.transaction.inputs[0].previous_output, COINBASE_NULL_OUTPOINT);
-        assert_eq!(built.transaction_id, transaction_id(&built.transaction, limits()).unwrap());
+        assert_eq!(
+            built.transaction.inputs[0].previous_output,
+            COINBASE_NULL_OUTPOINT
+        );
+        assert_eq!(
+            built.transaction_id,
+            transaction_id(&built.transaction, limits()).unwrap()
+        );
     }
 
     #[test]
@@ -123,7 +129,9 @@ mod tests {
         limits.max_locking_script_bytes = 0;
         assert!(matches!(
             build_coinbase_transaction(0, 0, vec![0x51], limits),
-            Err(CoinbaseBuildError::TransactionHash(TransactionHashError::ScriptTooLarge))
+            Err(CoinbaseBuildError::TransactionHash(
+                TransactionHashError::ScriptTooLarge
+            ))
         ));
     }
 }
