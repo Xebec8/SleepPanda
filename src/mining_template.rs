@@ -87,8 +87,7 @@ pub fn build_mining_work(
                 .map_err(MiningTemplateError::TransactionHash)?,
         );
     }
-    let merkle_root =
-        transaction_merkle_root(&txids).map_err(MiningTemplateError::Merkle)?;
+    let merkle_root = transaction_merkle_root(&txids).map_err(MiningTemplateError::Merkle)?;
 
     let header = BlockHeader {
         version: 1,
@@ -136,14 +135,16 @@ mod tests {
 
     fn index() -> BranchBlockIndex {
         let mut index = BranchBlockIndex::new();
-        index.insert_genesis(IndexedBlock {
-            hash: [7; 32],
-            parent_hash: [0; 32],
-            height: 0,
-            timestamp: 1_700_000_000,
-            target: [0xff; 32],
-            cumulative_subsidy_issued: 0,
-        }).unwrap();
+        index
+            .insert_genesis(IndexedBlock {
+                hash: [7; 32],
+                parent_hash: [0; 32],
+                height: 0,
+                timestamp: 1_700_000_000,
+                target: [0xff; 32],
+                cumulative_subsidy_issued: 0,
+            })
+            .unwrap();
         index
     }
 
@@ -155,7 +156,10 @@ mod tests {
                 unlocking_data: vec![],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput { value: 1, locking_script: vec![0x51] }],
+            outputs: vec![TxOutput {
+                value: 1,
+                locking_script: vec![0x51],
+            }],
             lock_time: 0,
         }
     }
@@ -163,23 +167,39 @@ mod tests {
     #[test]
     fn builds_work_from_parent_context_and_round_trips_protocol() {
         let work = build_mining_work(
-            &index(), &params(), [7; 32], &[coinbase()],
-            1_700_000_001, 1_700_000_001, 42, 10_000,
-        ).unwrap();
+            &index(),
+            &params(),
+            [7; 32],
+            &[coinbase()],
+            1_700_000_001,
+            1_700_000_001,
+            42,
+            10_000,
+        )
+        .unwrap();
         assert_eq!(work.job_id, 42);
         assert_eq!(work.header.previous_block_hash, [7; 32]);
         assert_eq!(work.header.target, [0xff; 32]);
         assert_eq!(work.key, vec![7; 32]);
-        assert_eq!(crate::work_protocol::decode_work(
-            &crate::work_protocol::encode_work(&work).unwrap()
-        ), Ok(work));
+        assert_eq!(
+            crate::work_protocol::decode_work(&crate::work_protocol::encode_work(&work).unwrap()),
+            Ok(work)
+        );
     }
 
     #[test]
     fn rejects_timestamp_not_after_parent_median() {
         assert!(matches!(
-            build_mining_work(&index(), &params(), [7; 32], &[coinbase()],
-                1_700_000_000, 1_700_000_000, 1, 1),
+            build_mining_work(
+                &index(),
+                &params(),
+                [7; 32],
+                &[coinbase()],
+                1_700_000_000,
+                1_700_000_000,
+                1,
+                1
+            ),
             Err(MiningTemplateError::Timestamp(
                 TimestampValidationError::MedianTimePastViolation { .. }
             ))
@@ -189,13 +209,29 @@ mod tests {
     #[test]
     fn rejects_zero_attempt_budget_and_empty_transactions() {
         assert_eq!(
-            build_mining_work(&index(), &params(), [7; 32], &[coinbase()],
-                1_700_000_001, 1_700_000_001, 1, 0),
+            build_mining_work(
+                &index(),
+                &params(),
+                [7; 32],
+                &[coinbase()],
+                1_700_000_001,
+                1_700_000_001,
+                1,
+                0
+            ),
             Err(MiningTemplateError::InvalidAttemptBudget)
         );
         assert!(matches!(
-            build_mining_work(&index(), &params(), [7; 32], &[],
-                1_700_000_001, 1_700_000_001, 1, 1),
+            build_mining_work(
+                &index(),
+                &params(),
+                [7; 32],
+                &[],
+                1_700_000_001,
+                1_700_000_001,
+                1,
+                1
+            ),
             Err(MiningTemplateError::InvalidTransactions(_))
         ));
     }
