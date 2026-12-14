@@ -914,6 +914,40 @@ mod tests {
     }
 
     #[test]
+    fn mempool_selection_breaks_equal_fee_rate_ties_by_transaction_id() {
+        let root = root();
+        let node = mempool_test_node(&root);
+        let first = signed_mempool_test_transaction_for(&node, [0x11; 32], 9_000);
+        let second = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
+        let mut forward = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let mut reverse = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+
+        let first_id = forward.admit(&node, first.clone()).unwrap();
+        let second_id = forward.admit(&node, second.clone()).unwrap();
+        reverse.admit(&node, second).unwrap();
+        reverse.admit(&node, first).unwrap();
+
+        let forward_ids: Vec<_> = forward
+            .select(100_000)
+            .into_iter()
+            .map(|entry| entry.transaction_id())
+            .collect();
+        let reverse_ids: Vec<_> = reverse
+            .select(100_000)
+            .into_iter()
+            .map(|entry| entry.transaction_id())
+            .collect();
+
+        assert_eq!(forward_ids, reverse_ids);
+        assert_eq!(forward_ids, {
+            let mut ids = vec![first_id, second_id];
+            ids.sort();
+            ids
+        });
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_selection_prioritizes_fee_rate_with_deterministic_ties() {
         let root = root();
         let node = mempool_test_node(&root);
