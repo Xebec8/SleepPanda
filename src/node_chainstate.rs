@@ -944,6 +944,31 @@ mod tests {
     }
 
     #[test]
+    fn mempool_clear_resets_entries_spent_bytes_and_tip_binding() {
+        let root = root();
+        let node = mempool_test_node(&root);
+        let transaction = signed_mempool_test_transaction(&node);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+
+        pool.admit(&node, transaction.clone()).unwrap();
+        assert_eq!(pool.len(), 1);
+        assert!(pool.total_bytes() > 0);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+
+        pool.clear();
+
+        assert_eq!(pool.len(), 0);
+        assert_eq!(pool.total_bytes(), 0);
+        assert_eq!(pool.active_tip_hash(), None);
+        assert!(pool.select(100_000).is_empty());
+
+        pool.admit(&node, transaction).unwrap();
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_capacity_rejection_preserves_existing_entries_and_accounting() {
         let root = root();
         let node = mempool_test_node(&root);
