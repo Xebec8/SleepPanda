@@ -1166,8 +1166,9 @@ mod tests {
         assert_eq!(pool.select(selected_size).len(), 1);
 
         let payout_script = vec![0x51];
-        let expected_coinbase =
-            build_active_coinbase(&node, 0, payout_script.clone()).unwrap().transaction;
+        let expected_coinbase = build_active_coinbase(&node, 0, payout_script.clone())
+            .unwrap()
+            .transaction;
         let coinbase_id = transaction_id(
             &expected_coinbase,
             node.validation_params().transaction_limits,
