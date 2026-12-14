@@ -1690,24 +1690,37 @@ mod tests {
         pool.admit(&node, signed_mempool_test_transaction(&node))
             .unwrap();
 
+        let registry = NodeWorkRegistry::default();
+        let parent_timestamp = node.active_tip.timestamp;
+        let published = publish_active_mempool_work(
+            &node,
+            &registry,
+            &pool,
+            vec![0x51],
+            100_000,
+            parent_timestamp + 1,
+            parent_timestamp + 1,
+            1,
+            1,
+        )
+        .unwrap();
+
         node.active_tip.hash = [8; 32];
         node.active_tip.height += 1;
-        let registry = NodeWorkRegistry::default();
-
         let result = publish_active_mempool_work(
             &node,
             &registry,
             &pool,
             vec![0x51],
             100_000,
-            node.active_tip.timestamp + 1,
-            node.active_tip.timestamp + 1,
-            1,
+            parent_timestamp + 2,
+            parent_timestamp + 2,
+            2,
             1,
         );
 
         assert!(matches!(result, Err(MiningServiceError::MempoolStale)));
-        assert!(registry.active_work().is_err());
+        assert_eq!(registry.active_work().unwrap(), published);
         assert_eq!(pool.len(), 1);
         fs::remove_dir_all(root).unwrap();
     }
