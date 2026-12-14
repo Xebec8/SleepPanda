@@ -12,7 +12,9 @@ use crate::coinbase_maturity::{validate_coinbase_maturity, CoinbaseMaturityError
 use crate::node_chainstate::NodeChainstate;
 use crate::spend_validation::{validate_input_authorizations, SpendAuthorizationError};
 use crate::transaction::{OutPoint, Transaction};
-use crate::transaction_hash::{authentication_id, transaction_id, TransactionEncodingLimits, TransactionHashError};
+use crate::transaction_hash::{
+    authentication_id, transaction_id, TransactionEncodingLimits, TransactionHashError,
+};
 use crate::utxo::UtxoError;
 
 /// Resource limits for the in-memory pool.
@@ -24,7 +26,10 @@ pub struct MempoolLimits {
 
 impl MempoolLimits {
     pub const fn new(max_transactions: usize, max_total_bytes: usize) -> Self {
-        Self { max_transactions, max_total_bytes }
+        Self {
+            max_transactions,
+            max_total_bytes,
+        }
     }
 }
 
@@ -39,11 +44,21 @@ pub struct MempoolEntry {
 }
 
 impl MempoolEntry {
-    pub fn transaction(&self) -> &Transaction { &self.transaction }
-    pub fn transaction_id(&self) -> [u8; 32] { self.transaction_id }
-    pub fn authentication_id(&self) -> [u8; 32] { self.authentication_id }
-    pub fn fee(&self) -> u64 { self.fee }
-    pub fn encoded_size(&self) -> usize { self.encoded_size }
+    pub fn transaction(&self) -> &Transaction {
+        &self.transaction
+    }
+    pub fn transaction_id(&self) -> [u8; 32] {
+        self.transaction_id
+    }
+    pub fn authentication_id(&self) -> [u8; 32] {
+        self.authentication_id
+    }
+    pub fn fee(&self) -> u64 {
+        self.fee
+    }
+    pub fn encoded_size(&self) -> usize {
+        self.encoded_size
+    }
 }
 
 /// Rejection reasons for transaction admission.
@@ -69,7 +84,9 @@ pub enum MempoolError {
 }
 
 impl From<TransactionHashError> for MempoolError {
-    fn from(error: TransactionHashError) -> Self { Self::TransactionHash(error) }
+    fn from(error: TransactionHashError) -> Self {
+        Self::TransactionHash(error)
+    }
 }
 
 /// Deterministic bounded pool. The BTreeMaps make iteration and eviction
@@ -97,10 +114,18 @@ impl Mempool {
         })
     }
 
-    pub fn len(&self) -> usize { self.entries.len() }
-    pub fn is_empty(&self) -> bool { self.entries.is_empty() }
-    pub fn total_bytes(&self) -> usize { self.total_bytes }
-    pub fn active_tip_hash(&self) -> Option<[u8; 32]> { self.active_tip }
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+    pub fn total_bytes(&self) -> usize {
+        self.total_bytes
+    }
+    pub fn active_tip_hash(&self) -> Option<[u8; 32]> {
+        self.active_tip
+    }
 
     /// Validate against the current active chainstate and atomically admit.
     /// No caller-supplied fee, transaction ID, or UTXO data is trusted.
@@ -116,11 +141,19 @@ impl Mempool {
         if transaction.version != 1 {
             return Err(MempoolError::UnsupportedVersion(transaction.version));
         }
-        if transaction.inputs.is_empty() { return Err(MempoolError::EmptyInputs); }
-        if transaction.outputs.is_empty() { return Err(MempoolError::EmptyOutputs); }
-        if transaction.lock_time != 0 { return Err(MempoolError::NonZeroLockTime); }
+        if transaction.inputs.is_empty() {
+            return Err(MempoolError::EmptyInputs);
+        }
+        if transaction.outputs.is_empty() {
+            return Err(MempoolError::EmptyOutputs);
+        }
+        if transaction.lock_time != 0 {
+            return Err(MempoolError::NonZeroLockTime);
+        }
         for (index, input) in transaction.inputs.iter().enumerate() {
-            if input.sequence != u32::MAX { return Err(MempoolError::NonFinalSequence(index)); }
+            if input.sequence != u32::MAX {
+                return Err(MempoolError::NonFinalSequence(index));
+            }
             if input.previous_output == COINBASE_NULL_OUTPOINT {
                 return Err(MempoolError::CoinbaseOutpoint(index));
             }
@@ -135,22 +168,38 @@ impl Mempool {
         if self.entries.contains_key(&txid) {
             return Err(MempoolError::DuplicateTransaction(txid));
         }
-        let encoded_size = transaction.serialize_with_max_bytes(limits.max_encoded_bytes)
-            .map_err(|_| MempoolError::TransactionHash(TransactionHashError::EncodedTransactionTooLarge))?
+        let encoded_size = transaction
+            .serialize_with_max_bytes(limits.max_encoded_bytes)
+            .map_err(|_| {
+                MempoolError::TransactionHash(TransactionHashError::EncodedTransactionTooLarge)
+            })?
             .len();
-        let next_count = self.entries.len().checked_add(1).ok_or(MempoolError::SizeOverflow)?;
-        let next_bytes = self.total_bytes.checked_add(encoded_size).ok_or(MempoolError::SizeOverflow)?;
+        let next_count = self
+            .entries
+            .len()
+            .checked_add(1)
+            .ok_or(MempoolError::SizeOverflow)?;
+        let next_bytes = self
+            .total_bytes
+            .checked_add(encoded_size)
+            .ok_or(MempoolError::SizeOverflow)?;
         if next_count > self.limits.max_transactions || next_bytes > self.limits.max_total_bytes {
             return Err(MempoolError::PoolFull);
         }
 
         let parent_hash = chainstate.active_tip().hash;
-        let candidate_height = chainstate.active_tip().height.checked_add(1)
+        let candidate_height = chainstate
+            .active_tip()
+            .height
+            .checked_add(1)
             .ok_or(MempoolError::SizeOverflow)?;
         let mut staged = chainstate.utxos().clone();
         for input in &transaction.inputs {
-            let utxo = staged.get(&input.previous_output)
-                .ok_or(MempoolError::StateTransition(UtxoError::MissingInput(input.previous_output)))?;
+            let utxo = staged
+                .get(&input.previous_output)
+                .ok_or(MempoolError::StateTransition(UtxoError::MissingInput(
+                    input.previous_output,
+                )))?;
             if !utxo.origin_metadata_known {
                 return Err(MempoolError::OriginMetadataUnknown(input.previous_output));
             }
