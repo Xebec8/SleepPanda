@@ -1632,6 +1632,72 @@ mod tests {
     }
 
     #[test]
+    fn accepted_block_revalidation_keeps_unconfirmed_valid_mempool_entries() {
+        use crate::mining_service::{
+            accept_miner_candidate_with_mempool, build_active_coinbase, publish_active_work,
+        };
+        use crate::pow_engine::PowEngine;
+        use crate::work_protocol::CandidateBlock;
+        use crate::work_registry::NodeWorkRegistry;
+
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let confirmed = signed_mempool_test_transaction(&node);
+        let confirmed_id = pool.admit(&node, confirmed.clone()).unwrap();
+        let unconfirmed = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
+        let unconfirmed_id = pool.admit(&node, unconfirmed.clone()).unwrap();
+        let unconfirmed_size = pool.total_bytes() - confirmed.encoded_size(
+            node.validation_params().transaction_limits,
+        ).unwrap();
+        let original_tip = *node.active_tip();
+
+        let coinbase = build_active_coinbase(&node, 1_000, vec![0x51])
+            .unwrap()
+            .transaction;
+        let transactions = vec![coinbase, confirmed];
+        let timestamp = original_tip.timestamp + 1;
+        let registry = NodeWorkRegistry::default();
+        let work = publish_active_work(&node, &registry, &transactions, timestamp, timestamp, 1, 1)
+            .unwrap();
+        let candidate = CandidateBlock {
+            job_id: work.job_id,
+            header: work.header.clone(),
+            digest: [1; 32],
+        };
+
+        struct AcceptAll;
+        impl PowEngine for AcceptAll {
+            type Error = std::convert::Infallible;
+
+            fn hash(&self, _key: &[u8], _input: &[u8]) -> Result<[u8; 32], Self::Error> {
+                Ok([1; 32])
+            }
+        }
+
+        let (accepted, dropped) = accept_miner_candidate_with_mempool(
+            &mut node,
+            &registry,
+            &AcceptAll,
+            &candidate,
+            &transactions,
+            timestamp,
+            &mut pool,
+        )
+        .unwrap();
+
+        assert_eq!(accepted.connected.height, 1);
+        assert_eq!(dropped, vec![confirmed_id]);
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.total_bytes(), unconfirmed_size);
+        assert_eq!(pool.select(100_000)[0].transaction_id(), unconfirmed_id);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        assert!(accepted.work_invalidated);
+        assert!(registry.active_work().is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_work_publication_includes_selected_transactions_and_validated_fees() {
         use crate::mining_service::{build_active_coinbase, publish_active_mempool_work};
         use crate::work_registry::NodeWorkRegistry;
