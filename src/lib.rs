@@ -16,6 +16,7 @@ pub mod chainstate_journal_reader;
 pub mod chainstate_transition;
 pub mod chainstate_v2_record;
 pub mod chainwork;
+pub mod coinbase_builder;
 pub mod coinbase_maturity;
 pub mod difficulty;
 pub mod header;
