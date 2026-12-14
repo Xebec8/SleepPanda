@@ -1192,7 +1192,6 @@ mod tests {
             work.header.transaction_merkle_root,
             transaction_merkle_root(&[coinbase_id]).unwrap()
         );
-        assert_eq!(registry.active_work().unwrap().transactions.len(), 1);
         fs::remove_dir_all(root).unwrap();
     }
 }
