@@ -2562,6 +2562,36 @@ mod tests {
     }
 
     #[test]
+    fn mempool_selection_is_read_only_for_pool_accounting_and_conflicts() {
+        let root = root();
+        let node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let transaction = signed_mempool_test_transaction(&node);
+        let txid = pool.admit(&node, transaction).unwrap();
+        let bytes_before_selection = pool.total_bytes();
+        let tip_before_selection = pool.active_tip_hash();
+
+        let first_selection = pool.select(100_000);
+        let second_selection = pool.select(100_000);
+
+        assert_eq!(first_selection, second_selection);
+        assert_eq!(first_selection.len(), 1);
+        assert_eq!(first_selection[0].transaction_id(), txid);
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.total_bytes(), bytes_before_selection);
+        assert_eq!(pool.active_tip_hash(), tip_before_selection);
+
+        let conflicting = signed_mempool_test_transaction_for(&node, [0x11; 32], 8_000);
+        assert!(matches!(
+            pool.admit(&node, conflicting),
+            Err(crate::mempool::MempoolError::ConflictingInput(_))
+        ));
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.total_bytes(), bytes_before_selection);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_selection_respects_exact_transaction_byte_budget() {
         use crate::mining_service::{build_active_coinbase, publish_active_mempool_work};
         use crate::work_registry::NodeWorkRegistry;
