@@ -1350,6 +1350,93 @@ mod tests {
     }
 
     #[test]
+    fn mempool_revalidation_retains_mature_coinbase_spend_when_origin_is_shared() {
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let genesis = node.active_tip;
+
+        let shared_origin = IndexedBlock {
+            hash: [0xf0; 32],
+            parent_hash: genesis.hash,
+            height: 1,
+            timestamp: genesis.timestamp + 1,
+            target: [0xff; 32],
+            cumulative_subsidy_issued: 0,
+        };
+        node.index.insert_validated_child(shared_origin).unwrap();
+
+        let mut old_parent = shared_origin;
+        for height in 2..=100u64 {
+            let block = IndexedBlock {
+                hash: [height as u8 + 20; 32],
+                parent_hash: old_parent.hash,
+                height,
+                timestamp: genesis.timestamp + height,
+                target: [0xff; 32],
+                cumulative_subsidy_issued: 0,
+            };
+            node.index.insert_validated_child(block).unwrap();
+            old_parent = block;
+        }
+        node.active_tip = old_parent;
+
+        let outpoint = crate::transaction::OutPoint {
+            transaction_id: [0x11; 32],
+            output_index: 0,
+        };
+        let signing_key = SigningKey::from_bytes(&[0x19; 32]);
+        let mut locking_script = SINGLE_KEY_LOCK_TAG.to_vec();
+        locking_script.extend_from_slice(&signing_key.verifying_key().to_bytes());
+        let mut replacement_utxos = UtxoSet::new();
+        replacement_utxos
+            .insert_trusted_with_coinbase_origin(
+                outpoint,
+                TxOutput {
+                    value: 10_000,
+                    locking_script,
+                },
+                crate::utxo::CoinbaseOrigin {
+                    block_hash: shared_origin.hash,
+                    height: shared_origin.height,
+                },
+            )
+            .unwrap();
+        node.utxos = replacement_utxos;
+
+        let transaction = signed_mempool_test_transaction(&node);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let txid = pool.admit(&node, transaction).unwrap();
+        let original_bytes = pool.total_bytes();
+        assert_eq!(pool.len(), 1);
+        assert!(original_bytes > 0);
+        assert_eq!(pool.active_tip_hash(), Some(old_parent.hash));
+
+        // Reorganize after the coinbase origin: the origin remains an ancestor
+        // of the new tip, so its mature spend must remain valid.
+        let mut fork_parent = shared_origin;
+        for height in 2..=100u64 {
+            let block = IndexedBlock {
+                hash: [height as u8 + 130; 32],
+                parent_hash: fork_parent.hash,
+                height,
+                timestamp: genesis.timestamp + height + 1_000,
+                target: [0xff; 32],
+                cumulative_subsidy_issued: 0,
+            };
+            node.index.insert_validated_child(block).unwrap();
+            fork_parent = block;
+        }
+        node.active_tip = fork_parent;
+
+        assert!(pool.revalidate(&node).is_empty());
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.total_bytes(), original_bytes);
+        assert_eq!(pool.active_tip_hash(), Some(fork_parent.hash));
+        assert_eq!(pool.select(100_000)[0].transaction_id(), txid);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_revalidation_drops_entries_with_unknown_origin_metadata() {
         let root = root();
         let mut node = mempool_test_node(&root);
