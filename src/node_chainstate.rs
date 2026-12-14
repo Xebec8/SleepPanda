@@ -1192,8 +1192,7 @@ mod tests {
         let node = mempool_test_node(&root);
         let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
 
-        let mut missing_input =
-            signed_mempool_test_transaction_for(&node, [0x11; 32], 9_000);
+        let mut missing_input = signed_mempool_test_transaction_for(&node, [0x11; 32], 9_000);
         missing_input.inputs[0].previous_output.transaction_id = [0x13; 32];
         assert!(matches!(
             pool.admit(&node, missing_input),
