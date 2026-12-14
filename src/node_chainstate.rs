@@ -1048,6 +1048,47 @@ mod tests {
     }
 
     #[test]
+    fn mempool_revalidation_drops_conflicting_entries_deterministically() {
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let first = signed_mempool_test_transaction_for(&node, [0x11; 32], 9_000);
+        let second = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
+        let first_id = pool.admit(&node, first).unwrap();
+        let second_id = pool.admit(&node, second).unwrap();
+        assert_eq!(pool.len(), 2);
+
+        let active = *node.active_tip();
+        let mut replacement_utxos = node.utxos().clone();
+        replacement_utxos
+            .insert_trusted(
+                crate::transaction::OutPoint {
+                    transaction_id: [0x13; 32],
+                    output_index: 0,
+                },
+                TxOutput {
+                    value: 10_000,
+                    locking_script: {
+                        let signing_key = SigningKey::from_bytes(&[0x19; 32]);
+                        let mut script = SINGLE_KEY_LOCK_TAG.to_vec();
+                        script.extend_from_slice(&signing_key.verifying_key().to_bytes());
+                        script
+                    },
+                },
+            )
+            .unwrap();
+        node.utxos = replacement_utxos;
+        node.active_tip.hash = [0x08; 32];
+
+        let dropped = pool.revalidate(&node);
+        assert_eq!(dropped, vec![first_id, second_id].into_iter().collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>());
+        assert!(pool.is_empty());
+        assert_eq!(pool.total_bytes(), 0);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_stale_chain_rejection_preserves_existing_entries_and_accounting() {
         let root = root();
         let mut node = mempool_test_node(&root);
