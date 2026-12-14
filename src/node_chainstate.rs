@@ -1442,6 +1442,65 @@ mod tests {
     }
 
     #[test]
+    fn mempool_selection_skips_oversized_high_fee_rate_entry_and_continues() {
+        let root = root();
+        let node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+
+        let smaller = signed_mempool_test_transaction_for(&node, [0x11; 32], 9_000);
+        let smaller_id = pool.admit(&node, smaller).unwrap();
+
+        let signing_key = SigningKey::from_bytes(&[0x19; 32]);
+        let mut larger = Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: crate::transaction::OutPoint {
+                    transaction_id: [0x12; 32],
+                    output_index: 0,
+                },
+                unlocking_data: vec![0; crate::signature::ED25519_SIGNATURE_LENGTH],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput {
+                value: 1_000,
+                locking_script: vec![0x51; 256],
+            }],
+            lock_time: 0,
+        };
+        let previous = &node
+            .utxos()
+            .get(&larger.inputs[0].previous_output)
+            .unwrap()
+            .output;
+        let preimage =
+            build_signing_preimage(&larger, 0, previous, node.network_id()).unwrap();
+        larger.inputs[0].unlocking_data = signing_key.sign(&preimage).to_bytes().to_vec();
+        let larger_id = pool.admit(&node, larger).unwrap();
+
+        let smaller_size = pool
+            .select(100_000)
+            .into_iter()
+            .find(|entry| entry.transaction_id() == smaller_id)
+            .unwrap()
+            .encoded_size();
+        let larger_entry = pool
+            .select(100_000)
+            .into_iter()
+            .find(|entry| entry.transaction_id() == larger_id)
+            .unwrap();
+        assert!(larger_entry.encoded_size() > smaller_size);
+        assert!(
+            u128::from(larger_entry.fee()) * smaller_size as u128
+                > 1_000u128 * larger_entry.encoded_size() as u128
+        );
+
+        let selected = pool.select(smaller_size);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].transaction_id(), smaller_id);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_selection_respects_exact_transaction_byte_budget() {
         use crate::mining_service::{build_active_coinbase, publish_active_mempool_work};
         use crate::work_registry::NodeWorkRegistry;
