@@ -1148,4 +1148,51 @@ mod tests {
         assert_eq!(pool.active_tip_hash(), Some([8; 32]));
         fs::remove_dir_all(root).unwrap();
     }
+
+    #[test]
+    fn mempool_selection_respects_exact_transaction_byte_budget() {
+        use crate::mining_service::{build_active_coinbase, publish_active_mempool_work};
+        use crate::work_registry::NodeWorkRegistry;
+
+        let root = root();
+        let node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let transaction = signed_mempool_test_transaction(&node);
+        pool.admit(&node, transaction).unwrap();
+
+        let selected_size = pool.select(100_000)[0].encoded_size();
+        assert!(pool.select(0).is_empty());
+        assert!(pool.select(selected_size - 1).is_empty());
+        assert_eq!(pool.select(selected_size).len(), 1);
+
+        let payout_script = vec![0x51];
+        let expected_coinbase =
+            build_active_coinbase(&node, 0, payout_script.clone()).unwrap().transaction;
+        let coinbase_id = transaction_id(
+            &expected_coinbase,
+            node.validation_params().transaction_limits,
+        )
+        .unwrap();
+        let registry = NodeWorkRegistry::default();
+        let timestamp = node.active_tip().timestamp + 1;
+        let work = publish_active_mempool_work(
+            &node,
+            &registry,
+            &pool,
+            payout_script,
+            selected_size - 1,
+            timestamp,
+            timestamp,
+            43,
+            1,
+        )
+        .unwrap();
+
+        assert_eq!(
+            work.header.transaction_merkle_root,
+            transaction_merkle_root(&[coinbase_id]).unwrap()
+        );
+        assert_eq!(registry.active_work().unwrap().transactions.len(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
 }
