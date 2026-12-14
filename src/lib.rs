@@ -21,6 +21,7 @@ pub mod coinbase_maturity;
 pub mod difficulty;
 pub mod header;
 pub mod merkle;
+pub mod mempool;
 pub mod miner;
 pub mod mining_service;
 pub mod mining_template;
