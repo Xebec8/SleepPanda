@@ -1174,6 +1174,19 @@ mod tests {
     }
 
     #[test]
+    fn mempool_rejects_zero_resource_limits() {
+        assert!(matches!(
+            Mempool::new(MempoolLimits::new(0, 100_000)),
+            Err(crate::mempool::MempoolError::InvalidLimits)
+        ));
+        assert!(matches!(
+            Mempool::new(MempoolLimits::new(10, 0)),
+            Err(crate::mempool::MempoolError::InvalidLimits)
+        ));
+        assert!(Mempool::new(MempoolLimits::new(1, 1)).is_ok());
+    }
+
+    #[test]
     fn rejected_authorization_preserves_mempool_state_and_spent_inputs() {
         let root = root();
         let node = mempool_test_node(&root);
