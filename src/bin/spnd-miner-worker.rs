@@ -7,9 +7,7 @@
 
 use sleeppanda_consensus::miner::{mine_nonce_range, MinedHeader};
 use sleeppanda_consensus::randomx::RandomXEngine;
-use sleeppanda_consensus::work_protocol::{
-    decode_work, encode_candidate, CandidateBlock,
-};
+use sleeppanda_consensus::work_protocol::{decode_work, encode_candidate, CandidateBlock};
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
