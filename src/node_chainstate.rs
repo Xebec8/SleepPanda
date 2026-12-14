@@ -2488,6 +2488,7 @@ mod tests {
         let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
         let transaction = signed_mempool_test_transaction(&node);
         let txid = pool.admit(&node, transaction).unwrap();
+        assert_eq!(pool.select(100_000)[0].fee(), 1_000);
 
         let mut updated_node = node;
         updated_node.active_tip.hash = [8; 32];
@@ -2496,7 +2497,9 @@ mod tests {
         assert!(pool.revalidate(&updated_node).is_empty());
         assert_eq!(pool.len(), 1);
         assert_eq!(pool.active_tip_hash(), Some([8; 32]));
-        assert_eq!(pool.select(100_000)[0].transaction_id(), txid);
+        let retained = pool.select(100_000);
+        assert_eq!(retained[0].transaction_id(), txid);
+        assert_eq!(retained[0].fee(), 1_000);
         fs::remove_dir_all(root).unwrap();
     }
 
