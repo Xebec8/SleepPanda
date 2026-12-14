@@ -249,6 +249,11 @@ impl NodeChainstate {
         Ok((connected, sequence))
     }
 
+    /// Trusted consensus parameters used by this chainstate instance.
+    pub fn validation_params(&self) -> &BlockValidationParams {
+        &self.config.validation
+    }
+
     /// Current active tip metadata.
     pub fn active_tip(&self) -> &IndexedBlock {
         &self.active_tip
