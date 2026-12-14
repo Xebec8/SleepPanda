@@ -5,10 +5,12 @@
 //! mempool, coinbase construction, or persistence for job IDs.
 
 use crate::block_validation::ConnectedBlock;
+use crate::coinbase_builder::{build_coinbase_transaction, BuiltCoinbase, CoinbaseBuildError};
 use crate::mining_template::{build_mining_work, MiningTemplateError};
 use crate::node_chainstate::{NodeChainstate, NodeChainstateError};
 use crate::pow_engine::PowEngine;
 use crate::transaction::Transaction;
+use crate::transaction_hash::TransactionEncodingLimits;
 use crate::work_protocol::{CandidateBlock, MiningWork};
 use crate::work_registry::{NodeWorkRegistry, WorkRegistryError};
 use std::convert::Infallible;
@@ -17,6 +19,7 @@ use std::convert::Infallible;
 #[derive(Debug)]
 pub enum MiningServiceError {
     Template(MiningTemplateError),
+    Coinbase(CoinbaseBuildError),
     Registry(WorkRegistryError),
     Chainstate(NodeChainstateError<Infallible>),
 }
@@ -29,6 +32,28 @@ pub struct AcceptedMinerBlock {
     /// False only if the registry lock was poisoned after the block commit.
     /// The chainstate remains authoritative and rejects old-parent work.
     pub work_invalidated: bool,
+}
+
+/// Build the coinbase using cumulative subsidy recorded by the validated
+/// active tip and fees calculated by trusted transaction validation.
+///
+/// This deliberately does not accept a miner-supplied subsidy or infer fees
+/// from unvalidated transactions. The payout script is selected by trusted
+/// wallet/node policy.
+pub fn build_active_coinbase(
+    chainstate: &NodeChainstate,
+    validated_fees: u64,
+    payout_script: Vec<u8>,
+) -> Result<BuiltCoinbase, MiningServiceError> {
+    let issued_subsidy = chainstate.active_tip().cumulative_subsidy_issued;
+    let limits: TransactionEncodingLimits = chainstate.validation_params().transaction_limits;
+    build_coinbase_transaction(
+        issued_subsidy,
+        u128::from(validated_fees),
+        payout_script,
+        limits,
+    )
+    .map_err(MiningServiceError::Coinbase)
 }
 
 /// Build and publish work against the node's current active tip.
