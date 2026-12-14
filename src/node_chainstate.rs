@@ -1713,6 +1713,62 @@ mod tests {
     }
 
     #[test]
+    fn failed_mempool_work_build_preserves_active_job() {
+        use crate::mining_service::{
+            publish_active_mempool_work, MiningServiceError,
+        };
+        use crate::mining_template::{MiningTemplateError};
+        use crate::timestamp::TimestampValidationError;
+        use crate::work_registry::NodeWorkRegistry;
+
+        let root = root();
+        let node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        pool.admit(&node, signed_mempool_test_transaction(&node))
+            .unwrap();
+        let registry = NodeWorkRegistry::default();
+        let parent_timestamp = node.active_tip().timestamp;
+
+        let published = publish_active_mempool_work(
+            &node,
+            &registry,
+            &pool,
+            vec![0x51],
+            100_000,
+            parent_timestamp + 1,
+            parent_timestamp + 1,
+            1,
+            1,
+        )
+        .unwrap();
+        assert_eq!(registry.active_work().unwrap(), published);
+
+        let result = publish_active_mempool_work(
+            &node,
+            &registry,
+            &pool,
+            vec![0x51],
+            100_000,
+            parent_timestamp,
+            parent_timestamp + 1,
+            2,
+            1,
+        );
+
+        assert!(matches!(
+            result,
+            Err(MiningServiceError::Template(
+                MiningTemplateError::Timestamp(
+                    TimestampValidationError::MedianTimePastViolation { .. }
+                )
+            ))
+        ));
+        assert_eq!(registry.active_work().unwrap(), published);
+        assert_eq!(pool.len(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_revalidation_retains_valid_entry_and_rebinds_tip() {
         let root = root();
         let node = mempool_test_node(&root);
