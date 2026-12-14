@@ -2442,6 +2442,50 @@ mod tests {
     }
 
     #[test]
+    fn mempool_revalidation_recalculates_fee_from_new_chainstate() {
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let transaction = signed_mempool_test_transaction(&node);
+        let txid = pool.admit(&node, transaction).unwrap();
+        let original = pool.select(100_000).into_iter().next().unwrap();
+        assert_eq!(original.fee(), 1_000);
+        let original_size = original.encoded_size();
+
+        // The same signed spend remains valid, but its input value changes
+        // in the replacement chainstate, so its derived fee must change too.
+        let signing_key = SigningKey::from_bytes(&[0x19; 32]);
+        let mut locking_script = SINGLE_KEY_LOCK_TAG.to_vec();
+        locking_script.extend_from_slice(&signing_key.verifying_key().to_bytes());
+        let mut replacement_utxos = UtxoSet::new();
+        replacement_utxos
+            .insert_trusted(
+                crate::transaction::OutPoint {
+                    transaction_id: [0x11; 32],
+                    output_index: 0,
+                },
+                TxOutput {
+                    value: 9_500,
+                    locking_script,
+                },
+            )
+            .unwrap();
+        node.utxos = replacement_utxos;
+        node.active_tip.hash = [0x08; 32];
+        node.active_tip.height += 1;
+
+        assert!(pool.revalidate(&node).is_empty());
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.total_bytes(), original_size);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        let refreshed = pool.select(100_000).into_iter().next().unwrap();
+        assert_eq!(refreshed.transaction_id(), txid);
+        assert_eq!(refreshed.fee(), 500);
+        assert_eq!(refreshed.encoded_size(), original_size);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_revalidation_retains_valid_entry_and_rebinds_tip() {
         let root = root();
         let node = mempool_test_node(&root);
