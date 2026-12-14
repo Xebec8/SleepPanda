@@ -886,9 +886,7 @@ mod tests {
 
     #[test]
     fn rejected_miner_candidate_does_not_mutate_mempool() {
-        use crate::mining_service::{
-            accept_miner_candidate_with_mempool, MiningServiceError,
-        };
+        use crate::mining_service::{accept_miner_candidate_with_mempool, MiningServiceError};
         use crate::pow_engine::PowEngine;
         use crate::work_protocol::{CandidateBlock, MiningWork};
         use crate::work_registry::NodeWorkRegistry;
@@ -945,9 +943,7 @@ mod tests {
         assert!(matches!(
             result,
             Err(MiningServiceError::Chainstate(
-                NodeChainstateError::Validation(
-                    BlockValidationError::UnsupportedHeaderVersion(2)
-                )
+                NodeChainstateError::Validation(BlockValidationError::UnsupportedHeaderVersion(2))
             ))
         ));
         assert_eq!(*node.active_tip(), original_tip);
