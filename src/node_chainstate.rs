@@ -1136,6 +1136,64 @@ mod tests {
     }
 
     #[test]
+    fn mempool_admission_accepts_coinbase_spend_at_exact_maturity_height() {
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let genesis = node.active_tip;
+        let mut parent = genesis;
+
+        for height in 1..100u64 {
+            let hash_byte = height as u8 + 20;
+            let block = IndexedBlock {
+                hash: [hash_byte; 32],
+                parent_hash: parent.hash,
+                height,
+                timestamp: genesis.timestamp + height,
+                target: [0xff; 32],
+                cumulative_subsidy_issued: 0,
+            };
+            node.index.insert_validated_child(block).unwrap();
+            parent = block;
+        }
+        node.active_tip = parent;
+
+        let outpoint = crate::transaction::OutPoint {
+            transaction_id: [0x11; 32],
+            output_index: 0,
+        };
+        let signing_key = SigningKey::from_bytes(&[0x19; 32]);
+        let mut locking_script = SINGLE_KEY_LOCK_TAG.to_vec();
+        locking_script.extend_from_slice(&signing_key.verifying_key().to_bytes());
+        let mut replacement_utxos = UtxoSet::new();
+        replacement_utxos
+            .insert_trusted_with_coinbase_origin(
+                outpoint,
+                TxOutput {
+                    value: 10_000,
+                    locking_script,
+                },
+                crate::utxo::CoinbaseOrigin {
+                    block_hash: genesis.hash,
+                    height: 0,
+                },
+            )
+            .unwrap();
+        node.utxos = replacement_utxos;
+
+        let transaction = signed_mempool_test_transaction(&node);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+
+        let txid = pool.admit(&node, transaction).unwrap();
+
+        assert_eq!(node.active_tip().height + 1, 100);
+        assert_eq!(pool.len(), 1);
+        assert!(pool.total_bytes() > 0);
+        assert_eq!(pool.select(100_000)[0].transaction_id(), txid);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_revalidation_drops_entries_with_unknown_origin_metadata() {
         let root = root();
         let mut node = mempool_test_node(&root);
