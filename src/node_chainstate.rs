@@ -844,9 +844,21 @@ mod tests {
             )
             .unwrap();
 
+        let journal_path = root.join("chainstate.wal");
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal_path,
+            ChainTip {
+                height: active.height,
+                hash: active.hash,
+                cumulative_subsidy_issued: active.cumulative_subsidy_issued,
+            },
+            &utxos,
+        )
+        .unwrap();
+
         NodeChainstate {
             block_store: BlockStore::open(root.join("blocks")).unwrap(),
-            journal_path: root.join("chainstate.wal"),
+            journal_path,
             config: config(active.hash),
             index,
             active_tip: active,
