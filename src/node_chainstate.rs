@@ -1146,8 +1146,7 @@ mod tests {
         let existing_id = pool.admit(&node, existing).unwrap();
         let original_bytes = pool.total_bytes();
 
-        let insufficient_fee =
-            signed_mempool_test_transaction_for(&node, [0x12; 32], 10_001);
+        let insufficient_fee = signed_mempool_test_transaction_for(&node, [0x12; 32], 10_001);
         assert!(matches!(
             pool.admit(&node, insufficient_fee),
             Err(crate::mempool::MempoolError::StateTransition(
