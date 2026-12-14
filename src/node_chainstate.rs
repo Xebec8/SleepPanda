@@ -971,6 +971,7 @@ mod tests {
         let node = mempool_test_node(&root);
         let first = signed_mempool_test_transaction_for(&node, [0x11; 32], 9_000);
         let second = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
+        let conflicting = signed_mempool_test_transaction_for(&node, [0x12; 32], 8_999);
         let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
 
         let first_id = pool.admit(&node, first.clone()).unwrap();
@@ -992,7 +993,7 @@ mod tests {
         assert_eq!(selected.len(), 1);
         assert_eq!(selected[0].transaction_id(), second_id);
         assert!(matches!(
-            pool.admit(&node, second),
+            pool.admit(&node, conflicting),
             Err(crate::mempool::MempoolError::ConflictingInput(_))
         ));
 
