@@ -1048,6 +1048,43 @@ mod tests {
     }
 
     #[test]
+    fn mempool_revalidation_drops_entries_with_invalidated_authorization() {
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let transaction = signed_mempool_test_transaction(&node);
+        let txid = pool.admit(&node, transaction).unwrap();
+        assert_eq!(pool.len(), 1);
+        assert!(pool.total_bytes() > 0);
+
+        let replacement_key = SigningKey::from_bytes(&[0x20; 32]);
+        let mut replacement_script = SINGLE_KEY_LOCK_TAG.to_vec();
+        replacement_script.extend_from_slice(&replacement_key.verifying_key().to_bytes());
+        let mut replacement_utxos = UtxoSet::new();
+        replacement_utxos
+            .insert_trusted(
+                crate::transaction::OutPoint {
+                    transaction_id: [0x11; 32],
+                    output_index: 0,
+                },
+                TxOutput {
+                    value: 10_000,
+                    locking_script: replacement_script,
+                },
+            )
+            .unwrap();
+        node.utxos = replacement_utxos;
+        node.active_tip.hash = [0x0a; 32];
+        node.active_tip.height += 1;
+
+        assert_eq!(pool.revalidate(&node), vec![txid]);
+        assert!(pool.is_empty());
+        assert_eq!(pool.total_bytes(), 0);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_revalidation_drops_conflicting_entries_deterministically() {
         let root = root();
         let mut node = mempool_test_node(&root);
