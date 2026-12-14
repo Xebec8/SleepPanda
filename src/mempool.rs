@@ -159,6 +159,15 @@ impl Mempool {
             }
         }
 
+        let mut seen_inputs = BTreeSet::new();
+        for input in &transaction.inputs {
+            if !seen_inputs.insert(input.previous_output) {
+                return Err(MempoolError::StateTransition(UtxoError::DuplicateInput(
+                    input.previous_output,
+                )));
+            }
+        }
+
         let limits: TransactionEncodingLimits = chainstate.validation_params().transaction_limits;
         let txid = transaction_id(&transaction, limits)?;
         let authid = authentication_id(&transaction, limits)?;
