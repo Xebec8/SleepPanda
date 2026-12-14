@@ -2442,18 +2442,18 @@ mod tests {
     }
 
     #[test]
-    fn mempool_revalidation_recalculates_fee_from_new_chainstate() {
+    fn mempool_revalidation_drops_spend_when_previous_output_value_changes() {
         let root = root();
         let mut node = mempool_test_node(&root);
         let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
         let transaction = signed_mempool_test_transaction(&node);
         let txid = pool.admit(&node, transaction).unwrap();
-        let original = pool.select(100_000).into_iter().next().unwrap();
-        assert_eq!(original.fee(), 1_000);
-        let original_size = original.encoded_size();
+        assert_eq!(pool.select(100_000)[0].fee(), 1_000);
+        assert!(pool.total_bytes() > 0);
 
-        // The same signed spend remains valid, but its input value changes
-        // in the replacement chainstate, so its derived fee must change too.
+        // The signature commits to the previous output, including its value.
+        // A replacement chain with a different value at this outpoint must
+        // therefore invalidate the old spend rather than refresh its fee.
         let signing_key = SigningKey::from_bytes(&[0x19; 32]);
         let mut locking_script = SINGLE_KEY_LOCK_TAG.to_vec();
         locking_script.extend_from_slice(&signing_key.verifying_key().to_bytes());
@@ -2474,66 +2474,10 @@ mod tests {
         node.active_tip.hash = [0x08; 32];
         node.active_tip.height += 1;
 
-        assert!(pool.revalidate(&node).is_empty());
-        assert_eq!(pool.len(), 1);
-        assert_eq!(pool.total_bytes(), original_size);
+        assert_eq!(pool.revalidate(&node), vec![txid]);
+        assert!(pool.is_empty());
+        assert_eq!(pool.total_bytes(), 0);
         assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
-        let refreshed = pool.select(100_000).into_iter().next().unwrap();
-        assert_eq!(refreshed.transaction_id(), txid);
-        assert_eq!(refreshed.fee(), 500);
-        assert_eq!(refreshed.encoded_size(), original_size);
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn mempool_revalidation_updates_fee_rate_selection_order() {
-        let root = root();
-        let mut node = mempool_test_node(&root);
-        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
-        let first = signed_mempool_test_transaction_for(&node, [0x11; 32], 9_000);
-        let second = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
-        let first_id = pool.admit(&node, first).unwrap();
-        let second_id = pool.admit(&node, second).unwrap();
-
-        let signing_key = SigningKey::from_bytes(&[0x19; 32]);
-        let mut locking_script = SINGLE_KEY_LOCK_TAG.to_vec();
-        locking_script.extend_from_slice(&signing_key.verifying_key().to_bytes());
-        let mut replacement_utxos = UtxoSet::new();
-        replacement_utxos
-            .insert_trusted(
-                crate::transaction::OutPoint {
-                    transaction_id: [0x11; 32],
-                    output_index: 0,
-                },
-                TxOutput {
-                    value: 9_500,
-                    locking_script: locking_script.clone(),
-                },
-            )
-            .unwrap();
-        replacement_utxos
-            .insert_trusted(
-                crate::transaction::OutPoint {
-                    transaction_id: [0x12; 32],
-                    output_index: 0,
-                },
-                TxOutput {
-                    value: 12_000,
-                    locking_script,
-                },
-            )
-            .unwrap();
-        node.utxos = replacement_utxos;
-        node.active_tip.hash = [0x0a; 32];
-        node.active_tip.height += 1;
-
-        assert!(pool.revalidate(&node).is_empty());
-        let selected = pool.select(100_000);
-        assert_eq!(selected.len(), 2);
-        assert_eq!(selected[0].transaction_id(), second_id);
-        assert_eq!(selected[0].fee(), 3_000);
-        assert_eq!(selected[1].transaction_id(), first_id);
-        assert_eq!(selected[1].fee(), 500);
         fs::remove_dir_all(root).unwrap();
     }
 
