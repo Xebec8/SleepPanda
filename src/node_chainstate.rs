@@ -300,8 +300,7 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn root() -> PathBuf {
-        static ROOT_COUNTER: std::sync::atomic::AtomicU64 =
-            std::sync::atomic::AtomicU64::new(0);
+        static ROOT_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
