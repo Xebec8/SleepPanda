@@ -1048,6 +1048,29 @@ mod tests {
     }
 
     #[test]
+    fn mempool_stale_chain_rejection_preserves_existing_entries_and_accounting() {
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let existing = signed_mempool_test_transaction_for(&node, [0x11; 32], 9_000);
+        let existing_id = pool.admit(&node, existing).unwrap();
+        let original_bytes = pool.total_bytes();
+        let original_tip = pool.active_tip_hash();
+
+        node.active_tip.hash = [0x08; 32];
+        let candidate = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
+        assert!(matches!(
+            pool.admit(&node, candidate),
+            Err(crate::mempool::MempoolError::StaleChain)
+        ));
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.total_bytes(), original_bytes);
+        assert_eq!(pool.active_tip_hash(), original_tip);
+        assert_eq!(pool.select(100_000)[0].transaction_id(), existing_id);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_duplicate_admission_preserves_existing_entry_and_accounting() {
         let root = root();
         let node = mempool_test_node(&root);
