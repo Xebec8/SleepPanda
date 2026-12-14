@@ -966,6 +966,43 @@ mod tests {
     }
 
     #[test]
+    fn mempool_remove_confirmed_preserves_other_entries_and_spent_inputs() {
+        let root = root();
+        let node = mempool_test_node(&root);
+        let first = signed_mempool_test_transaction_for(&node, [0x11; 32], 9_000);
+        let second = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+
+        let first_id = pool.admit(&node, first.clone()).unwrap();
+        let second_id = pool.admit(&node, second.clone()).unwrap();
+        let original_bytes = pool.total_bytes();
+        let second_size = pool
+            .select(100_000)
+            .into_iter()
+            .find(|entry| entry.transaction_id() == second_id)
+            .unwrap()
+            .encoded_size();
+
+        pool.remove_confirmed(&[first_id]);
+
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.total_bytes(), second_size);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        let selected = pool.select(100_000);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].transaction_id(), second_id);
+        assert!(matches!(
+            pool.admit(&node, second),
+            Err(crate::mempool::MempoolError::ConflictingInput(_))
+        ));
+
+        assert_eq!(pool.admit(&node, first).unwrap(), first_id);
+        assert_eq!(pool.len(), 2);
+        assert_eq!(pool.total_bytes(), original_bytes);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_clear_resets_entries_spent_bytes_and_tip_binding() {
         let root = root();
         let node = mempool_test_node(&root);
