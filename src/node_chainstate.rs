@@ -1047,6 +1047,29 @@ mod tests {
     }
 
     #[test]
+    fn mempool_duplicate_admission_preserves_existing_entry_and_accounting() {
+        let root = root();
+        let node = mempool_test_node(&root);
+        let transaction = signed_mempool_test_transaction(&node);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let txid = pool.admit(&node, transaction.clone()).unwrap();
+        let original_bytes = pool.total_bytes();
+
+        assert!(matches!(
+            pool.admit(&node, transaction),
+            Err(crate::mempool::MempoolError::DuplicateTransaction(duplicate_id))
+                if duplicate_id == txid
+        ));
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.total_bytes(), original_bytes);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        let selected = pool.select(100_000);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].transaction_id(), txid);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_capacity_rejection_preserves_existing_entries_and_accounting() {
         let root = root();
         let node = mempool_test_node(&root);
