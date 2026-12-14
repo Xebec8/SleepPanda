@@ -873,7 +873,11 @@ mod tests {
             }],
             lock_time: 0,
         };
-        let previous = &node.utxos().get(&transaction.inputs[0].previous_output).unwrap().output;
+        let previous = &node
+            .utxos()
+            .get(&transaction.inputs[0].previous_output)
+            .unwrap()
+            .output;
         let preimage = build_signing_preimage(
             &transaction,
             0,
@@ -912,9 +916,7 @@ mod tests {
         let transaction = signed_mempool_test_transaction(&node);
         let txid = pool.admit(&node, transaction.clone()).unwrap();
 
-        node.utxos
-            .apply_transaction(&transaction, txid)
-            .unwrap();
+        node.utxos.apply_transaction(&transaction, txid).unwrap();
         node.active_tip.hash = [8; 32];
         node.active_tip.height += 1;
 
