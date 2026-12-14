@@ -157,9 +157,6 @@ impl Mempool {
             if input.previous_output == COINBASE_NULL_OUTPOINT {
                 return Err(MempoolError::CoinbaseOutpoint(index));
             }
-            if self.spent.contains(&input.previous_output) {
-                return Err(MempoolError::ConflictingInput(input.previous_output));
-            }
         }
 
         let limits: TransactionEncodingLimits = chainstate.validation_params().transaction_limits;
@@ -167,6 +164,11 @@ impl Mempool {
         let authid = authentication_id(&transaction, limits)?;
         if self.entries.contains_key(&txid) {
             return Err(MempoolError::DuplicateTransaction(txid));
+        }
+        for input in &transaction.inputs {
+            if self.spent.contains(&input.previous_output) {
+                return Err(MempoolError::ConflictingInput(input.previous_output));
+            }
         }
         let encoded_size = transaction
             .serialize_with_max_bytes(limits.max_encoded_bytes)
