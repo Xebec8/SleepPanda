@@ -1647,9 +1647,12 @@ mod tests {
         let confirmed_id = pool.admit(&node, confirmed.clone()).unwrap();
         let unconfirmed = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
         let unconfirmed_id = pool.admit(&node, unconfirmed.clone()).unwrap();
-        let unconfirmed_size = pool.total_bytes() - confirmed.encoded_size(
-            node.validation_params().transaction_limits,
-        ).unwrap();
+        let unconfirmed_size = pool
+            .select(100_000)
+            .into_iter()
+            .find(|entry| entry.transaction_id() == unconfirmed_id)
+            .unwrap()
+            .encoded_size();
         let original_tip = *node.active_tip();
 
         let coinbase = build_active_coinbase(&node, 1_000, vec![0x51])
