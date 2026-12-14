@@ -261,6 +261,37 @@ impl Mempool {
         selected
     }
 
+    /// Revalidate every entry against the latest active chain state.
+    ///
+    /// Transactions that were confirmed, became invalid, or conflict with the
+    /// new UTXO set are dropped. Remaining transactions are re-admitted through
+    /// the normal validation path, which refreshes their derived fees and binds
+    /// the pool to the new active tip. The returned IDs are in deterministic
+    /// transaction-ID order. Unconfirmed-parent packages remain unsupported.
+    pub fn revalidate(&mut self, chainstate: &NodeChainstate) -> Vec<[u8; 32]> {
+        let mut refreshed = Self {
+            limits: self.limits,
+            entries: BTreeMap::new(),
+            spent: BTreeSet::new(),
+            total_bytes: 0,
+            active_tip: None,
+        };
+        let mut dropped = Vec::new();
+
+        for entry in self.entries.values() {
+            let txid = entry.transaction_id;
+            if refreshed
+                .admit(chainstate, entry.transaction.clone())
+                .is_err()
+            {
+                dropped.push(txid);
+            }
+        }
+
+        *self = refreshed;
+        dropped
+    }
+
     /// Remove entries included in a connected block. Other entries are retained
     /// for now; callers should rebuild/revalidate the pool after chain changes.
     pub fn remove_confirmed(&mut self, confirmed: &[[u8; 32]]) {
