@@ -276,6 +276,10 @@ impl Mempool {
             total_bytes: 0,
             active_tip: None,
         };
+        // Bind even an empty refreshed pool to the new chain tip. Otherwise
+        // removing the final stale/confirmed entry would leave the pool
+        // unbound and allow callers to mistake it for a fresh pool.
+        refreshed.active_tip = Some(chainstate.active_tip().hash);
         let mut dropped = Vec::new();
 
         for entry in self.entries.values() {
