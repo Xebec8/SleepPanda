@@ -2157,7 +2157,7 @@ mod tests {
         let txid = pool.admit(&node, transaction).unwrap();
         let original_tip = *node.active_tip();
         let original_bytes = pool.total_bytes();
-        let mut header = BlockHeader {
+        let header = BlockHeader {
             version: 2,
             previous_block_hash: original_tip.hash,
             transaction_merkle_root: [3; 32],
