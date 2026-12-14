@@ -300,12 +300,15 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn root() -> PathBuf {
+        static ROOT_COUNTER: std::sync::atomic::AtomicU64 =
+            std::sync::atomic::AtomicU64::new(0);
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
+        let counter = ROOT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         std::env::temp_dir().join(format!(
-            "spnd-node-chainstate-{}-{stamp}",
+            "spnd-node-chainstate-{}-{stamp}-{counter}",
             std::process::id()
         ))
     }
