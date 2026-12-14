@@ -156,21 +156,35 @@ impl Mempool {
             }
             if let Some(origin) = utxo.coinbase_origin {
                 validate_coinbase_maturity(
-                    chainstate.index(), &origin.block_hash, &parent_hash, candidate_height,
-                ).map_err(MempoolError::CoinbaseMaturity)?;
+                    chainstate.index(),
+                    &origin.block_hash,
+                    &parent_hash,
+                    candidate_height,
+                )
+                .map_err(MempoolError::CoinbaseMaturity)?;
             }
         }
         validate_input_authorizations(&transaction, &staged, chainstate.network_id())
             .map_err(MempoolError::Authorization)?;
-        let fee = staged.apply_transaction(&transaction, txid)
+        let fee = staged
+            .apply_transaction(&transaction, txid)
             .map_err(MempoolError::StateTransition)?;
 
-        for input in &transaction.inputs { self.spent.insert(input.previous_output); }
+        for input in &transaction.inputs {
+            self.spent.insert(input.previous_output);
+        }
         self.total_bytes = next_bytes;
         self.active_tip = Some(current_tip);
-        self.entries.insert(txid, MempoolEntry {
-            transaction, transaction_id: txid, authentication_id: authid, fee, encoded_size,
-        });
+        self.entries.insert(
+            txid,
+            MempoolEntry {
+                transaction,
+                transaction_id: txid,
+                authentication_id: authid,
+                fee,
+                encoded_size,
+            },
+        );
         Ok(txid)
     }
 
@@ -181,7 +195,9 @@ impl Mempool {
         entries.sort_by(|a, b| {
             let left = u128::from(a.fee) * b.encoded_size as u128;
             let right = u128::from(b.fee) * a.encoded_size as u128;
-            right.cmp(&left).then_with(|| a.transaction_id.cmp(&b.transaction_id))
+            right
+                .cmp(&left)
+                .then_with(|| a.transaction_id.cmp(&b.transaction_id))
         });
         let mut selected = Vec::new();
         let mut used = 0usize;
@@ -202,7 +218,9 @@ impl Mempool {
         for txid in confirmed {
             if let Some(entry) = self.entries.remove(txid) {
                 self.total_bytes = self.total_bytes.saturating_sub(entry.encoded_size);
-                for input in &entry.transaction.inputs { self.spent.remove(&input.previous_output); }
+                for input in &entry.transaction.inputs {
+                    self.spent.remove(&input.previous_output);
+                }
             }
         }
     }
