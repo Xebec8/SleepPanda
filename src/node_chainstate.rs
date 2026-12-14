@@ -1046,10 +1046,9 @@ mod tests {
         assert_eq!(selected[0].fee(), 1_000);
 
         let payout_script = vec![0x51];
-        let expected_coinbase =
-            build_active_coinbase(&node, 1_000, payout_script.clone())
-                .unwrap()
-                .transaction;
+        let expected_coinbase = build_active_coinbase(&node, 1_000, payout_script.clone())
+            .unwrap()
+            .transaction;
         let coinbase_id = transaction_id(
             &expected_coinbase,
             node.validation_params().transaction_limits,
