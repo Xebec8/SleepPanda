@@ -10,7 +10,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::block_transactions::COINBASE_NULL_OUTPOINT;
 use crate::coinbase_maturity::{validate_coinbase_maturity, CoinbaseMaturityError};
 use crate::node_chainstate::NodeChainstate;
-use crate::signing::NETWORK_ID_LENGTH;
 use crate::spend_validation::{validate_input_authorizations, SpendAuthorizationError};
 use crate::transaction::{OutPoint, Transaction};
 use crate::transaction_hash::{authentication_id, transaction_id, TransactionEncodingLimits, TransactionHashError};
@@ -153,7 +152,7 @@ impl Mempool {
                 ).map_err(MempoolError::CoinbaseMaturity)?;
             }
         }
-        validate_input_authorizations(&transaction, &staged, &chainstate.network_id())
+        validate_input_authorizations(&transaction, &staged, chainstate.network_id())
             .map_err(MempoolError::Authorization)?;
         let fee = staged.apply_transaction(&transaction, txid)
             .map_err(MempoolError::StateTransition)?;
