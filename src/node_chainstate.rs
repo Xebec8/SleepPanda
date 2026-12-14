@@ -1093,8 +1093,14 @@ mod tests {
         let valid = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
         let valid_id = pool.admit(&node, valid).unwrap();
         assert_eq!(pool.len(), 2);
-        assert_eq!(pool.total_bytes(), original_bytes + pool.select(100_000)[1].encoded_size());
-        assert!(pool.select(100_000).iter().any(|entry| entry.transaction_id() == valid_id));
+        assert_eq!(
+            pool.total_bytes(),
+            original_bytes + pool.select(100_000)[1].encoded_size()
+        );
+        assert!(pool
+            .select(100_000)
+            .iter()
+            .any(|entry| entry.transaction_id() == valid_id));
         fs::remove_dir_all(root).unwrap();
     }
 
