@@ -133,6 +133,33 @@ pub fn publish_active_mempool_work(
     )
 }
 
+/// Accept a miner candidate and refresh the mempool after the block commits.
+///
+/// The returned transaction IDs are entries dropped during revalidation. This
+/// includes transactions confirmed by the new block and transactions invalidated
+/// by its UTXO changes. The underlying candidate acceptance remains identical to
+/// `accept_miner_candidate` and still performs full consensus validation.
+pub fn accept_miner_candidate_with_mempool<E: PowEngine>(
+    chainstate: &mut NodeChainstate,
+    registry: &NodeWorkRegistry,
+    engine: &E,
+    candidate: &CandidateBlock,
+    transactions: &[Transaction],
+    adjusted_time: u64,
+    mempool: &mut Mempool,
+) -> Result<(AcceptedMinerBlock, Vec<[u8; 32]>), MiningServiceError> {
+    let accepted = accept_miner_candidate(
+        chainstate,
+        registry,
+        engine,
+        candidate,
+        transactions,
+        adjusted_time,
+    )?;
+    let dropped_transactions = mempool.revalidate(chainstate);
+    Ok((accepted, dropped_transactions))
+}
+
 /// Recheck a miner response, connect its complete block body, then invalidate
 /// the consumed work snapshot. Full contextual validation and RandomX PoW are
 /// repeated by NodeChainstate::accept_block; registry validation alone never
