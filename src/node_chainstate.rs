@@ -287,14 +287,14 @@ mod tests {
     use crate::block_index::IndexedBlock;
     use crate::chainstate_transition::ChainTip;
     use crate::header::BlockHeader;
+    use crate::mempool::{Mempool, MempoolLimits};
     use crate::merkle::transaction_merkle_root;
     use crate::transaction::{Transaction, TxInput, TxOutput};
     use crate::transaction_hash::transaction_id;
     use crate::transaction_hash::TransactionEncodingLimits;
-    use crate::utxo_store::ChainstateJournal;
-    use crate::mempool::{Mempool, MempoolLimits};
     use crate::signing::build_signing_preimage;
     use crate::spend_validation::SINGLE_KEY_LOCK_TAG;
+    use crate::utxo_store::ChainstateJournal;
     use ed25519_dalek::{Signer, SigningKey};
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -878,13 +878,8 @@ mod tests {
             .get(&transaction.inputs[0].previous_output)
             .unwrap()
             .output;
-        let preimage = build_signing_preimage(
-            &transaction,
-            0,
-            previous,
-            node.network_id(),
-        )
-        .unwrap();
+        let preimage =
+            build_signing_preimage(&transaction, 0, previous, node.network_id()).unwrap();
         transaction.inputs[0].unlocking_data = signing_key.sign(&preimage).to_bytes().to_vec();
         transaction
     }
