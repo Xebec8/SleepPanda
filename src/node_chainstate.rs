@@ -1399,6 +1399,30 @@ mod tests {
     }
 
     #[test]
+    fn mempool_revalidation_drops_multiple_confirmed_entries_in_transaction_id_order() {
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let first = signed_mempool_test_transaction_for(&node, [0x11; 32], 9_000);
+        let second = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let first_id = pool.admit(&node, first.clone()).unwrap();
+        let second_id = pool.admit(&node, second.clone()).unwrap();
+
+        node.utxos.apply_transaction(&first, first_id).unwrap();
+        node.utxos.apply_transaction(&second, second_id).unwrap();
+        node.active_tip.hash = [8; 32];
+        node.active_tip.height += 1;
+
+        let mut expected_dropped = vec![first_id, second_id];
+        expected_dropped.sort();
+        assert_eq!(pool.revalidate(&node), expected_dropped);
+        assert!(pool.is_empty());
+        assert_eq!(pool.total_bytes(), 0);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_revalidation_drops_transaction_confirmed_on_new_tip() {
         let root = root();
         let mut node = mempool_test_node(&root);
