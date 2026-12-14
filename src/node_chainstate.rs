@@ -1048,6 +1048,47 @@ mod tests {
     }
 
     #[test]
+    fn mempool_admission_rejects_unknown_origin_metadata_without_mutation() {
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let outpoint = crate::transaction::OutPoint {
+            transaction_id: [0x11; 32],
+            output_index: 0,
+        };
+        let mut replacement_utxos = UtxoSet::new();
+        replacement_utxos
+            .insert_legacy_unknown_origin(
+                outpoint,
+                TxOutput {
+                    value: 10_000,
+                    locking_script: {
+                        let signing_key = SigningKey::from_bytes(&[0x19; 32]);
+                        let mut script = SINGLE_KEY_LOCK_TAG.to_vec();
+                        script.extend_from_slice(&signing_key.verifying_key().to_bytes());
+                        script
+                    },
+                },
+            )
+            .unwrap();
+        node.utxos = replacement_utxos;
+
+        let transaction = signed_mempool_test_transaction(&node);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+
+        assert_eq!(
+            pool.admit(&node, transaction),
+            Err(crate::mempool::MempoolError::OriginMetadataUnknown(
+                outpoint
+            ))
+        );
+        assert!(pool.is_empty());
+        assert_eq!(pool.total_bytes(), 0);
+        assert_eq!(pool.active_tip_hash(), None);
+        assert!(pool.select(100_000).is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_revalidation_drops_entries_with_unknown_origin_metadata() {
         let root = root();
         let mut node = mempool_test_node(&root);
