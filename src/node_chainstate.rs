@@ -990,16 +990,8 @@ mod tests {
         let transactions = vec![coinbase, transaction];
         let timestamp = original_tip.timestamp + 1;
         let registry = NodeWorkRegistry::default();
-        let work = publish_active_work(
-            &node,
-            &registry,
-            &transactions,
-            timestamp,
-            timestamp,
-            1,
-            1,
-        )
-        .unwrap();
+        let work = publish_active_work(&node, &registry, &transactions, timestamp, timestamp, 1, 1)
+            .unwrap();
         let candidate = CandidateBlock {
             job_id: work.job_id,
             header: work.header.clone(),
