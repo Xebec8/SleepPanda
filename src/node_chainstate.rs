@@ -1031,6 +1031,39 @@ mod tests {
     }
 
     #[test]
+    fn mempool_work_publication_rejects_stale_pool_without_publishing_work() {
+        use crate::mining_service::{publish_active_mempool_work, MiningServiceError};
+        use crate::work_registry::NodeWorkRegistry;
+
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        pool.admit(&node, signed_mempool_test_transaction(&node))
+            .unwrap();
+
+        node.active_tip.hash = [8; 32];
+        node.active_tip.height += 1;
+        let registry = NodeWorkRegistry::default();
+
+        let result = publish_active_mempool_work(
+            &node,
+            &registry,
+            &pool,
+            vec![0x51],
+            100_000,
+            node.active_tip.timestamp + 1,
+            node.active_tip.timestamp + 1,
+            1,
+            1,
+        );
+
+        assert!(matches!(result, Err(MiningServiceError::MempoolStale)));
+        assert!(registry.active_work().is_err());
+        assert_eq!(pool.len(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_revalidation_retains_valid_entry_and_rebinds_tip() {
         let root = root();
         let node = mempool_test_node(&root);
