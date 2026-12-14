@@ -1187,6 +1187,33 @@ mod tests {
     }
 
     #[test]
+    fn failed_first_admission_does_not_bind_empty_mempool_to_chain_tip() {
+        let root = root();
+        let node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+
+        let mut missing_input =
+            signed_mempool_test_transaction_for(&node, [0x11; 32], 9_000);
+        missing_input.inputs[0].previous_output.transaction_id = [0x13; 32];
+        assert!(matches!(
+            pool.admit(&node, missing_input),
+            Err(crate::mempool::MempoolError::StateTransition(
+                crate::utxo::UtxoError::MissingInput(_)
+            ))
+        ));
+        assert!(pool.is_empty());
+        assert_eq!(pool.total_bytes(), 0);
+        assert_eq!(pool.active_tip_hash(), None);
+
+        let valid = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
+        let valid_id = pool.admit(&node, valid).unwrap();
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        assert_eq!(pool.select(100_000)[0].transaction_id(), valid_id);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn rejected_authorization_preserves_mempool_state_and_spent_inputs() {
         let root = root();
         let node = mempool_test_node(&root);
