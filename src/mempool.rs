@@ -13,7 +13,7 @@ use crate::node_chainstate::NodeChainstate;
 use crate::spend_validation::{validate_input_authorizations, SpendAuthorizationError};
 use crate::transaction::{OutPoint, Transaction};
 use crate::transaction_hash::{authentication_id, transaction_id, TransactionEncodingLimits, TransactionHashError};
-use crate::utxo::{UtxoError, UtxoSet};
+use crate::utxo::UtxoError;
 
 /// Resource limits for the in-memory pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
