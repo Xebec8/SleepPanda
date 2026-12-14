@@ -5,6 +5,7 @@
 //! mempool, coinbase construction, or persistence for job IDs.
 
 use crate::block_validation::ConnectedBlock;
+use crate::header::BlockHeader;
 use crate::coinbase_builder::{build_coinbase_transaction, BuiltCoinbase, CoinbaseBuildError};
 use crate::mempool::Mempool;
 use crate::mining_template::{build_mining_work, MiningTemplateError};
@@ -158,6 +159,26 @@ pub fn accept_miner_candidate_with_mempool<E: PowEngine>(
     )?;
     let dropped_transactions = mempool.revalidate(chainstate);
     Ok((accepted, dropped_transactions))
+}
+
+/// Accept a validated active-chain extension from a non-mining ingestion path,
+/// then rebuild the mempool against the newly committed chainstate.
+///
+/// Callers should use this boundary for externally received blocks whenever a
+/// mempool is present. Failed validation leaves the mempool untouched.
+pub fn accept_block_with_mempool<E: PowEngine>(
+    chainstate: &mut NodeChainstate,
+    engine: &E,
+    header: &BlockHeader,
+    transactions: &[Transaction],
+    adjusted_time: u64,
+    mempool: &mut Mempool,
+) -> Result<(ConnectedBlock, u64, Vec<[u8; 32]>), MiningServiceError> {
+    let (connected, journal_sequence) = chainstate
+        .accept_block(engine, header, transactions, adjusted_time)
+        .map_err(MiningServiceError::Chainstate)?;
+    let dropped_transactions = mempool.revalidate(chainstate);
+    Ok((connected, journal_sequence, dropped_transactions))
 }
 
 /// Recheck a miner response, connect its complete block body, then invalidate
