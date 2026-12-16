@@ -2938,6 +2938,30 @@ mod tests {
     }
 
     #[test]
+    fn reorganize_to_rejects_active_tip_without_mutating_chainstate() {
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let active_tip = *node.active_tip();
+        let active_utxos = node.utxos.clone();
+        let active_index = node.index.clone();
+        let active_undo = node.tip_undo.clone();
+
+        let result = node.reorganize_to(&AcceptAll, &active_tip.hash, active_tip.timestamp + 1);
+
+        assert!(matches!(
+            result,
+            Err(NodeChainstateError::Reorganization(
+                ReorganizationCommitError::Stage(ReorganizationStageError::PlanMismatch)
+            ))
+        ));
+        assert_eq!(*node.active_tip(), active_tip);
+        assert_eq!(node.utxos(), &active_utxos);
+        assert_eq!(node.index, active_index);
+        assert_eq!(node.tip_undo(), &active_undo);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_selection_respects_exact_transaction_byte_budget() {
         use crate::mining_service::{build_active_coinbase, publish_active_mempool_work};
         use crate::work_registry::NodeWorkRegistry;
