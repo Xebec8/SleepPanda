@@ -276,7 +276,6 @@ impl Mempool {
     pub fn select(&self, max_bytes: usize) -> Vec<MempoolEntry> {
         let mut remaining: BTreeMap<[u8; 32], MempoolEntry> = self.entries.clone();
         let mut ordered = Vec::new();
-        let mut emitted = BTreeSet::new();
         while !remaining.is_empty() {
             let mut ready: Vec<[u8; 32]> = remaining.iter().filter_map(|(txid, entry)| {
                 let has_unemitted_parent = entry.transaction.inputs.iter().any(|input|
@@ -293,7 +292,6 @@ impl Mempool {
             });
             for txid in ready {
                 if let Some(entry) = remaining.remove(&txid) {
-                    emitted.insert(txid);
                     ordered.push(entry);
                 }
             }
