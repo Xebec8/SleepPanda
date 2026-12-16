@@ -3031,11 +3031,8 @@ mod tests {
         let active_header = BlockHeader {
             version: 1,
             previous_block_hash: genesis.hash,
-            transaction_merkle_root: transaction_merkle_root(&[
-                active_txid,
-                disconnected_spend_id,
-            ])
-            .unwrap(),
+            transaction_merkle_root: transaction_merkle_root(&[active_txid, disconnected_spend_id])
+                .unwrap(),
             timestamp: genesis.timestamp + 1,
             target: [0xff; 32],
             nonce: 1,
@@ -3120,15 +3117,14 @@ mod tests {
             .unwrap();
 
         let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
-        let (plan, sequence, dropped) =
-            crate::mining_service::reorganize_to_with_mempool(
-                &mut node,
-                &NoncePow,
-                &side_two_hash,
-                genesis.timestamp + 100,
-                &mut pool,
-            )
-            .unwrap();
+        let (plan, sequence, dropped) = crate::mining_service::reorganize_to_with_mempool(
+            &mut node,
+            &NoncePow,
+            &side_two_hash,
+            genesis.timestamp + 100,
+            &mut pool,
+        )
+        .unwrap();
         assert!(dropped.is_empty());
         assert_eq!(pool.len(), 1);
         assert_eq!(pool.active_tip_hash(), Some(side_two_hash));
