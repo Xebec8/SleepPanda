@@ -3028,11 +3028,33 @@ mod tests {
         let disconnected_spend = signed_mempool_test_transaction(&node);
         let disconnected_spend_id =
             transaction_id(&disconnected_spend, validation().transaction_limits).unwrap();
+        let disconnected_child = Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: crate::transaction::OutPoint {
+                    transaction_id: disconnected_spend_id,
+                    output_index: 0,
+                },
+                unlocking_data: vec![],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput {
+                value: 8_000,
+                locking_script: vec![0x51],
+            }],
+            lock_time: 0,
+        };
+        let disconnected_child_id =
+            transaction_id(&disconnected_child, validation().transaction_limits).unwrap();
         let active_header = BlockHeader {
             version: 1,
             previous_block_hash: genesis.hash,
-            transaction_merkle_root: transaction_merkle_root(&[active_txid, disconnected_spend_id])
-                .unwrap(),
+            transaction_merkle_root: transaction_merkle_root(&[
+                active_txid,
+                disconnected_spend_id,
+                disconnected_child_id,
+            ])
+            .unwrap(),
             timestamp: genesis.timestamp + 1,
             target: [0xff; 32],
             nonce: 1,
@@ -3040,7 +3062,11 @@ mod tests {
         node.accept_block(
             &NoncePow,
             &active_header,
-            &[active_coinbase, disconnected_spend.clone()],
+            &[
+                active_coinbase,
+                disconnected_spend.clone(),
+                disconnected_child.clone(),
+            ],
             genesis.timestamp + 100,
         )
         .unwrap();
@@ -3126,12 +3152,12 @@ mod tests {
         )
         .unwrap();
         assert!(dropped.is_empty());
-        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.len(), 2);
         assert_eq!(pool.active_tip_hash(), Some(side_two_hash));
-        assert_eq!(
-            pool.select(100_000)[0].transaction_id(),
-            disconnected_spend_id
-        );
+        let recovered_package = pool.select(100_000);
+        assert_eq!(recovered_package.len(), 2);
+        assert_eq!(recovered_package[0].transaction_id(), disconnected_spend_id);
+        assert_eq!(recovered_package[1].transaction_id(), disconnected_child_id);
         assert_eq!(plan.common_ancestor, genesis.hash);
         assert_eq!(plan.disconnect, vec![active_hash]);
         assert_eq!(plan.connect, vec![side_one_hash, side_two_hash]);
