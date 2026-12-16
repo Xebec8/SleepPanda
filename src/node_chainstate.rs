@@ -3606,6 +3606,33 @@ mod tests {
         assert_eq!(node.tip_undo(), &active_undo);
         assert_ne!(node.index(), &active_index);
 
+        // Re-admitting the same validated block must fail as a duplicate
+        // without changing the published index or active chainstate.
+        let before_duplicate_index = node.index().clone();
+        let before_duplicate_tip = *node.active_tip();
+        let before_duplicate_utxos = node.utxos().clone();
+        let before_duplicate_undo = node.tip_undo().clone();
+        let duplicate = node.accept_side_branch_block(
+            &NoncePow,
+            &side_header,
+            &[side_coinbase],
+            side_header.timestamp,
+        );
+        assert!(matches!(
+            duplicate,
+            Err(NodeChainstateError::SideBranchStage(
+                ReorganizationStageError::Connect(ReorganizationBlockError::Validation(
+                    BlockValidationError::BlockIndex(
+                        crate::block_index::BlockIndexError::DuplicateBlock
+                    )
+                ))
+            ))
+        ));
+        assert_eq!(node.index(), &before_duplicate_index);
+        assert_eq!(*node.active_tip(), before_duplicate_tip);
+        assert_eq!(node.utxos(), &before_duplicate_utxos);
+        assert_eq!(node.tip_undo(), &before_duplicate_undo);
+
         // A malformed candidate must not publish either a body or an index
         // entry, and must leave the active chainstate untouched.
         let rejected_coinbase = make_coinbase(3);
