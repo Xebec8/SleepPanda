@@ -7,8 +7,8 @@
 //! journal transition, and requires the candidate to extend the active tip.
 //!
 //! This is not yet a complete node: networking, mempool, template construction,
-//! fork-choice/reorganization execution, and concrete network genesis
-//! configuration remain outside this module.
+//! peer networking, mempool orchestration, template construction, and
+//! concrete network genesis configuration remain outside this module.
 
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
@@ -27,8 +27,8 @@ use crate::reorganization::{
     select_and_plan_reorganization, stage_and_commit_from_journal, ReorganizationCommitError,
     ReorganizationPlan, ReorganizationPlanError, ReorganizationStageError,
 };
-use crate::utxo_store::UtxoStoreError;
 use crate::signing::NETWORK_ID_LENGTH;
+use crate::utxo_store::UtxoStoreError;
 use crate::transaction::Transaction;
 use crate::utxo::{BlockUndo, UtxoSet};
 
@@ -226,6 +226,12 @@ impl NodeChainstate {
             }
             NodeChainstateError::ActiveTipMissingAfterCommit => {
                 NodeChainstateError::ActiveTipMissingAfterCommit
+            }
+            NodeChainstateError::Reorganization(error) => {
+                NodeChainstateError::Reorganization(error)
+            }
+            NodeChainstateError::ReorganizationStoreLock(error) => {
+                NodeChainstateError::ReorganizationStoreLock(error)
             }
         })
     }
