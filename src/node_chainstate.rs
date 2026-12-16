@@ -2962,6 +2962,186 @@ mod tests {
     }
 
     #[test]
+    fn reorganize_to_disconnects_active_branch_and_recovers_replacement_branch() {
+        struct NoncePow;
+        impl crate::pow_engine::PowEngine for NoncePow {
+            type Error = std::convert::Infallible;
+
+            fn hash(&self, _key: &[u8], input: &[u8]) -> Result<[u8; 32], Self::Error> {
+                let nonce = u64::from_le_bytes(input[108..116].try_into().unwrap());
+                Ok([nonce as u8; 32])
+            }
+        }
+
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let genesis = *node.active_tip();
+        let initial_utxos = node.utxos().clone();
+        node.block_store
+            .put_block(&genesis.hash, &genesis_block(), limits())
+            .unwrap();
+
+        let make_coinbase = |lock_time| Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: crate::block_transactions::COINBASE_NULL_OUTPOINT,
+                unlocking_data: vec![],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput {
+                value: 500_000_000,
+                locking_script: vec![0x51],
+            }],
+            lock_time,
+        };
+
+        // Establish a real active branch that the replacement must disconnect.
+        let active_coinbase = make_coinbase(1);
+        let active_txid =
+            transaction_id(&active_coinbase, validation().transaction_limits).unwrap();
+        let active_header = BlockHeader {
+            version: 1,
+            previous_block_hash: genesis.hash,
+            transaction_merkle_root: transaction_merkle_root(&[active_txid]).unwrap(),
+            timestamp: genesis.timestamp + 1,
+            target: [0xff; 32],
+            nonce: 1,
+        };
+        node.accept_block(&NoncePow, &active_header, &[active_coinbase], genesis.timestamp + 100)
+            .unwrap();
+        let active_hash = [1; 32];
+        let active_outpoint = crate::transaction::OutPoint {
+            transaction_id: active_txid,
+            output_index: 0,
+        };
+        assert!(node.utxos().get(&active_outpoint).is_some());
+
+        // Build a two-block competing branch from genesis, giving it more work.
+        let side_one = make_coinbase(2);
+        let side_one_id = transaction_id(&side_one, validation().transaction_limits).unwrap();
+        let side_one_header = BlockHeader {
+            version: 1,
+            previous_block_hash: genesis.hash,
+            transaction_merkle_root: transaction_merkle_root(&[side_one_id]).unwrap(),
+            timestamp: genesis.timestamp + 1,
+            target: [0xff; 32],
+            nonce: 2,
+        };
+        let side_one_hash = [2; 32];
+        node.block_store
+            .put_block(
+                &side_one_hash,
+                &Block {
+                    header: side_one_header.clone(),
+                    transactions: vec![side_one.serialize().unwrap()],
+                },
+                limits(),
+            )
+            .unwrap();
+        node.index
+            .insert_validated_child(IndexedBlock {
+                hash: side_one_hash,
+                parent_hash: genesis.hash,
+                height: 1,
+                timestamp: side_one_header.timestamp,
+                target: side_one_header.target,
+                cumulative_subsidy_issued: 500_000_000,
+            })
+            .unwrap();
+
+        let side_two = make_coinbase(3);
+        let side_two_id = transaction_id(&side_two, validation().transaction_limits).unwrap();
+        let side_two_header = BlockHeader {
+            version: 1,
+            previous_block_hash: side_one_hash,
+            transaction_merkle_root: transaction_merkle_root(&[side_two_id]).unwrap(),
+            timestamp: genesis.timestamp + 2,
+            target: [0xff; 32],
+            nonce: 3,
+        };
+        let side_two_hash = [3; 32];
+        node.block_store
+            .put_block(
+                &side_two_hash,
+                &Block {
+                    header: side_two_header.clone(),
+                    transactions: vec![side_two.serialize().unwrap()],
+                },
+                limits(),
+            )
+            .unwrap();
+        node.index
+            .insert_validated_child(IndexedBlock {
+                hash: side_two_hash,
+                parent_hash: side_one_hash,
+                height: 2,
+                timestamp: side_two_header.timestamp,
+                target: side_two_header.target,
+                cumulative_subsidy_issued: 1_000_000_000,
+            })
+            .unwrap();
+
+        let (plan, sequence) = node
+            .reorganize_to(&NoncePow, &side_two_hash, genesis.timestamp + 100)
+            .unwrap();
+        assert_eq!(plan.common_ancestor, genesis.hash);
+        assert_eq!(plan.disconnect, vec![active_hash]);
+        assert_eq!(plan.connect, vec![side_one_hash, side_two_hash]);
+        assert_eq!(sequence, 2);
+        assert_eq!(node.active_tip().hash, side_two_hash);
+        assert_eq!(node.active_tip().height, 2);
+        assert!(node.utxos().get(&active_outpoint).is_none());
+        assert!(node
+            .utxos()
+            .get(&crate::transaction::OutPoint {
+                transaction_id: side_one_id,
+                output_index: 0,
+            })
+            .is_some());
+        assert!(node
+            .utxos()
+            .get(&crate::transaction::OutPoint {
+                transaction_id: side_two_id,
+                output_index: 0,
+            })
+            .is_some());
+        assert_ne!(node.tip_undo(), &BlockUndo::default());
+
+        let expected_utxos = node.utxos().clone();
+        let expected_tip = *node.active_tip();
+        let expected_undo = node.tip_undo().clone();
+        drop(node);
+
+        let recovered = NodeChainstate::recover_with_consensus(
+            BlockStore::open(root.join("blocks")).unwrap(),
+            root.join("chainstate.wal"),
+            config(genesis.hash),
+            &initial_utxos,
+            &NoncePow,
+            genesis.timestamp + 100,
+            |_id, block, _transactions, _utxos| {
+                Ok::<_, std::convert::Infallible>((
+                    IndexedBlock {
+                        hash: genesis.hash,
+                        parent_hash: block.header.previous_block_hash,
+                        height: 0,
+                        timestamp: block.header.timestamp,
+                        target: block.header.target,
+                        cumulative_subsidy_issued: 0,
+                    },
+                    BlockUndo::default(),
+                ))
+            },
+        )
+        .unwrap();
+
+        assert_eq!(*recovered.active_tip(), expected_tip);
+        assert_eq!(recovered.utxos(), &expected_utxos);
+        assert_eq!(recovered.tip_undo(), &expected_undo);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn reorganize_to_commits_greater_work_branch_and_recovers_from_journal() {
         struct NoncePow;
         impl crate::pow_engine::PowEngine for NoncePow {
