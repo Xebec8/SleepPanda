@@ -23,6 +23,9 @@ use crate::block_validation::{
 };
 use crate::header::BlockHeader;
 use crate::pow_engine::PowEngine;
+use crate::reorganization::{
+    select_and_plan_reorganization, ReorganizationPlan, ReorganizationPlanError,
+};
 use crate::signing::NETWORK_ID_LENGTH;
 use crate::transaction::Transaction;
 use crate::utxo::{BlockUndo, UtxoSet};
@@ -267,6 +270,25 @@ impl NodeChainstate {
     /// Read-only view of the fully validated branch index.
     pub fn index(&self) -> &BranchBlockIndex {
         &self.index
+    }
+
+    /// Select the greatest-work tip among the active tip and supplied
+    /// candidates, returning the ordered branch-switch plan.
+    ///
+    /// Candidate hashes must refer to blocks already present in this
+    /// chainstate's fully validated branch index. Equal-work ties use the
+    /// deterministic local hash tie-break documented by the planner.
+    /// This only plans a switch; it does not execute or commit one.
+    pub fn select_reorganization(
+        &self,
+        candidate_tips: &[[u8; 32]],
+    ) -> Result<([u8; 32], ReorganizationPlan), ReorganizationPlanError> {
+        select_and_plan_reorganization(
+            &self.index,
+            &self.active_tip.hash,
+            candidate_tips,
+            &self.config.validation.network_pow_limit,
+        )
     }
 
     /// Read-only view of the active UTXO set.
