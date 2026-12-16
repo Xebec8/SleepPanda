@@ -722,6 +722,26 @@ mod package_selection_tests {
     }
 
     #[test]
+    fn selects_transitive_ancestor_chain_in_dependency_order() {
+        let pool = pool(vec![
+            entry(1, None, 1, 100),
+            entry(2, Some(1), 2, 100),
+            entry(3, Some(2), 1_000, 100),
+            entry(4, None, 100, 100),
+        ]);
+
+        let selected = pool.select(300);
+        let ids: Vec<u8> = selected
+            .iter()
+            .map(|entry| entry.transaction_id[0])
+            .collect();
+
+        // The child's package includes both ancestors, and they must be
+        // emitted before the child even though its own fee dominates.
+        assert_eq!(ids, vec![1, 2, 3]);
+    }
+
+    #[test]
     fn breaks_equal_package_fee_rate_ties_by_candidate_txid() {
         let pool = pool(vec![entry(2, None, 10, 100), entry(1, None, 10, 100)]);
 
