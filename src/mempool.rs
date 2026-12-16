@@ -599,4 +599,23 @@ mod fee_rate_comparison_tests {
         assert_eq!(compare_fee_rates(1, 3, 1, 2), Ordering::Less);
         assert_eq!(compare_fee_rates(0, 1, 0, 2), Ordering::Equal);
     }
+
+    #[test]
+    fn matches_cross_products_for_a_bounded_exhaustive_corpus() {
+        for left_fee in 0u128..=20 {
+            for left_size in 1usize..=12 {
+                for right_fee in 0u128..=20 {
+                    for right_size in 1usize..=12 {
+                        let expected = (left_fee * right_size as u128)
+                            .cmp(&(right_fee * left_size as u128));
+                        assert_eq!(
+                            compare_fee_rates(left_fee, left_size, right_fee, right_size),
+                            expected,
+                            "fee rates {left_fee}/{left_size} and {right_fee}/{right_size}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
