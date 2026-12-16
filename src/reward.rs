@@ -48,7 +48,7 @@ mod tests {
 
     #[test]
     fn reward_can_include_subsidy_and_valid_fees() {
-        let subsidy = 5 * ATOMIC_UNITS_PER_SPND;
+        let subsidy = 50 * ATOMIC_UNITS_PER_SPND;
         let fees = 125_000;
         let maximum = maximum_block_reward(0, fees).unwrap();
         assert_eq!(maximum, subsidy + fees);
