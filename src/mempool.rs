@@ -126,6 +126,27 @@ impl Mempool {
         self.active_tip
     }
 
+    /// Remove transactions confirmed by the active chain and release the
+    /// inputs they reserved. Unknown and duplicate transaction IDs are ignored.
+    pub fn remove_confirmed(&mut self, transaction_ids: &[[u8; 32]]) {
+        for txid in transaction_ids {
+            if let Some(entry) = self.entries.remove(txid) {
+                self.total_bytes -= entry.encoded_size;
+                for input in &entry.transaction.inputs {
+                    self.spent.remove(&input.previous_output);
+                }
+            }
+        }
+    }
+
+    /// Empty the pool and clear its active-chain binding.
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.spent.clear();
+        self.total_bytes = 0;
+        self.active_tip = None;
+    }
+
     /// Validate against the current active chainstate and atomically admit.
     /// No caller-supplied fee, transaction ID, or UTXO data is trusted.
     pub fn admit(
