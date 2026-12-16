@@ -4,7 +4,7 @@
 
 SleepPanda amounts are integer atomic units (100,000,000 per SPND). The subsidy schedule is implemented by `subsidy_for_next_block(issued_subsidy)` in the crate root:
 
-- 5 SPND while cumulative subsidy issuance is below 3,000,000 SPND.
+- 50 SPND while cumulative subsidy issuance is below 3,000,000 SPND.
 - 1 SPND after the initial tranche.
 - The final subsidy is truncated to the exact remaining amount.
 - Subsidy is zero after 22,000,000 SPND has been issued.
