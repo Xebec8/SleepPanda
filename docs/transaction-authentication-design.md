@@ -10,7 +10,7 @@ This proposal narrows the first implementation to one simple, auditable spend ty
 
 ## Recommended first-version scope
 
-1. One standard single-key output type: pay-to-public-key-hash (P2PKH-like).
+1. One standard single-key output type; the current prototype embeds the raw public key in a tagged locking script, while a P2PKH-like commitment remains an alternative design requiring an explicit decision.
 2. Ed25519 public keys and signatures, using a maintained Rust implementation and strict verification.
 3. No script virtual machine, multisignature, timelocks, or arbitrary script opcodes in the first version.
 4. Unknown or non-standard output types are not spendable under the first-version rules.
@@ -20,10 +20,10 @@ These remain proposed v1 rules, not frozen network decisions. The current protot
 
 ## Proposed standard output and spend
 
-The current prototype does **not** implement the public-key-hash/unlocking-pair layout described in the earlier proposal. It currently uses a 48-byte locking script consisting of the 16-byte tag `SPND/Ed25519/v1\\0` followed by the raw 32-byte Ed25519 public key; each input's unlocking data is exactly the 64-byte signature. The verifier:
+The current prototype does **not** implement the public-key-hash/unlocking-pair layout described in the earlier proposal. It currently uses a 48-byte locking script consisting of the 16-byte tag `SPND/Ed25519/v1\0` followed by the raw 32-byte Ed25519 public key; each input's unlocking data is exactly the 64-byte signature. The verifier:
 
 - rejects incorrect lengths and non-canonical encodings;
-- hashes the supplied public key using the specified key-hash function and compares it byte-for-byte with the output commitment;
+- extracts the public key from the recognized locking-script template (no public-key-hash function is currently implemented);
 - verifies the signature against the exact per-input signing message;
 - rejects any alternative encoding or trailing bytes.
 
