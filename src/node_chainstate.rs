@@ -237,6 +237,12 @@ impl NodeChainstate {
             NodeChainstateError::ReorganizationStoreLock(error) => {
                 NodeChainstateError::ReorganizationStoreLock(error)
             }
+            NodeChainstateError::SideBranchStage(error) => {
+                NodeChainstateError::SideBranchStage(error)
+            }
+            NodeChainstateError::SideBranchStoreLock(error) => {
+                NodeChainstateError::SideBranchStoreLock(error)
+            }
         })
     }
 
