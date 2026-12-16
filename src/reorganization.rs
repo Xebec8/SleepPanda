@@ -1083,8 +1083,7 @@ mod tests {
     #[test]
     fn indexed_leaf_fork_choice_selects_greatest_work_branch_automatically() {
         let index = forked_index();
-        let (tip, plan) =
-            select_best_indexed_tip(&index, &[4; 32], &[0xff; 32]).unwrap();
+        let (tip, plan) = select_best_indexed_tip(&index, &[4; 32], &[0xff; 32]).unwrap();
 
         assert_eq!(tip, [7; 32]);
         assert_eq!(plan.common_ancestor, [2; 32]);
@@ -1095,8 +1094,7 @@ mod tests {
     #[test]
     fn indexed_leaf_fork_choice_keeps_active_tip_when_it_has_most_work() {
         let index = forked_index();
-        let (tip, plan) =
-            select_best_indexed_tip(&index, &[7; 32], &[0xff; 32]).unwrap();
+        let (tip, plan) = select_best_indexed_tip(&index, &[7; 32], &[0xff; 32]).unwrap();
 
         assert_eq!(tip, [7; 32]);
         assert!(plan.disconnect.is_empty());
