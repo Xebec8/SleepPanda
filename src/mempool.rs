@@ -701,4 +701,36 @@ mod package_selection_tests {
         // consists only of that child because its shared ancestor is selected.
         assert_eq!(ids, vec![1, 2, 3]);
     }
+
+    #[test]
+    fn skips_oversized_package_and_selects_smaller_fitting_transaction() {
+        let pool = pool(vec![
+            entry(1, None, 1, 100),
+            entry(2, Some(1), 1_000, 100),
+            entry(3, None, 10, 100),
+        ]);
+
+        let selected = pool.select(100);
+        let ids: Vec<u8> = selected
+            .iter()
+            .map(|entry| entry.transaction_id[0])
+            .collect();
+
+        // The high-rate child requires a 200-byte package and cannot fit.
+        // The selector must still consider and include the 100-byte entry.
+        assert_eq!(ids, vec![3]);
+    }
+
+    #[test]
+    fn breaks_equal_package_fee_rate_ties_by_candidate_txid() {
+        let pool = pool(vec![entry(2, None, 10, 100), entry(1, None, 10, 100)]);
+
+        let selected = pool.select(100);
+        let ids: Vec<u8> = selected
+            .iter()
+            .map(|entry| entry.transaction_id[0])
+            .collect();
+
+        assert_eq!(ids, vec![1]);
+    }
 }
