@@ -3469,10 +3469,16 @@ mod tests {
                 unlocking_data: vec![0; crate::signature::ED25519_SIGNATURE_LENGTH],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput {
-                value: 9_000,
-                locking_script,
-            }],
+            outputs: vec![
+                TxOutput {
+                    value: 9_000,
+                    locking_script: locking_script.clone(),
+                },
+                TxOutput {
+                    value: 500,
+                    locking_script: locking_script.clone(),
+                },
+            ],
             lock_time: 0,
         };
         let previous = &node
@@ -3538,6 +3544,30 @@ mod tests {
         let grandchild_id =
             transaction_id(&grandchild, node.validation_params().transaction_limits).unwrap();
 
+        // A sibling spends a second output of the same parent, exercising a
+        // shared ancestor across two independently selectable branches.
+        let mut sibling = Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: crate::transaction::OutPoint {
+                    transaction_id: parent_id,
+                    output_index: 1,
+                },
+                unlocking_data: vec![0; crate::signature::ED25519_SIGNATURE_LENGTH],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput {
+                value: 1,
+                locking_script: vec![0x51],
+            }],
+            lock_time: 0,
+        };
+        let previous = &staged.get(&sibling.inputs[0].previous_output).unwrap().output;
+        let preimage = build_signing_preimage(&sibling, 0, previous, node.network_id()).unwrap();
+        sibling.inputs[0].unlocking_data = signing_key.sign(&preimage).to_bytes().to_vec();
+        let sibling_id =
+            transaction_id(&sibling, node.validation_params().transaction_limits).unwrap();
+
         let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
         assert_eq!(pool.admit(&node, parent.clone()).unwrap(), parent_id);
         assert_eq!(pool.admit(&node, child.clone()).unwrap(), child_id);
@@ -3545,9 +3575,10 @@ mod tests {
             pool.admit(&node, grandchild.clone()).unwrap(),
             grandchild_id
         );
+        assert_eq!(pool.admit(&node, sibling.clone()).unwrap(), sibling_id);
         let independent = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
         let independent_id = pool.admit(&node, independent).unwrap();
-        assert_eq!(pool.len(), 4);
+        assert_eq!(pool.len(), 5);
 
         let package_size = parent.serialize().unwrap().len()
             + child.serialize().unwrap().len()
@@ -3576,6 +3607,17 @@ mod tests {
         assert_eq!(recovered_pool.len(), 3);
         let recovered_package = recovered_pool.select(100_000);
         assert_eq!(recovered_package.len(), 3);
+
+        let all_selected = pool.select(100_000);
+        let selected_ids: Vec<_> = all_selected
+            .iter()
+            .map(|entry| entry.transaction_id())
+            .collect();
+        assert_eq!(selected_ids.len(), 5);
+        assert_eq!(selected_ids.iter().collect::<std::collections::BTreeSet<_>>().len(), 5);
+        let parent_position = selected_ids.iter().position(|id| *id == parent_id).unwrap();
+        let sibling_position = selected_ids.iter().position(|id| *id == sibling_id).unwrap();
+        assert!(parent_position < sibling_position);
         assert_eq!(recovered_package[0].transaction_id(), parent_id);
         assert_eq!(recovered_package[1].transaction_id(), child_id);
         assert_eq!(recovered_package[2].transaction_id(), grandchild_id);
