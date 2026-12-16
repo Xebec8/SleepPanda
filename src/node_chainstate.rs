@@ -29,8 +29,8 @@ use crate::reorganization::{
 };
 use crate::signing::NETWORK_ID_LENGTH;
 use crate::transaction::Transaction;
-use crate::utxo_store::UtxoStoreError;
 use crate::utxo::{BlockUndo, UtxoSet};
+use crate::utxo_store::UtxoStoreError;
 
 /// Trusted, network-specific inputs for opening a node chainstate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
