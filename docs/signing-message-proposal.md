@@ -92,6 +92,30 @@ unspent; those are chainstate-validation responsibilities.
 These properties depend on the final encoding being unique and on validators
 deriving previous-output context from validated chainstate.
 
+## Published signing known-answer vector
+
+The following deterministic vector exercises the exact preimage layout and ordinary Ed25519 operation. The network identifier and key are test fixtures only; the repeated-byte network ID is **not** a proposed or assigned mainnet identifier. The private seed is the public RFC 8032 test seed and must never be used for funds.
+
+- Transaction: the two-input, two-output fixture in `src/signing.rs`'s `sample_transaction` test helper, with first input unlocking data `de ad`.
+- Input index: `1`.
+- Resolved previous output: value `5000` atomic units; locking script `a1 a2 a3`.
+- Test network identifier: 32 bytes of `99`.
+- Ed25519 private seed: `9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60`.
+- Public key: `d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a`.
+- Signing preimage (195 bytes, hexadecimal):
+
+```text
+536c65657050616e64612f54785369672f76310099999999999999999999999999999999999999999999999999999999999999990200000002000000111111111111111111111111111111111111111111111111111111111111111103000000feffffff222222222222222222222222222222222222222222222222222222222222222207000000fdffffff02000000e8030000000000000100000051d0070000000000000200000052532a00000001000000881300000000000003000000a1a2a301
+```
+
+- Signature (64 bytes, hexadecimal):
+
+```text
+6754987c8684f96d5cc00ceb3b4102ed33229418832183e9054c410d64e335c84ad7af2a925033ec9dff8bf664e139345925141bd211adfffc3b8fe3139cbd0e
+```
+
+The unit test `published_ed25519_signing_known_answer_vector_matches` checks the preimage, public key, and signature against these constants. The expected signature was independently generated with Python's `cryptography` Ed25519 implementation. This vector checks byte-level agreement; it does not assign network IDs or activate consensus rules.
+
 ## Remaining protocol decisions before consensus activation
 
 1. Approve or replace the exact tag bytes and network-identifier size/source.
