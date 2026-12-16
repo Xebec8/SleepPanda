@@ -620,7 +620,6 @@ mod fee_rate_comparison_tests {
     }
 }
 
-
 #[cfg(test)]
 mod package_selection_tests {
     use super::{Mempool, MempoolEntry, MempoolLimits};
