@@ -3545,19 +3545,21 @@ mod tests {
             pool.admit(&node, grandchild.clone()).unwrap(),
             grandchild_id
         );
-        assert_eq!(pool.len(), 3);
+        let independent = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
+        let independent_id = pool.admit(&node, independent).unwrap();
+        assert_eq!(pool.len(), 4);
 
-        let parent_size = parent.serialize().unwrap().len();
-        let selected_parent_only = pool.select(parent_size);
-        assert_eq!(selected_parent_only.len(), 1);
-        assert_eq!(selected_parent_only[0].transaction_id(), parent_id);
-
-        let selected_package = pool.select(100_000);
+        let package_size = parent.serialize().unwrap().len()
+            + child.serialize().unwrap().len()
+            + grandchild.serialize().unwrap().len();
+        let selected_package = pool.select(package_size);
         assert_eq!(selected_package.len(), 3);
         assert_eq!(selected_package[0].transaction_id(), parent_id);
         assert_eq!(selected_package[1].transaction_id(), child_id);
         assert_eq!(selected_package[2].transaction_id(), grandchild_id);
-        assert!(!selected_package.iter().any(|entry| entry.transaction_id() == independent_id));
+        assert!(!selected_package
+            .iter()
+            .any(|entry| entry.transaction_id() == independent_id));
 
         let mut recovered_pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
         let dropped = recovered_pool.reconcile_reorganization(
