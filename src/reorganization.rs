@@ -1031,7 +1031,6 @@ mod tests {
         assert_eq!(first.connect, vec![[2; 32]]);
     }
 
-
     #[test]
     fn fork_choice_selects_highest_work_from_multiple_candidate_tips() {
         let index = forked_index();
