@@ -777,6 +777,25 @@ mod package_selection_tests {
     }
 
     #[test]
+    fn excludes_previously_selected_parent_from_multi_parent_package() {
+        let pool = pool(vec![
+            entry_with_parents(3, &[1, 2], 1_000, 100),
+            entry(2, None, 1, 100),
+            entry(1, None, 10_000, 100),
+        ]);
+
+        let selected = pool.select(300);
+        let ids: Vec<u8> = selected
+            .iter()
+            .map(|entry| entry.transaction_id[0])
+            .collect();
+
+        // The high-fee first parent is selected alone. The child's remaining
+        // package then contains only the second parent and the child.
+        assert_eq!(ids, vec![1, 2, 3]);
+    }
+
+    #[test]
     fn counts_shared_ancestor_once_in_multi_parent_package() {
         let pool = pool(vec![
             entry_with_parents(4, &[2, 3], 1_000, 100),
