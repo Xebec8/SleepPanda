@@ -3670,12 +3670,26 @@ mod tests {
         let store_path = root.join("blocks");
         let journal_path = root.join("chainstate.wal");
         drop(node);
-        let recovered = NodeChainstate::recover(
+        let recovered = NodeChainstate::recover_with_consensus(
             BlockStore::open(&store_path).unwrap(),
             &journal_path,
             config(genesis.hash),
             &initial_utxos,
-            replay_block,
+            &NoncePow,
+            side_header.timestamp + 100,
+            |id, block, _transactions, _utxos| {
+                Ok::<_, std::convert::Infallible>((
+                    IndexedBlock {
+                        hash: *id,
+                        parent_hash: block.header.previous_block_hash,
+                        height: 0,
+                        timestamp: block.header.timestamp,
+                        target: block.header.target,
+                        cumulative_subsidy_issued: 0,
+                    },
+                    BlockUndo::default(),
+                ))
+            },
         )
         .unwrap();
         assert_eq!(*recovered.active_tip(), active_tip);
