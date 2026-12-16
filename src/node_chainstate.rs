@@ -65,6 +65,7 @@ pub enum ReorganizationBlockError {
     Validation(BlockValidationError),
     MissingParent,
     EmptyTransactionList,
+    TransactionDecode(crate::transaction::TransactionError),
     SubsidyIssuanceOverflow,
 }
 
@@ -314,12 +315,23 @@ impl NodeChainstate {
                     .block_store
                     .get_block(block_hash, self.config.block_limits)
                     .map_err(ReorganizationBlockError::BlockStore)?;
+                let transactions = block
+                    .transactions
+                    .iter()
+                    .map(|bytes| {
+                        Transaction::deserialize(
+                            bytes,
+                            self.config.validation.transaction_limits,
+                        )
+                        .map_err(ReorganizationBlockError::TransactionDecode)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
                 let connected = validate_and_connect_block(
                     engine,
                     branch_index,
                     staged_utxos,
                     &block.header,
-                    &block.transactions,
+                    &transactions,
                     &self.config.validation,
                     adjusted_time,
                     &self.config.network_id,
@@ -328,8 +340,7 @@ impl NodeChainstate {
                 let parent = branch_index
                     .get(&block.header.previous_block_hash)
                     .ok_or(ReorganizationBlockError::MissingParent)?;
-                let claimed_reward = block
-                    .transactions
+                let claimed_reward = transactions
                     .first()
                     .ok_or(ReorganizationBlockError::EmptyTransactionList)?
                     .outputs
