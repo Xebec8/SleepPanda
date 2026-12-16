@@ -24,8 +24,10 @@ use crate::block_validation::{
 use crate::header::BlockHeader;
 use crate::pow_engine::PowEngine;
 use crate::reorganization::{
-    select_and_plan_reorganization, ReorganizationPlan, ReorganizationPlanError,
+    select_and_plan_reorganization, stage_and_commit_from_journal, ReorganizationCommitError,
+    ReorganizationPlan, ReorganizationPlanError, ReorganizationStageError,
 };
+use crate::utxo_store::UtxoStoreError;
 use crate::signing::NETWORK_ID_LENGTH;
 use crate::transaction::Transaction;
 use crate::utxo::{BlockUndo, UtxoSet};
@@ -50,6 +52,20 @@ pub enum NodeChainstateError<E> {
     Validation(BlockValidationError),
     CandidateDoesNotExtendActiveTip,
     ActiveTipMissingAfterCommit,
+    Reorganization(
+        ReorganizationCommitError<UtxoStoreError, ReorganizationBlockError>,
+    ),
+    ReorganizationStoreLock(crate::block_store::BlockStoreIoError),
+}
+
+/// Errors while loading and validating blocks on a replacement branch.
+#[derive(Debug)]
+pub enum ReorganizationBlockError {
+    BlockStore(crate::block_store::BlockStoreIoError),
+    Validation(BlockValidationError),
+    MissingParent,
+    EmptyTransactionList,
+    SubsidyIssuanceOverflow,
 }
 
 /// Failure while applying production consensus rules during recovery.
@@ -250,6 +266,104 @@ impl NodeChainstate {
             .ok_or(NodeChainstateError::ActiveTipMissingAfterCommit)?;
         self.tip_undo = connected.undo.clone();
         Ok((connected, sequence))
+    }
+
+    /// Reorganize to an already indexed, fully validated greater-work branch.
+    ///
+    /// Every target-branch body is loaded from immutable storage and revalidated
+    /// against the progressively staged UTXO state. The store lock is acquired
+    /// before the journal lock. In-memory state is published only after the
+    /// durable journal commit succeeds.
+    pub fn reorganize_to<E: PowEngine>(
+        &mut self,
+        engine: &E,
+        target_tip_hash: &[u8; 32],
+        adjusted_time: u64,
+    ) -> Result<(ReorganizationPlan, u64), NodeChainstateError<Infallible>> {
+        let plan = crate::reorganization::plan_reorganization(
+            &self.index,
+            &self.active_tip.hash,
+            target_tip_hash,
+        )
+        .map_err(|error| {
+            NodeChainstateError::Reorganization(ReorganizationCommitError::Stage(
+                ReorganizationStageError::Plan(error),
+            ))
+        })?;
+
+        let _store_lock = self
+            .block_store
+            .lock_exclusive()
+            .map_err(NodeChainstateError::ReorganizationStoreLock)?;
+
+        let (staged, sequence) = stage_and_commit_from_journal(
+            &self.index,
+            &self.active_tip.hash,
+            target_tip_hash,
+            &self.config.validation.network_pow_limit,
+            &mut self.utxos,
+            &self.journal_path,
+            |branch_index, staged_utxos, block_hash| {
+                let block = self
+                    .block_store
+                    .get_block(block_hash, self.config.block_limits)
+                    .map_err(ReorganizationBlockError::BlockStore)?;
+                let connected = validate_and_connect_block(
+                    engine,
+                    branch_index,
+                    staged_utxos,
+                    &block.header,
+                    &block.transactions,
+                    &self.config.validation,
+                    adjusted_time,
+                    &self.config.network_id,
+                )
+                .map_err(ReorganizationBlockError::Validation)?;
+                let parent = branch_index
+                    .get(&block.header.previous_block_hash)
+                    .ok_or(ReorganizationBlockError::MissingParent)?;
+                let claimed_reward = block
+                    .transactions
+                    .first()
+                    .ok_or(ReorganizationBlockError::EmptyTransactionList)?
+                    .outputs
+                    .iter()
+                    .try_fold(0u128, |sum, output| {
+                        sum.checked_add(u128::from(output.value))
+                            .ok_or(ReorganizationBlockError::SubsidyIssuanceOverflow)
+                    })?;
+                let subsidy_delta = claimed_reward.saturating_sub(u128::from(connected.fees));
+                let cumulative_subsidy_issued = parent
+                    .cumulative_subsidy_issued
+                    .checked_add(subsidy_delta)
+                    .ok_or(ReorganizationBlockError::SubsidyIssuanceOverflow)?;
+
+                Ok((
+                    IndexedBlock {
+                        hash: connected.block_hash,
+                        parent_hash: block.header.previous_block_hash,
+                        height: connected.height,
+                        timestamp: block.header.timestamp,
+                        target: block.header.target,
+                        cumulative_subsidy_issued,
+                    },
+                    connected.undo,
+                ))
+            },
+        )
+        .map_err(NodeChainstateError::Reorganization)?;
+
+        self.index = staged.index;
+        self.active_tip = *self
+            .index
+            .get(target_tip_hash)
+            .ok_or(NodeChainstateError::ActiveTipMissingAfterCommit)?;
+        self.tip_undo = staged
+            .connected_undo
+            .last()
+            .map(|(_, undo)| undo.clone())
+            .ok_or(NodeChainstateError::ActiveTipMissingAfterCommit)?;
+        Ok((plan, sequence))
     }
 
     /// Fixed network identifier used for transaction authorization.
