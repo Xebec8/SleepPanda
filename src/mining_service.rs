@@ -9,9 +9,7 @@ use crate::coinbase_builder::{build_coinbase_transaction, BuiltCoinbase, Coinbas
 use crate::header::BlockHeader;
 use crate::mempool::Mempool;
 use crate::mining_template::{build_mining_work, MiningTemplateError};
-use crate::node_chainstate::{
-    NodeChainstate, NodeChainstateError, ReorganizationBlockError,
-};
+use crate::node_chainstate::{NodeChainstate, NodeChainstateError, ReorganizationBlockError};
 use crate::reorganization::{plan_reorganization, ReorganizationPlanError};
 use crate::pow_engine::PowEngine;
 use crate::transaction::Transaction;
@@ -195,7 +193,14 @@ pub fn reorganize_to_with_mempool<E: PowEngine>(
     target_tip_hash: &[u8; 32],
     adjusted_time: u64,
     mempool: &mut Mempool,
-) -> Result<(crate::reorganization::ReorganizationPlan, u64, Vec<[u8; 32]>), MiningServiceError> {
+) -> Result<
+    (
+        crate::reorganization::ReorganizationPlan,
+        u64,
+        Vec<[u8; 32]>,
+    ),
+    MiningServiceError,
+> {
     let plan = plan_reorganization(
         chainstate.index(),
         &chainstate.active_tip().hash,
