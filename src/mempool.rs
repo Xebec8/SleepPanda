@@ -591,7 +591,7 @@ mod fee_rate_comparison_tests {
     #[test]
     fn compares_integer_and_fractional_rates_exactly() {
         assert_eq!(compare_fee_rates(3, 1, 5, 2), Ordering::Greater);
-        assert_eq!(compare_fee_rates(5, 2, 2, 1), Ordering::Equal);
+        assert_eq!(compare_fee_rates(5, 2, 10, 4), Ordering::Equal);
         assert_eq!(compare_fee_rates(1, 3, 1, 2), Ordering::Less);
         assert_eq!(compare_fee_rates(0, 1, 0, 2), Ordering::Equal);
     }
