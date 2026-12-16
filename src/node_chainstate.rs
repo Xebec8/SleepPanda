@@ -3625,7 +3625,10 @@ mod tests {
             5
         );
         let parent_position = selected_ids.iter().position(|id| *id == parent_id).unwrap();
-        let sibling_position = selected_ids.iter().position(|id| *id == sibling_id).unwrap();
+        let sibling_position = selected_ids
+            .iter()
+            .position(|id| *id == sibling_id)
+            .unwrap();
         assert!(parent_position < sibling_position);
         assert_eq!(recovered_package[0].transaction_id(), parent_id);
         assert_eq!(recovered_package[1].transaction_id(), child_id);
