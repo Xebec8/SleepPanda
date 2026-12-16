@@ -24,7 +24,8 @@ use crate::block_validation::{
 use crate::header::BlockHeader;
 use crate::pow_engine::PowEngine;
 use crate::reorganization::{
-    select_and_plan_reorganization, select_best_indexed_tip, stage_and_commit_from_journal,
+    plan_reorganization, select_and_plan_reorganization, select_best_indexed_tip,
+    stage_and_commit_from_journal, stage_reorganization,
     ReorganizationCommitError, ReorganizationPlan, ReorganizationPlanError,
     ReorganizationStageError,
 };
@@ -55,6 +56,8 @@ pub enum NodeChainstateError<E> {
     ActiveTipMissingAfterCommit,
     Reorganization(ReorganizationCommitError<UtxoStoreError, ReorganizationBlockError>),
     ReorganizationStoreLock(crate::block_store::BlockStoreIoError),
+    SideBranchStage(ReorganizationStageError<UtxoStoreError, ReorganizationBlockError>),
+    SideBranchStoreLock(crate::block_store::BlockStoreIoError),
 }
 
 /// Errors while loading and validating blocks on a replacement branch.
@@ -66,6 +69,7 @@ pub enum ReorganizationBlockError {
     EmptyTransactionList,
     TransactionDecode(crate::transaction::TransactionError),
     SubsidyIssuanceOverflow,
+    IndexedMetadataMismatch,
 }
 
 /// Failure while applying production consensus rules during recovery.
@@ -272,6 +276,142 @@ impl NodeChainstate {
             .ok_or(NodeChainstateError::ActiveTipMissingAfterCommit)?;
         self.tip_undo = connected.undo.clone();
         Ok((connected, sequence))
+    }
+
+    /// Validate and store a block whose parent is any already indexed branch tip.
+    ///
+    /// The parent branch's UTXO state is reconstructed by disconnecting the
+    /// active suffix and replaying the indexed path to the requested parent.
+    /// The candidate is validated against that isolated state. Only its
+    /// immutable body and validated index entry are published; the active
+    /// UTXOs, tip, and journal are not changed.
+    pub fn accept_side_branch_block<E: PowEngine>(
+        &mut self,
+        engine: &E,
+        header: &BlockHeader,
+        transactions: &[Transaction],
+        adjusted_time: u64,
+    ) -> Result<ConnectedBlock, NodeChainstateError<Infallible>> {
+        let parent_hash = header.previous_block_hash;
+        let parent = *self.index.get(&parent_hash).ok_or_else(|| {
+            NodeChainstateError::SideBranchStage(ReorganizationStageError::Plan(
+                ReorganizationPlanError::Index(crate::block_index::BlockIndexError::UnknownParent),
+            ))
+        })?;
+        let plan = plan_reorganization(&self.index, &self.active_tip.hash, &parent_hash)
+            .map_err(|error| NodeChainstateError::SideBranchStage(
+                ReorganizationStageError::Plan(error),
+            ))?;
+
+        let _store_lock = self.block_store.lock_exclusive()
+            .map_err(NodeChainstateError::SideBranchStoreLock)?;
+        let journal_path = &self.journal_path;
+        let staged = stage_reorganization(
+            &self.index,
+            &self.active_tip.hash,
+            &parent_hash,
+            &plan,
+            &self.utxos,
+            |hash| {
+                let indexed = self.index.get(hash).ok_or(UtxoStoreError::Journal(
+                    crate::utxo_store::JournalError::UndoNotFound,
+                ))?;
+                crate::utxo_store::ChainstateJournal::load_undo_for_tip(
+                    journal_path,
+                    crate::chainstate_transition::ChainTip {
+                        height: indexed.height,
+                        hash: indexed.hash,
+                        cumulative_subsidy_issued: indexed.cumulative_subsidy_issued,
+                    },
+                )
+            },
+            |branch_utxos, hash| {
+                let block = self.block_store.get_block(hash, self.config.block_limits)
+                    .map_err(ReorganizationBlockError::BlockStore)?;
+                let decoded = block.transactions.iter()
+                    .map(|bytes| Transaction::deserialize(bytes, self.config.validation.transaction_limits)
+                        .map_err(ReorganizationBlockError::TransactionDecode))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let connected = validate_and_connect_block(
+                    engine, &self.index, branch_utxos, &block.header, &decoded,
+                    &self.config.validation, adjusted_time, &self.config.network_id,
+                ).map_err(ReorganizationBlockError::Validation)?;
+                let indexed_parent = self.index.get(&block.header.previous_block_hash)
+                    .ok_or(ReorganizationBlockError::MissingParent)?;
+                let claimed = decoded.first().ok_or(ReorganizationBlockError::EmptyTransactionList)?
+                    .outputs.iter().try_fold(0u128, |sum, output| {
+                        sum.checked_add(u128::from(output.value))
+                            .ok_or(ReorganizationBlockError::SubsidyIssuanceOverflow)
+                    })?;
+                let subsidy = indexed_parent.cumulative_subsidy_issued
+                    .checked_add(claimed.saturating_sub(u128::from(connected.fees)))
+                    .ok_or(ReorganizationBlockError::SubsidyIssuanceOverflow)?;
+                let accepted = IndexedBlock {
+                    hash: connected.block_hash,
+                    parent_hash: block.header.previous_block_hash,
+                    height: connected.height,
+                    timestamp: block.header.timestamp,
+                    target: block.header.target,
+                    cumulative_subsidy_issued: subsidy,
+                };
+                if self.index.get(hash) != Some(&accepted) {
+                    return Err(ReorganizationBlockError::IndexedMetadataMismatch);
+                }
+                Ok(connected.undo)
+            },
+        ).map_err(NodeChainstateError::SideBranchStage)?;
+
+        let mut candidate_utxos = staged.utxos;
+        let connected = validate_and_connect_block(
+            engine, &self.index, &mut candidate_utxos, header, transactions,
+            &self.config.validation, adjusted_time, &self.config.network_id,
+        ).map_err(|error| NodeChainstateError::SideBranchStage(
+            ReorganizationStageError::Connect(ReorganizationBlockError::Validation(error)),
+        ))?;
+        let claimed = transactions.first()
+            .ok_or_else(|| NodeChainstateError::SideBranchStage(
+                ReorganizationStageError::Connect(ReorganizationBlockError::EmptyTransactionList),
+            ))?.outputs.iter().try_fold(0u128, |sum, output| {
+                sum.checked_add(u128::from(output.value))
+                    .ok_or(ReorganizationBlockError::SubsidyIssuanceOverflow)
+            }).map_err(|error| NodeChainstateError::SideBranchStage(
+                ReorganizationStageError::Connect(error),
+            ))?;
+        let cumulative_subsidy_issued = parent.cumulative_subsidy_issued
+            .checked_add(claimed.saturating_sub(u128::from(connected.fees)))
+            .ok_or_else(|| NodeChainstateError::SideBranchStage(
+                ReorganizationStageError::Connect(ReorganizationBlockError::SubsidyIssuanceOverflow),
+            ))?;
+
+        let block = Block {
+            header: header.clone(),
+            transactions: transactions.iter().map(|tx| tx.serialize())
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| NodeChainstateError::SideBranchStage(
+                    ReorganizationStageError::Connect(ReorganizationBlockError::TransactionDecode(error)),
+                ))?,
+        };
+        self.block_store.put_block_with_store_lock(
+            &_store_lock, &connected.block_hash, &block, self.config.block_limits,
+        ).map_err(|error| NodeChainstateError::SideBranchStage(
+            ReorganizationStageError::Connect(ReorganizationBlockError::BlockStore(error)),
+        ))?;
+
+        let mut staged_index = self.index.clone();
+        staged_index.insert_validated_child(IndexedBlock {
+            hash: connected.block_hash,
+            parent_hash,
+            height: connected.height,
+            timestamp: header.timestamp,
+            target: header.target,
+            cumulative_subsidy_issued,
+        }).map_err(|error| NodeChainstateError::SideBranchStage(
+            ReorganizationStageError::Connect(ReorganizationBlockError::Validation(
+                BlockValidationError::BlockIndex(error),
+            )),
+        ))?;
+        self.index = staged_index;
+        Ok(connected)
     }
 
     /// Reorganize to an already indexed, fully validated greater-work branch.
