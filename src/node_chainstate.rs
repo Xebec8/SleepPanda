@@ -3032,10 +3032,13 @@ mod tests {
         assert_eq!(node.active_tip().hash, target_hash);
         assert_eq!(node.active_tip().height, 1);
         assert_eq!(node.active_tip().cumulative_subsidy_issued, 500_000_000);
-        assert!(node.utxos().contains_key(&crate::transaction::OutPoint {
-            transaction_id: coinbase_id,
-            output_index: 0,
-        }));
+        assert!(node
+            .utxos()
+            .get(&crate::transaction::OutPoint {
+                transaction_id: coinbase_id,
+                output_index: 0,
+            })
+            .is_some());
         assert_ne!(node.tip_undo(), &BlockUndo::default());
 
         let expected_utxos = node.utxos().clone();
