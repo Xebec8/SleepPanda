@@ -8,7 +8,7 @@
 - Atomic units: 100,000,000 per SPND (8 decimal places)
 - Maximum subsidy issuance: 22,000,000 SPND
 - Target block interval: 60 seconds
-- Initial subsidy: 5 SPND per block until 3,000,000 SPND of subsidy have been issued
+- Initial subsidy: 50 SPND per block until 3,000,000 SPND of subsidy have been issued
 - Later subsidy: 1 SPND per block until the cap
 - Final subsidy is truncated to the exact remaining supply; no subsidy after the cap
 - Transaction fees are not newly issued coins and may continue after the subsidy ends
@@ -18,9 +18,9 @@ Use integer atomic units only. Never use floating-point values in consensus calc
 
 ## Reward calculation
 
-For each candidate block, determine cumulative subsidy issuance from validated chain state, compute the remaining supply, select the scheduled subsidy (5 SPND below the 3,000,000 SPND boundary, otherwise 1 SPND), and permit the lesser of scheduled subsidy and remaining supply. Validate that the coinbase/reward transaction creates no more than permitted subsidy plus valid transaction fees.
+For each candidate block, determine cumulative subsidy issuance from validated chain state, compute the remaining supply, select the scheduled subsidy (50 SPND below the 3,000,000 SPND boundary, otherwise 1 SPND), and permit the lesser of scheduled subsidy and remaining supply. Validate that the coinbase/reward transaction creates no more than permitted subsidy plus valid transaction fees.
 
-The block that brings cumulative subsidy issuance to exactly 3,000,000 SPND is still a 5-SPND block; the following block uses the 1-SPND schedule. The final block reward must never exceed the remaining supply. Once the cap is reached, subsidy remains zero permanently.
+The block that brings cumulative subsidy issuance to exactly 3,000,000 SPND is still a 50-SPND block; the following block uses the 1-SPND schedule. The final block reward must never exceed the remaining supply. Once the cap is reached, subsidy remains zero permanently.
 
 ## Early-mining difficulty policy — Bitcoin-inspired
 
