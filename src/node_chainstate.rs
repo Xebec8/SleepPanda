@@ -3562,7 +3562,10 @@ mod tests {
             }],
             lock_time: 0,
         };
-        let previous = &staged.get(&sibling.inputs[0].previous_output).unwrap().output;
+        let previous = &staged
+            .get(&sibling.inputs[0].previous_output)
+            .unwrap()
+            .output;
         let preimage = build_signing_preimage(&sibling, 0, previous, node.network_id()).unwrap();
         sibling.inputs[0].unlocking_data = signing_key.sign(&preimage).to_bytes().to_vec();
         let sibling_id =
@@ -3614,7 +3617,13 @@ mod tests {
             .map(|entry| entry.transaction_id())
             .collect();
         assert_eq!(selected_ids.len(), 5);
-        assert_eq!(selected_ids.iter().collect::<std::collections::BTreeSet<_>>().len(), 5);
+        assert_eq!(
+            selected_ids
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            5
+        );
         let parent_position = selected_ids.iter().position(|id| *id == parent_id).unwrap();
         let sibling_position = selected_ids.iter().position(|id| *id == sibling_id).unwrap();
         assert!(parent_position < sibling_position);
