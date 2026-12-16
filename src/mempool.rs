@@ -1,9 +1,8 @@
 //! Bounded, active-chain-backed transaction pool for mining assembly.
 //!
-//! This first version deliberately admits only transactions whose inputs are
-//! present in the active chain UTXO set. Unconfirmed-parent packages are not
-//! supported. Fees are derived by applying each transaction to a private UTXO
-//! clone after structure, encoding, signature, and coinbase-maturity checks.
+//! Transactions may spend outputs created by already-admitted ancestors. Each
+//! admission validates against a private UTXO overlay reconstructed in dependency
+//! order, so a failed admission never mutates the pool.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -204,7 +203,7 @@ impl Mempool {
             .height
             .checked_add(1)
             .ok_or(MempoolError::SizeOverflow)?;
-        let mut staged = chainstate.utxos().clone();
+        let mut staged = self.staged_utxos(chainstate)?;
         for input in &transaction.inputs {
             let utxo = staged
                 .get(&input.previous_output)
@@ -248,127 +247,134 @@ impl Mempool {
         Ok(txid)
     }
 
+    /// Reconstruct the active-chain UTXO view with every admitted ancestor applied.
+    /// Entries are applied only when all their inputs are currently resolvable.
+    fn staged_utxos(&self, chainstate: &NodeChainstate) -> Result<crate::utxo::UtxoSet, MempoolError> {
+        let mut staged = chainstate.utxos().clone();
+        let mut pending: BTreeMap<[u8; 32], &MempoolEntry> = self.entries.iter().map(|(id, entry)| (*id, entry)).collect();
+        while !pending.is_empty() {
+            let ready = pending.iter().find_map(|(id, entry)| {
+                entry.transaction.inputs.iter().all(|input| staged.get(&input.previous_output).is_some()).then_some(*id)
+            });
+            let Some(txid) = ready else {
+                let outpoint = pending.values().flat_map(|entry| entry.transaction.inputs.iter())
+                    .find(|input| staged.get(&input.previous_output).is_none())
+                    .map(|input| input.previous_output);
+                return Err(outpoint.map(|point| MempoolError::StateTransition(UtxoError::MissingInput(point)))
+                    .unwrap_or(MempoolError::PoolFull));
+            };
+            let entry = pending.remove(&txid).expect("ready entry exists");
+            validate_input_authorizations(&entry.transaction, &staged, chainstate.network_id())
+                .map_err(MempoolError::Authorization)?;
+            staged.apply_transaction(&entry.transaction, txid).map_err(MempoolError::StateTransition)?;
+        }
+        Ok(staged)
+    }
+
     /// Return fee-rate-descending, deterministic transactions fitting the
     /// caller's byte budget. Ties are broken by canonical transaction ID.
     pub fn select(&self, max_bytes: usize) -> Vec<MempoolEntry> {
-        let mut entries: Vec<MempoolEntry> = self.entries.values().cloned().collect();
-        entries.sort_by(|a, b| {
-            let left = u128::from(a.fee) * b.encoded_size as u128;
-            let right = u128::from(b.fee) * a.encoded_size as u128;
-            right
-                .cmp(&left)
-                .then_with(|| a.transaction_id.cmp(&b.transaction_id))
-        });
+        let mut remaining: BTreeMap<[u8; 32], MempoolEntry> = self.entries.clone();
+        let mut ordered = Vec::new();
+        let mut emitted = BTreeSet::new();
+        while !remaining.is_empty() {
+            let mut ready: Vec<[u8; 32]> = remaining.iter().filter_map(|(txid, entry)| {
+                let has_unemitted_parent = entry.transaction.inputs.iter().any(|input|
+                    remaining.contains_key(&input.previous_output.transaction_id));
+                (!has_unemitted_parent).then_some(*txid)
+            }).collect();
+            if ready.is_empty() { break; }
+            ready.sort_by(|a, b| {
+                let left = &remaining[a];
+                let right = &remaining[b];
+                let lhs = u128::from(left.fee) * right.encoded_size as u128;
+                let rhs = u128::from(right.fee) * left.encoded_size as u128;
+                rhs.cmp(&lhs).then_with(|| a.cmp(b))
+            });
+            for txid in ready {
+                if let Some(entry) = remaining.remove(&txid) {
+                    emitted.insert(txid);
+                    ordered.push(entry);
+                }
+            }
+        }
         let mut selected = Vec::new();
+        let mut selected_ids = BTreeSet::new();
         let mut used = 0usize;
-        for entry in entries {
+        for entry in ordered {
+            let parents_selected = entry.transaction.inputs.iter().all(|input| {
+                !self.entries.contains_key(&input.previous_output.transaction_id)
+                    || selected_ids.contains(&input.previous_output.transaction_id)
+            });
+            if !parents_selected { continue; }
             if let Some(next) = used.checked_add(entry.encoded_size) {
                 if next <= max_bytes {
                     used = next;
+                    selected_ids.insert(entry.transaction_id);
                     selected.push(entry);
                 }
             }
         }
         selected
     }
-
-    /// Revalidate every entry against the latest active chain state.
-    ///
-    /// Transactions that were confirmed, became invalid, or conflict with the
-    /// new UTXO set are dropped. Remaining transactions are re-admitted through
-    /// the normal validation path, which refreshes their derived fees and binds
-    /// the pool to the new active tip. The returned IDs are in deterministic
-    /// transaction-ID order. Unconfirmed-parent packages remain unsupported.
     pub fn revalidate(&mut self, chainstate: &NodeChainstate) -> Vec<[u8; 32]> {
-        let mut refreshed = Self {
-            limits: self.limits,
-            entries: BTreeMap::new(),
-            spent: BTreeSet::new(),
-            total_bytes: 0,
-            active_tip: None,
-        };
-        // Bind even an empty refreshed pool to the new chain tip. Otherwise
-        // removing the final stale/confirmed entry would leave the pool
-        // unbound and allow callers to mistake it for a fresh pool.
-        refreshed.active_tip = Some(chainstate.active_tip().hash);
+        let candidates: Vec<Transaction> = self.entries.values().map(|entry| entry.transaction.clone()).collect();
+        let mut refreshed = Self { limits: self.limits, entries: BTreeMap::new(), spent: BTreeSet::new(), total_bytes: 0, active_tip: Some(chainstate.active_tip().hash) };
+        let mut pending = candidates;
         let mut dropped = Vec::new();
-
-        for entry in self.entries.values() {
-            let txid = entry.transaction_id;
-            if refreshed
-                .admit(chainstate, entry.transaction.clone())
-                .is_err()
-            {
-                dropped.push(txid);
+        loop {
+            let mut retry = Vec::new();
+            let mut progress = false;
+            for transaction in pending {
+                match refreshed.admit(chainstate, transaction.clone()) {
+                    Ok(_) => progress = true,
+                    Err(_) => retry.push(transaction),
+                }
             }
+            if !progress {
+                for transaction in retry {
+                    if let Ok(txid) = transaction_id(&transaction, chainstate.validation_params().transaction_limits) { dropped.push(txid); }
+                }
+                break;
+            }
+            pending = retry;
         }
-
+        dropped.sort();
         *self = refreshed;
         dropped
     }
-
-    /// Rebuild the pool after a successful chain reorganization.
-    /// Existing entries are reconsidered first, followed by non-coinbase
-    /// transactions from disconnected blocks in caller-provided block order.
-    /// Every candidate is validated against the new active UTXO set. Packages
-    /// with unconfirmed parents remain unsupported.
     pub fn reconcile_reorganization(
         &mut self,
         chainstate: &NodeChainstate,
         disconnected_transactions: impl IntoIterator<Item = Transaction>,
     ) -> Vec<[u8; 32]> {
-        let mut refreshed = Self {
-            limits: self.limits,
-            entries: BTreeMap::new(),
-            spent: BTreeSet::new(),
-            total_bytes: 0,
-            active_tip: Some(chainstate.active_tip().hash),
-        };
-        let mut dropped = Vec::new();
+        let mut refreshed = Self { limits: self.limits, entries: BTreeMap::new(), spent: BTreeSet::new(), total_bytes: 0, active_tip: Some(chainstate.active_tip().hash) };
+        let candidates = self.entries.values().map(|entry| entry.transaction.clone()).chain(disconnected_transactions);
         let mut seen = BTreeSet::new();
-        let candidates = self
-            .entries
-            .values()
-            .map(|entry| entry.transaction.clone())
-            .chain(disconnected_transactions);
-
+        let mut pending = Vec::new();
         for transaction in candidates {
-            let txid = match transaction_id(
-                &transaction,
-                chainstate.validation_params().transaction_limits,
-            ) {
-                Ok(txid) => txid,
-                Err(_) => continue,
-            };
-            if !seen.insert(txid) {
-                continue;
-            }
-            if refreshed.admit(chainstate, transaction).is_err() {
-                dropped.push(txid);
+            if let Ok(txid) = transaction_id(&transaction, chainstate.validation_params().transaction_limits) {
+                if seen.insert(txid) { pending.push((txid, transaction)); }
             }
         }
+        let mut dropped = Vec::new();
+        loop {
+            let mut retry = Vec::new();
+            let mut progress = false;
+            for (txid, transaction) in pending {
+                match refreshed.admit(chainstate, transaction.clone()) {
+                    Ok(_) => progress = true,
+                    Err(_) => retry.push((txid, transaction)),
+                }
+            }
+            if !progress {
+                dropped.extend(retry.into_iter().map(|(txid, _)| txid));
+                break;
+            }
+            pending = retry;
+        }
+        dropped.sort();
         *self = refreshed;
         dropped
     }
 
-    /// Remove entries included in a connected block. Other entries are retained
-    /// for now; callers should rebuild/revalidate the pool after chain changes.
-    pub fn remove_confirmed(&mut self, confirmed: &[[u8; 32]]) {
-        for txid in confirmed {
-            if let Some(entry) = self.entries.remove(txid) {
-                self.total_bytes = self.total_bytes.saturating_sub(entry.encoded_size);
-                for input in &entry.transaction.inputs {
-                    self.spent.remove(&input.previous_output);
-                }
-            }
-        }
-    }
-
-    /// Clear the pool after a reorganization or when its chain snapshot is stale.
-    pub fn clear(&mut self) {
-        self.entries.clear();
-        self.spent.clear();
-        self.total_bytes = 0;
-        self.active_tip = None;
-    }
-}
