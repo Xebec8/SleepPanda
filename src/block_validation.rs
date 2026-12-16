@@ -155,8 +155,18 @@ pub fn validate_and_connect_block<E: PowEngine>(
     if !pow.meets_target {
         return Err(BlockValidationError::InsufficientProofOfWork);
     }
-    if index.get(&pow.digest).is_some() {
-        return Err(BlockValidationError::DuplicateBlockHash);
+    if let Some(existing) = index.get(&pow.digest) {
+        // Reorganization replay deliberately revalidates an already indexed
+        // side-branch block against the progressively replaced UTXO state.
+        // Permit only the exact indexed header identity; normal acceptance
+        // still rejects duplicates when it stages the index insertion.
+        if existing.parent_hash != header.previous_block_hash
+            || existing.height != height
+            || existing.timestamp != header.timestamp
+            || existing.target != header.target
+        {
+            return Err(BlockValidationError::DuplicateBlockHash);
+        }
     }
 
     let coinbase_txid = *txids.first().ok_or(BlockValidationError::Merkle(
