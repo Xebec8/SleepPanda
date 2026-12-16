@@ -3492,6 +3492,19 @@ mod tests {
         assert_eq!(selected_package[0].transaction_id(), parent_id);
         assert_eq!(selected_package[1].transaction_id(), child_id);
         assert_eq!(selected_package[2].transaction_id(), grandchild_id);
+
+        let mut recovered_pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let dropped = recovered_pool.reconcile_reorganization(
+            &node,
+            vec![grandchild.clone(), child.clone(), parent.clone()],
+        );
+        assert!(dropped.is_empty());
+        assert_eq!(recovered_pool.len(), 3);
+        let recovered_package = recovered_pool.select(100_000);
+        assert_eq!(recovered_package.len(), 3);
+        assert_eq!(recovered_package[0].transaction_id(), parent_id);
+        assert_eq!(recovered_package[1].transaction_id(), child_id);
+        assert_eq!(recovered_package[2].transaction_id(), grandchild_id);
         fs::remove_dir_all(root).unwrap();
     }
 \n}\n
