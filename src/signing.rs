@@ -192,13 +192,11 @@ mod tests {
         let transaction = sample_transaction(vec![0xde, 0xad]);
         let previous = previous_output();
         let network = [0x99; NETWORK_ID_LENGTH];
-        let preimage =
-            build_signing_preimage(&transaction, 1, &previous, &network).unwrap();
+        let preimage = build_signing_preimage(&transaction, 1, &previous, &network).unwrap();
         let seed = [
-            0x9d, 0x61, 0xb1, 0x9d, 0xef, 0xfd, 0x5a, 0x60,
-            0xba, 0x84, 0x4a, 0xf4, 0x92, 0xec, 0x2c, 0xc4,
-            0x44, 0x49, 0xc5, 0x69, 0x7b, 0x32, 0x69, 0x19,
-            0x70, 0x3b, 0xac, 0x03, 0x1c, 0xae, 0x7f, 0x60,
+            0x9d, 0x61, 0xb1, 0x9d, 0xef, 0xfd, 0x5a, 0x60, 0xba, 0x84, 0x4a, 0xf4, 0x92, 0xec,
+            0x2c, 0xc4, 0x44, 0x49, 0xc5, 0x69, 0x7b, 0x32, 0x69, 0x19, 0x70, 0x3b, 0xac, 0x03,
+            0x1c, 0xae, 0x7f, 0x60,
         ];
         let signing_key = SigningKey::from_bytes(&seed);
         let signature = signing_key.sign(&preimage);
@@ -209,7 +207,10 @@ mod tests {
         }
 
         assert_eq!(hex(&preimage), "536c65657050616e64612f54785369672f76310099999999999999999999999999999999999999999999999999999999999999990200000002000000111111111111111111111111111111111111111111111111111111111111111103000000feffffff222222222222222222222222222222222222222222222222222222222222222207000000fdffffff02000000e8030000000000000100000051d0070000000000000200000052532a00000001000000881300000000000003000000a1a2a301");
-        assert_eq!(hex(&public_key), "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
+        assert_eq!(
+            hex(&public_key),
+            "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+        );
         assert_eq!(hex(&signature.to_bytes()), "6754987c8684f96d5cc00ceb3b4102ed33229418832183e9054c410d64e335c84ad7af2a925033ec9dff8bf664e139345925141bd211adfffc3b8fe3139cbd0e");
     }
 
