@@ -309,59 +309,113 @@ impl Mempool {
         Ok(staged)
     }
 
-    /// Return fee-rate-descending, deterministic transactions fitting the
-    /// caller's byte budget. Ties are broken by canonical transaction ID.
+    /// Select the highest-fee-rate ancestor packages that fit the byte budget.
+    /// Every selected package is emitted in dependency order; already selected
+    /// ancestors are excluded from later package scores and byte accounting.
     pub fn select(&self, max_bytes: usize) -> Vec<MempoolEntry> {
-        let mut remaining: BTreeMap<[u8; 32], MempoolEntry> = self.entries.clone();
-        let mut ordered = Vec::new();
-        while !remaining.is_empty() {
-            let mut ready: Vec<[u8; 32]> = remaining
-                .iter()
-                .filter_map(|(txid, entry)| {
-                    let has_unemitted_parent =
-                        entry.transaction.inputs.iter().any(|input| {
-                            remaining.contains_key(&input.previous_output.transaction_id)
-                        });
-                    (!has_unemitted_parent).then_some(*txid)
-                })
-                .collect();
-            if ready.is_empty() {
-                break;
-            }
-            ready.sort_by(|a, b| {
-                let left = &remaining[a];
-                let right = &remaining[b];
-                let lhs = u128::from(left.fee) * right.encoded_size as u128;
-                let rhs = u128::from(right.fee) * left.encoded_size as u128;
-                rhs.cmp(&lhs).then_with(|| a.cmp(b))
-            });
-            for txid in ready {
-                if let Some(entry) = remaining.remove(&txid) {
-                    ordered.push(entry);
-                }
-            }
-        }
         let mut selected = Vec::new();
         let mut selected_ids = BTreeSet::new();
         let mut used = 0usize;
-        for entry in ordered {
-            let parents_selected = entry.transaction.inputs.iter().all(|input| {
-                !self
-                    .entries
-                    .contains_key(&input.previous_output.transaction_id)
-                    || selected_ids.contains(&input.previous_output.transaction_id)
-            });
-            if !parents_selected {
-                continue;
+
+        loop {
+            let mut best: Option<(u128, usize, [u8; 32], Vec<[u8; 32]>)> = None;
+
+            for candidate in self.entries.keys() {
+                if selected_ids.contains(candidate) {
+                    continue;
+                }
+
+                // Collect this candidate and every unselected in-pool ancestor.
+                let mut package = BTreeSet::new();
+                let mut pending = vec![*candidate];
+                while let Some(txid) = pending.pop() {
+                    if selected_ids.contains(&txid) || !package.insert(txid) {
+                        continue;
+                    }
+                    let Some(entry) = self.entries.get(&txid) else {
+                        continue;
+                    };
+                    for input in &entry.transaction.inputs {
+                        let parent = input.previous_output.transaction_id;
+                        if self.entries.contains_key(&parent) && !selected_ids.contains(&parent) {
+                            pending.push(parent);
+                        }
+                    }
+                }
+
+                let mut package_fee = 0u128;
+                let mut package_size = 0usize;
+                let mut valid = true;
+                for txid in &package {
+                    let entry = &self.entries[txid];
+                    let Some(fee) = package_fee.checked_add(u128::from(entry.fee)) else {
+                        valid = false;
+                        break;
+                    };
+                    let Some(size) = package_size.checked_add(entry.encoded_size) else {
+                        valid = false;
+                        break;
+                    };
+                    package_fee = fee;
+                    package_size = size;
+                }
+                if !valid || package_size == 0 {
+                    continue;
+                }
+                let Some(next_used) = used.checked_add(package_size) else {
+                    continue;
+                };
+                if next_used > max_bytes {
+                    continue;
+                }
+
+                // Topologically order the package, breaking independent ties by txid.
+                let mut remaining = package.clone();
+                let mut ordered = Vec::with_capacity(package.len());
+                while !remaining.is_empty() {
+                    let ready = remaining.iter().find_map(|txid| {
+                        let entry = &self.entries[txid];
+                        let has_unemitted_parent = entry.transaction.inputs.iter().any(|input| {
+                            let parent = input.previous_output.transaction_id;
+                            package.contains(&parent) && remaining.contains(&parent)
+                        });
+                        (!has_unemitted_parent).then_some(*txid)
+                    });
+                    let Some(txid) = ready else {
+                        valid = false;
+                        break;
+                    };
+                    remaining.remove(&txid);
+                    ordered.push(txid);
+                }
+                if !valid {
+                    continue;
+                }
+
+                let replace = match &best {
+                    None => true,
+                    Some((best_fee, best_size, best_id, _)) => {
+                        let left = package_fee * (*best_size as u128);
+                        let right = *best_fee * (package_size as u128);
+                        left > right || (left == right && candidate < best_id)
+                    }
+                };
+                if replace {
+                    best = Some((package_fee, package_size, *candidate, ordered));
+                }
             }
-            if let Some(next) = used.checked_add(entry.encoded_size) {
-                if next <= max_bytes {
-                    used = next;
-                    selected_ids.insert(entry.transaction_id);
-                    selected.push(entry);
+
+            let Some((_, package_size, _, package)) = best else {
+                break;
+            };
+            used += package_size;
+            for txid in package {
+                if selected_ids.insert(txid) {
+                    selected.push(self.entries[&txid].clone());
                 }
             }
         }
+
         selected
     }
 
