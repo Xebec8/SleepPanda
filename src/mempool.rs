@@ -307,6 +307,50 @@ impl Mempool {
         dropped
     }
 
+    /// Rebuild the pool after a successful chain reorganization.
+    /// Existing entries are reconsidered first, followed by non-coinbase
+    /// transactions from disconnected blocks in caller-provided block order.
+    /// Every candidate is validated against the new active UTXO set. Packages
+    /// with unconfirmed parents remain unsupported.
+    pub fn reconcile_reorganization(
+        &mut self,
+        chainstate: &NodeChainstate,
+        disconnected_transactions: impl IntoIterator<Item = Transaction>,
+    ) -> Vec<[u8; 32]> {
+        let mut refreshed = Self {
+            limits: self.limits,
+            entries: BTreeMap::new(),
+            spent: BTreeSet::new(),
+            total_bytes: 0,
+            active_tip: Some(chainstate.active_tip().hash),
+        };
+        let mut dropped = Vec::new();
+        let mut seen = BTreeSet::new();
+        let candidates = self
+            .entries
+            .values()
+            .map(|entry| entry.transaction.clone())
+            .chain(disconnected_transactions);
+
+        for transaction in candidates {
+            let txid = match transaction_id(
+                &transaction,
+                chainstate.validation_params().transaction_limits,
+            ) {
+                Ok(txid) => txid,
+                Err(_) => continue,
+            };
+            if !seen.insert(txid) {
+                continue;
+            }
+            if refreshed.admit(chainstate, transaction).is_err() {
+                dropped.push(txid);
+            }
+        }
+        *self = refreshed;
+        dropped
+    }
+
     /// Remove entries included in a connected block. Other entries are retained
     /// for now; callers should rebuild/revalidate the pool after chain changes.
     pub fn remove_confirmed(&mut self, confirmed: &[[u8; 32]]) {
