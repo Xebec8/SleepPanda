@@ -2130,7 +2130,9 @@ mod tests {
 
     #[test]
     fn accepted_non_mining_block_revalidates_mempool_after_commit() {
-        use crate::mining_service::{accept_block_with_mempool, build_active_coinbase, publish_active_work};
+        use crate::mining_service::{
+            accept_block_with_mempool, build_active_coinbase, publish_active_work,
+        };
         use crate::work_registry::NodeWorkRegistry;
 
         let root = root();
@@ -2180,7 +2182,8 @@ mod tests {
         let confirmed_id = pool.admit(&node, confirmed.clone()).unwrap();
         let unconfirmed = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
         let unconfirmed_id = pool.admit(&node, unconfirmed.clone()).unwrap();
-        let unconfirmed_size = pool.select(100_000)
+        let unconfirmed_size = pool
+            .select(100_000)
             .into_iter()
             .find(|entry| entry.transaction_id() == unconfirmed_id)
             .unwrap()
@@ -2215,7 +2218,9 @@ mod tests {
 
     #[test]
     fn rejected_non_mining_block_does_not_mutate_mempool() {
-        use crate::mining_service::{accept_block_with_mempool, build_active_coinbase, MiningServiceError};
+        use crate::mining_service::{
+            accept_block_with_mempool, build_active_coinbase, MiningServiceError,
+        };
 
         let root = root();
         let mut node = mempool_test_node(&root);
@@ -2249,9 +2254,9 @@ mod tests {
 
         assert!(matches!(
             result,
-            Err(MiningServiceError::Chainstate(NodeChainstateError::Validation(
-                BlockValidationError::UnsupportedHeaderVersion(2)
-            )))
+            Err(MiningServiceError::Chainstate(
+                NodeChainstateError::Validation(BlockValidationError::UnsupportedHeaderVersion(2))
+            ))
         ));
         assert_eq!(*node.active_tip(), original_tip);
         assert_eq!(pool.len(), 1);
