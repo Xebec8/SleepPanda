@@ -4,6 +4,7 @@
 //! admission validates against a private UTXO overlay reconstructed in dependency
 //! order, so a failed admission never mutates the pool.
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::block_transactions::COINBASE_NULL_OUTPOINT;
@@ -15,6 +16,56 @@ use crate::transaction_hash::{
     authentication_id, transaction_id, TransactionEncodingLimits, TransactionHashError,
 };
 use crate::utxo::UtxoError;
+
+/// Compare non-negative fee rates exactly without overflowing cross-products.
+/// Both package sizes must be non-zero.
+fn compare_fee_rates(
+    left_fee: u128,
+    left_size: usize,
+    right_fee: u128,
+    right_size: usize,
+) -> Ordering {
+    debug_assert!(left_size > 0);
+    debug_assert!(right_size > 0);
+
+    let (mut left_num, mut left_den) = (left_fee, left_size as u128);
+    let (mut right_num, mut right_den) = (right_fee, right_size as u128);
+    let mut reversed = false;
+
+    loop {
+        let left_quotient = left_num / left_den;
+        let right_quotient = right_num / right_den;
+        if left_quotient != right_quotient {
+            let ordering = left_quotient.cmp(&right_quotient);
+            return if reversed { ordering.reverse() } else { ordering };
+        }
+
+        let left_remainder = left_num % left_den;
+        let right_remainder = right_num % right_den;
+        match (left_remainder, right_remainder) {
+            (0, 0) => return Ordering::Equal,
+            (0, _) => {
+                return if reversed {
+                    Ordering::Greater
+                } else {
+                    Ordering::Less
+                };
+            }
+            (_, 0) => {
+                return if reversed {
+                    Ordering::Less
+                } else {
+                    Ordering::Greater
+                };
+            }
+            _ => {
+                (left_num, left_den) = (left_den, left_remainder);
+                (right_num, right_den) = (right_den, right_remainder);
+                reversed = !reversed;
+            }
+        }
+    }
+}
 
 /// Resource limits for the in-memory pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -395,9 +446,10 @@ impl Mempool {
                 let replace = match &best {
                     None => true,
                     Some((best_fee, best_size, best_id, _)) => {
-                        let left = package_fee * (*best_size as u128);
-                        let right = *best_fee * (package_size as u128);
-                        left > right || (left == right && candidate < best_id)
+                        let ordering =
+                            compare_fee_rates(package_fee, package_size, *best_fee, *best_size);
+                        ordering == Ordering::Greater
+                            || (ordering == Ordering::Equal && candidate < best_id)
                     }
                 };
                 if replace {
@@ -509,5 +561,38 @@ impl Mempool {
         dropped.sort();
         *self = refreshed;
         dropped
+    }
+}
+
+#[cfg(test)]
+mod fee_rate_comparison_tests {
+    use super::compare_fee_rates;
+    use std::cmp::Ordering;
+
+    #[test]
+    fn compares_fee_rates_without_cross_product_overflow() {
+        let max_fee = u128::MAX;
+        let max_size = usize::MAX;
+
+        assert_eq!(
+            compare_fee_rates(max_fee, max_size, max_fee - 1, max_size - 1),
+            Ordering::Less
+        );
+        assert_eq!(
+            compare_fee_rates(max_fee, max_size, max_fee - 1, max_size),
+            Ordering::Greater
+        );
+        assert_eq!(
+            compare_fee_rates(max_fee, max_size, max_fee, max_size),
+            Ordering::Equal
+        );
+    }
+
+    #[test]
+    fn compares_integer_and_fractional_rates_exactly() {
+        assert_eq!(compare_fee_rates(3, 1, 5, 2), Ordering::Greater);
+        assert_eq!(compare_fee_rates(5, 2, 2, 1), Ordering::Equal);
+        assert_eq!(compare_fee_rates(1, 3, 1, 2), Ordering::Less);
+        assert_eq!(compare_fee_rates(0, 1, 0, 2), Ordering::Equal);
     }
 }
