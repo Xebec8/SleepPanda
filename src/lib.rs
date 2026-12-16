@@ -50,8 +50,8 @@ pub const ATOMIC_UNITS_PER_SPND: u128 = 100_000_000;
 pub const MAX_SUPPLY: u128 = 22_000_000 * ATOMIC_UNITS_PER_SPND;
 /// Initial issuance tranche: 3,000,000 SPND.
 pub const INITIAL_TRANCHE: u128 = 3_000_000 * ATOMIC_UNITS_PER_SPND;
-/// Initial subsidy: 5 SPND per block.
-pub const INITIAL_SUBSIDY: u128 = 5 * ATOMIC_UNITS_PER_SPND;
+/// Initial subsidy: 50 SPND per block.
+pub const INITIAL_SUBSIDY: u128 = 50 * ATOMIC_UNITS_PER_SPND;
 /// Later subsidy: 1 SPND per block.
 pub const LATER_SUBSIDY: u128 = 100_000_000;
 
@@ -86,7 +86,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn first_block_has_five_spnd_subsidy() {
+    fn first_block_has_fifty_spnd_subsidy() {
         assert_eq!(subsidy_for_next_block(0), INITIAL_SUBSIDY);
     }
 
