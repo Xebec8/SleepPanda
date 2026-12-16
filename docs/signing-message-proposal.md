@@ -6,6 +6,16 @@ This does not activate transaction-signature consensus: network identifiers,
 transaction versions, script rules, size limits, and full spend validation
 remain unfinalized. Do not use for real funds or a public network.
 
+**Cross-specification conflict (launch blocker):** `docs/consensus-v1-spec.md` §10
+currently requires fixed 16-byte network identifiers, while this signing-message
+implementation and the preimage layout below use 32 bytes (`NETWORK_ID_LENGTH` in
+`src/signing.rs`). These are incompatible wire/consensus requirements. The 32-byte
+length here is an implementation-draft choice only; it does not override the
+consensus-v1 specification. Do not activate signing or spend validation until
+the project owner selects one length and both specifications, APIs, and test
+vectors are updated consistently. No mainnet, testnet, or regtest identifier
+values are assigned by this note.
+
 ## Objective
 
 Define one signing message for the first proposed spend template: a single
