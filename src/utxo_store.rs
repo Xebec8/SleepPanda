@@ -1045,8 +1045,20 @@ pub struct RecoveredChainstate {
 
 impl RecoveredChainstate {
     /// Decode the previous block's reversible UTXO changes.
-    pub fn decode_undo(&self) -> Result<BlockUndo, UndoCodecError> {
-        BlockUndo::deserialize(&self.undo_payload)
+    pub fn decode_undo(&self) -> Result<BlockUndo, UtxoStoreError> {
+        if self.undo_payload.starts_with(REORG_UNDO_BUNDLE_MAGIC) {
+            let entries = decode_reorganization_undo_bundle(&self.undo_payload)?;
+            let expected_tip = ChainTip {
+                height: self.height,
+                hash: self.block_hash,
+                cumulative_subsidy_issued: self.cumulative_subsidy_issued,
+            };
+            return entries
+                .into_iter()
+                .find_map(|(tip, _, undo)| (tip == expected_tip).then_some(undo))
+                .ok_or(UtxoStoreError::Journal(JournalError::UndoNotFound));
+        }
+        BlockUndo::deserialize(&self.undo_payload).map_err(UtxoStoreError::Undo)
     }
 }
 
