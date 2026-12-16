@@ -2202,10 +2202,21 @@ mod tests {
         let txid = pool.admit(&node, transaction).unwrap();
         let original_tip = *node.active_tip();
         let original_bytes = pool.total_bytes();
+        let coinbase = Transaction {
+            version: 1,
+            inputs: vec![],
+            outputs: vec![TxOutput {
+                value: 1,
+                locking_script: vec![0x51],
+            }],
+            lock_time: 0,
+        };
+        let coinbase_id = transaction_id(&coinbase, validation().transaction_limits).unwrap();
+        let merkle_root = transaction_merkle_root(&[coinbase_id]).unwrap();
         let header = BlockHeader {
             version: 2,
             previous_block_hash: original_tip.hash,
-            transaction_merkle_root: [3; 32],
+            transaction_merkle_root: merkle_root,
             timestamp: original_tip.timestamp + 1,
             target: [0xff; 32],
             nonce: 0,
@@ -2215,7 +2226,7 @@ mod tests {
             &mut node,
             &AcceptAll,
             &header,
-            &[],
+            &[coinbase],
             header.timestamp,
             &mut pool,
         );
