@@ -2172,7 +2172,9 @@ mod tests {
 
     #[test]
     fn accepted_non_mining_block_retains_unconfirmed_valid_mempool_entry() {
-        use crate::mining_service::{accept_block_with_mempool, build_active_coinbase, publish_active_work};
+        use crate::mining_service::{
+            accept_block_with_mempool, build_active_coinbase, publish_active_work,
+        };
         use crate::work_registry::NodeWorkRegistry;
 
         let root = root();
