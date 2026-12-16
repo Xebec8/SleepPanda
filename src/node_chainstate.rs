@@ -3561,6 +3561,12 @@ mod tests {
             .iter()
             .any(|entry| entry.transaction_id() == independent_id));
 
+        // One byte less than the full package must not admit that package.
+        let below_package_budget = pool.select(package_size - 1);
+        assert!(!below_package_budget
+            .iter()
+            .any(|entry| entry.transaction_id() == grandchild_id));
+
         let mut recovered_pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
         let dropped = recovered_pool.reconcile_reorganization(
             &node,
