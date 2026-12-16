@@ -25,9 +25,8 @@ use crate::header::BlockHeader;
 use crate::pow_engine::PowEngine;
 use crate::reorganization::{
     plan_reorganization, select_and_plan_reorganization, select_best_indexed_tip,
-    stage_and_commit_from_journal, stage_reorganization,
-    ReorganizationCommitError, ReorganizationPlan, ReorganizationPlanError,
-    ReorganizationStageError,
+    stage_and_commit_from_journal, stage_reorganization, ReorganizationCommitError,
+    ReorganizationPlan, ReorganizationPlanError, ReorganizationStageError,
 };
 use crate::signing::NETWORK_ID_LENGTH;
 use crate::transaction::Transaction;
@@ -304,12 +303,13 @@ impl NodeChainstate {
                 ReorganizationPlanError::Index(crate::block_index::BlockIndexError::UnknownParent),
             ))
         })?;
-        let plan = plan_reorganization(&self.index, &self.active_tip.hash, &parent_hash)
-            .map_err(|error| NodeChainstateError::SideBranchStage(
-                ReorganizationStageError::Plan(error),
-            ))?;
+        let plan = plan_reorganization(&self.index, &self.active_tip.hash, &parent_hash).map_err(
+            |error| NodeChainstateError::SideBranchStage(ReorganizationStageError::Plan(error)),
+        )?;
 
-        let _store_lock = self.block_store.lock_exclusive()
+        let _store_lock = self
+            .block_store
+            .lock_exclusive()
             .map_err(NodeChainstateError::SideBranchStoreLock)?;
         let journal_path = &self.journal_path;
         let staged = stage_reorganization(
@@ -332,24 +332,44 @@ impl NodeChainstate {
                 )
             },
             |branch_utxos, hash| {
-                let block = self.block_store.get_block(hash, self.config.block_limits)
+                let block = self
+                    .block_store
+                    .get_block(hash, self.config.block_limits)
                     .map_err(ReorganizationBlockError::BlockStore)?;
-                let decoded = block.transactions.iter()
-                    .map(|bytes| Transaction::deserialize(bytes, self.config.validation.transaction_limits)
-                        .map_err(ReorganizationBlockError::TransactionDecode))
+                let decoded = block
+                    .transactions
+                    .iter()
+                    .map(|bytes| {
+                        Transaction::deserialize(bytes, self.config.validation.transaction_limits)
+                            .map_err(ReorganizationBlockError::TransactionDecode)
+                    })
                     .collect::<Result<Vec<_>, _>>()?;
                 let connected = validate_and_connect_block(
-                    engine, &self.index, branch_utxos, &block.header, &decoded,
-                    &self.config.validation, adjusted_time, &self.config.network_id,
-                ).map_err(ReorganizationBlockError::Validation)?;
-                let indexed_parent = self.index.get(&block.header.previous_block_hash)
+                    engine,
+                    &self.index,
+                    branch_utxos,
+                    &block.header,
+                    &decoded,
+                    &self.config.validation,
+                    adjusted_time,
+                    &self.config.network_id,
+                )
+                .map_err(ReorganizationBlockError::Validation)?;
+                let indexed_parent = self
+                    .index
+                    .get(&block.header.previous_block_hash)
                     .ok_or(ReorganizationBlockError::MissingParent)?;
-                let claimed = decoded.first().ok_or(ReorganizationBlockError::EmptyTransactionList)?
-                    .outputs.iter().try_fold(0u128, |sum, output| {
+                let claimed = decoded
+                    .first()
+                    .ok_or(ReorganizationBlockError::EmptyTransactionList)?
+                    .outputs
+                    .iter()
+                    .try_fold(0u128, |sum, output| {
                         sum.checked_add(u128::from(output.value))
                             .ok_or(ReorganizationBlockError::SubsidyIssuanceOverflow)
                     })?;
-                let subsidy = indexed_parent.cumulative_subsidy_issued
+                let subsidy = indexed_parent
+                    .cumulative_subsidy_issued
                     .checked_add(claimed.saturating_sub(u128::from(connected.fees)))
                     .ok_or(ReorganizationBlockError::SubsidyIssuanceOverflow)?;
                 let accepted = IndexedBlock {
@@ -365,57 +385,90 @@ impl NodeChainstate {
                 }
                 Ok(connected.undo)
             },
-        ).map_err(NodeChainstateError::SideBranchStage)?;
+        )
+        .map_err(NodeChainstateError::SideBranchStage)?;
 
         let mut candidate_utxos = staged.utxos;
         let connected = validate_and_connect_block(
-            engine, &self.index, &mut candidate_utxos, header, transactions,
-            &self.config.validation, adjusted_time, &self.config.network_id,
-        ).map_err(|error| NodeChainstateError::SideBranchStage(
-            ReorganizationStageError::Connect(ReorganizationBlockError::Validation(error)),
-        ))?;
-        let claimed = transactions.first()
-            .ok_or_else(|| NodeChainstateError::SideBranchStage(
-                ReorganizationStageError::Connect(ReorganizationBlockError::EmptyTransactionList),
-            ))?.outputs.iter().try_fold(0u128, |sum, output| {
+            engine,
+            &self.index,
+            &mut candidate_utxos,
+            header,
+            transactions,
+            &self.config.validation,
+            adjusted_time,
+            &self.config.network_id,
+        )
+        .map_err(|error| {
+            NodeChainstateError::SideBranchStage(ReorganizationStageError::Connect(
+                ReorganizationBlockError::Validation(error),
+            ))
+        })?;
+        let claimed = transactions
+            .first()
+            .ok_or_else(|| {
+                NodeChainstateError::SideBranchStage(ReorganizationStageError::Connect(
+                    ReorganizationBlockError::EmptyTransactionList,
+                ))
+            })?
+            .outputs
+            .iter()
+            .try_fold(0u128, |sum, output| {
                 sum.checked_add(u128::from(output.value))
                     .ok_or(ReorganizationBlockError::SubsidyIssuanceOverflow)
-            }).map_err(|error| NodeChainstateError::SideBranchStage(
-                ReorganizationStageError::Connect(error),
-            ))?;
-        let cumulative_subsidy_issued = parent.cumulative_subsidy_issued
+            })
+            .map_err(|error| {
+                NodeChainstateError::SideBranchStage(ReorganizationStageError::Connect(error))
+            })?;
+        let cumulative_subsidy_issued = parent
+            .cumulative_subsidy_issued
             .checked_add(claimed.saturating_sub(u128::from(connected.fees)))
-            .ok_or_else(|| NodeChainstateError::SideBranchStage(
-                ReorganizationStageError::Connect(ReorganizationBlockError::SubsidyIssuanceOverflow),
-            ))?;
+            .ok_or_else(|| {
+                NodeChainstateError::SideBranchStage(ReorganizationStageError::Connect(
+                    ReorganizationBlockError::SubsidyIssuanceOverflow,
+                ))
+            })?;
 
         let block = Block {
             header: header.clone(),
-            transactions: transactions.iter().map(|tx| tx.serialize())
+            transactions: transactions
+                .iter()
+                .map(|tx| tx.serialize())
                 .collect::<Result<Vec<_>, _>>()
-                .map_err(|error| NodeChainstateError::SideBranchStage(
-                    ReorganizationStageError::Connect(ReorganizationBlockError::TransactionDecode(error)),
-                ))?,
+                .map_err(|error| {
+                    NodeChainstateError::SideBranchStage(ReorganizationStageError::Connect(
+                        ReorganizationBlockError::TransactionDecode(error),
+                    ))
+                })?,
         };
-        self.block_store.put_block_with_store_lock(
-            &_store_lock, &connected.block_hash, &block, self.config.block_limits,
-        ).map_err(|error| NodeChainstateError::SideBranchStage(
-            ReorganizationStageError::Connect(ReorganizationBlockError::BlockStore(error)),
-        ))?;
+        self.block_store
+            .put_block_with_store_lock(
+                &_store_lock,
+                &connected.block_hash,
+                &block,
+                self.config.block_limits,
+            )
+            .map_err(|error| {
+                NodeChainstateError::SideBranchStage(ReorganizationStageError::Connect(
+                    ReorganizationBlockError::BlockStore(error),
+                ))
+            })?;
 
         let mut staged_index = self.index.clone();
-        staged_index.insert_validated_child(IndexedBlock {
-            hash: connected.block_hash,
-            parent_hash,
-            height: connected.height,
-            timestamp: header.timestamp,
-            target: header.target,
-            cumulative_subsidy_issued,
-        }).map_err(|error| NodeChainstateError::SideBranchStage(
-            ReorganizationStageError::Connect(ReorganizationBlockError::Validation(
-                BlockValidationError::BlockIndex(error),
-            )),
-        ))?;
+        staged_index
+            .insert_validated_child(IndexedBlock {
+                hash: connected.block_hash,
+                parent_hash,
+                height: connected.height,
+                timestamp: header.timestamp,
+                target: header.target,
+                cumulative_subsidy_issued,
+            })
+            .map_err(|error| {
+                NodeChainstateError::SideBranchStage(ReorganizationStageError::Connect(
+                    ReorganizationBlockError::Validation(BlockValidationError::BlockIndex(error)),
+                ))
+            })?;
         self.index = staged_index;
         Ok(connected)
     }
@@ -3480,7 +3533,9 @@ mod tests {
         let mut node = mempool_test_node(&root);
         let genesis = *node.active_tip();
         let initial_utxos = node.utxos().clone();
-        node.block_store.put_block(&genesis.hash, &genesis_block(), limits()).unwrap();
+        node.block_store
+            .put_block(&genesis.hash, &genesis_block(), limits())
+            .unwrap();
         let make_coinbase = |lock_time| Transaction {
             version: 1,
             inputs: vec![TxInput {
@@ -3488,15 +3543,21 @@ mod tests {
                 unlocking_data: vec![],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput { value: 500_000_000, locking_script: vec![0x51] }],
+            outputs: vec![TxOutput {
+                value: 500_000_000,
+                locking_script: vec![0x51],
+            }],
             lock_time,
         };
         let make_header = |parent, coinbase: &Transaction, timestamp, nonce| BlockHeader {
             version: 1,
             previous_block_hash: parent,
-            transaction_merkle_root: transaction_merkle_root(&[
-                transaction_id(coinbase, validation().transaction_limits).unwrap(),
-            ]).unwrap(),
+            transaction_merkle_root: transaction_merkle_root(&[transaction_id(
+                coinbase,
+                validation().transaction_limits,
+            )
+            .unwrap()])
+            .unwrap(),
             timestamp,
             target: [0xff; 32],
             nonce,
@@ -3506,7 +3567,13 @@ mod tests {
         // before reconstructing the genesis parent's UTXO state.
         let active_coinbase = make_coinbase(1);
         let active_header = make_header(genesis.hash, &active_coinbase, genesis.timestamp + 1, 1);
-        node.accept_block(&NoncePow, &active_header, &[active_coinbase], active_header.timestamp).unwrap();
+        node.accept_block(
+            &NoncePow,
+            &active_header,
+            &[active_coinbase],
+            active_header.timestamp,
+        )
+        .unwrap();
         let active_tip = *node.active_tip();
         let active_utxos = node.utxos().clone();
         let active_undo = node.tip_undo().clone();
@@ -3514,15 +3581,23 @@ mod tests {
 
         let side_coinbase = make_coinbase(2);
         let side_header = make_header(genesis.hash, &side_coinbase, genesis.timestamp + 2, 2);
-        let side = node.accept_side_branch_block(
-            &NoncePow, &side_header, &[side_coinbase.clone()], side_header.timestamp,
-        ).unwrap();
+        let side = node
+            .accept_side_branch_block(
+                &NoncePow,
+                &side_header,
+                &[side_coinbase.clone()],
+                side_header.timestamp,
+            )
+            .unwrap();
 
         assert_eq!(side.block_hash, [2; 32]);
         let side_indexed = node.index().get(&side.block_hash).unwrap();
         assert_eq!(side_indexed.parent_hash, genesis.hash);
         assert_eq!(side_indexed.height, 1);
-        assert!(node.block_store.get_block(&side.block_hash, limits()).is_ok());
+        assert!(node
+            .block_store
+            .get_block(&side.block_hash, limits())
+            .is_ok());
         assert_eq!(*node.active_tip(), active_tip);
         assert_eq!(node.utxos(), &active_utxos);
         assert_eq!(node.tip_undo(), &active_undo);
@@ -3531,14 +3606,18 @@ mod tests {
         // A malformed candidate must not publish either a body or an index
         // entry, and must leave the active chainstate untouched.
         let rejected_coinbase = make_coinbase(3);
-        let mut rejected_header = make_header(genesis.hash, &rejected_coinbase, genesis.timestamp + 3, 3);
+        let mut rejected_header =
+            make_header(genesis.hash, &rejected_coinbase, genesis.timestamp + 3, 3);
         rejected_header.transaction_merkle_root = [0x44; 32];
         let before_index = node.index().clone();
         let before_active = *node.active_tip();
         let before_utxos = node.utxos().clone();
         let before_undo = node.tip_undo().clone();
         let rejected = node.accept_side_branch_block(
-            &NoncePow, &rejected_header, &[rejected_coinbase], rejected_header.timestamp,
+            &NoncePow,
+            &rejected_header,
+            &[rejected_coinbase],
+            rejected_header.timestamp,
         );
         assert!(matches!(
             rejected,
@@ -3567,11 +3646,15 @@ mod tests {
             config(genesis.hash),
             &initial_utxos,
             replay_block,
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(*recovered.active_tip(), active_tip);
         assert_eq!(recovered.utxos(), &active_utxos);
         assert!(recovered.index().get(&side.block_hash).is_some());
-        assert_eq!(recovered.index().get(&side.block_hash).unwrap().parent_hash, genesis.hash);
+        assert_eq!(
+            recovered.index().get(&side.block_hash).unwrap().parent_hash,
+            genesis.hash
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
