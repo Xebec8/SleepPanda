@@ -3710,6 +3710,30 @@ mod tests {
             .block_store
             .get_block(&side.block_hash, limits())
             .is_ok());
+
+        // Extend the non-active branch to prove admission uses that branch's
+        // parent state and recovery can rebuild a deeper competing leaf.
+        let side_tip_coinbase = make_coinbase(4);
+        let side_tip_header = make_header(
+            side.block_hash,
+            &side_tip_coinbase,
+            side_header.timestamp + 1,
+            4,
+        );
+        let side_tip = node
+            .accept_side_branch_block(
+                &NoncePow,
+                &side_tip_header,
+                &[side_tip_coinbase],
+                side_tip_header.timestamp,
+            )
+            .unwrap();
+        assert_eq!(side_tip.block_hash, [4; 32]);
+        let side_tip_indexed = node.index().get(&side_tip.block_hash).unwrap();
+        assert_eq!(side_tip_indexed.parent_hash, side.block_hash);
+        assert_eq!(side_tip_indexed.height, 2);
+        assert_eq!(side_tip_indexed.cumulative_subsidy_issued, 1_000_000_000);
+
         assert_eq!(*node.active_tip(), active_tip);
         assert_eq!(node.utxos(), &active_utxos);
         assert_eq!(node.tip_undo(), &active_undo);
@@ -3807,6 +3831,18 @@ mod tests {
         assert_eq!(recovered_side.parent_hash, genesis.hash);
         assert_eq!(recovered_side.height, 1);
         assert_eq!(recovered_side.cumulative_subsidy_issued, 500_000_000);
+        let recovered_side_tip = recovered.index().get(&side_tip.block_hash).unwrap();
+        assert_eq!(recovered_side_tip.parent_hash, side.block_hash);
+        assert_eq!(recovered_side_tip.height, 2);
+        assert_eq!(
+            recovered_side_tip.cumulative_subsidy_issued,
+            1_000_000_000
+        );
+        let (best_tip, plan) = recovered.best_indexed_reorganization().unwrap();
+        assert_eq!(best_tip, side_tip.block_hash);
+        assert_eq!(plan.common_ancestor, genesis.hash);
+        assert_eq!(plan.connect, vec![side.block_hash, side_tip.block_hash]);
+        assert_eq!(*recovered.active_tip(), active_tip);
         let recovered_active = recovered.index().get(&active_tip.hash).unwrap();
         assert_eq!(recovered_active.height, 1);
         assert_eq!(recovered_active.cumulative_subsidy_issued, 500_000_000);
