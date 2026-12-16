@@ -28,8 +28,8 @@ use crate::reorganization::{
     ReorganizationPlan, ReorganizationPlanError, ReorganizationStageError,
 };
 use crate::signing::NETWORK_ID_LENGTH;
-use crate::utxo_store::UtxoStoreError;
 use crate::transaction::Transaction;
+use crate::utxo_store::UtxoStoreError;
 use crate::utxo::{BlockUndo, UtxoSet};
 
 /// Trusted, network-specific inputs for opening a node chainstate.
@@ -52,9 +52,7 @@ pub enum NodeChainstateError<E> {
     Validation(BlockValidationError),
     CandidateDoesNotExtendActiveTip,
     ActiveTipMissingAfterCommit,
-    Reorganization(
-        ReorganizationCommitError<UtxoStoreError, ReorganizationBlockError>,
-    ),
+    Reorganization(ReorganizationCommitError<UtxoStoreError, ReorganizationBlockError>),
     ReorganizationStoreLock(crate::block_store::BlockStoreIoError),
 }
 
@@ -319,11 +317,8 @@ impl NodeChainstate {
                     .transactions
                     .iter()
                     .map(|bytes| {
-                        Transaction::deserialize(
-                            bytes,
-                            self.config.validation.transaction_limits,
-                        )
-                        .map_err(ReorganizationBlockError::TransactionDecode)
+                        Transaction::deserialize(bytes, self.config.validation.transaction_limits)
+                            .map_err(ReorganizationBlockError::TransactionDecode)
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 let connected = validate_and_connect_block(
