@@ -3846,6 +3846,27 @@ mod tests {
         let recovered_active = recovered.index().get(&active_tip.hash).unwrap();
         assert_eq!(recovered_active.height, 1);
         assert_eq!(recovered_active.cumulative_subsidy_issued, 500_000_000);
+
+        // The recovered side-branch bodies and index must be sufficient to
+        // execute the reorganization, not merely advertise it as the best tip.
+        let (executed_plan, sequence) = recovered
+            .reorganize_to(&NoncePow, &side_tip.block_hash, side_tip_header.timestamp + 100)
+            .unwrap();
+        assert_eq!(executed_plan.common_ancestor, genesis.hash);
+        assert_eq!(executed_plan.disconnect, vec![active_tip.hash]);
+        assert_eq!(
+            executed_plan.connect,
+            vec![side.block_hash, side_tip.block_hash]
+        );
+        assert_eq!(sequence, 2);
+        assert_eq!(recovered.active_tip().hash, side_tip.block_hash);
+        assert_eq!(recovered.active_tip().height, 2);
+        assert_eq!(
+            recovered.active_tip().cumulative_subsidy_issued,
+            1_000_000_000
+        );
+        assert_ne!(recovered.utxos(), &active_utxos);
+        assert_ne!(recovered.tip_undo(), &BlockUndo::default());
         fs::remove_dir_all(root).unwrap();
     }
 
