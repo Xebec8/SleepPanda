@@ -3466,6 +3466,96 @@ mod tests {
     }
 
     #[test]
+    fn side_branch_admission_reconstructs_parent_state_and_preserves_active_chainstate() {
+        struct NoncePow;
+        impl crate::pow_engine::PowEngine for NoncePow {
+            type Error = std::convert::Infallible;
+            fn hash(&self, _key: &[u8], input: &[u8]) -> Result<[u8; 32], Self::Error> {
+                let nonce = u64::from_le_bytes(input[108..116].try_into().unwrap());
+                Ok([nonce as u8; 32])
+            }
+        }
+
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let genesis = *node.active_tip();
+        node.block_store.put_block(&genesis.hash, &genesis_block(), limits()).unwrap();
+        let make_coinbase = |lock_time| Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: crate::block_transactions::COINBASE_NULL_OUTPOINT,
+                unlocking_data: vec![],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput { value: 500_000_000, locking_script: vec![0x51] }],
+            lock_time,
+        };
+        let make_header = |parent, coinbase: &Transaction, timestamp, nonce| BlockHeader {
+            version: 1,
+            previous_block_hash: parent,
+            transaction_merkle_root: transaction_merkle_root(&[
+                transaction_id(coinbase, validation().transaction_limits).unwrap(),
+            ]).unwrap(),
+            timestamp,
+            target: [0xff; 32],
+            nonce,
+        };
+
+        // Commit a real active child so side-branch validation must undo it
+        // before reconstructing the genesis parent's UTXO state.
+        let active_coinbase = make_coinbase(1);
+        let active_header = make_header(genesis.hash, &active_coinbase, genesis.timestamp + 1, 1);
+        node.accept_block(&NoncePow, &active_header, &[active_coinbase], active_header.timestamp).unwrap();
+        let active_tip = *node.active_tip();
+        let active_utxos = node.utxos().clone();
+        let active_undo = node.tip_undo().clone();
+        let active_index = node.index().clone();
+
+        let side_coinbase = make_coinbase(2);
+        let side_header = make_header(genesis.hash, &side_coinbase, genesis.timestamp + 2, 2);
+        let side = node.accept_side_branch_block(
+            &NoncePow, &side_header, &[side_coinbase.clone()], side_header.timestamp,
+        ).unwrap();
+
+        assert_eq!(side.block_hash, [2; 32]);
+        let side_indexed = node.index().get(&side.block_hash).unwrap();
+        assert_eq!(side_indexed.parent_hash, genesis.hash);
+        assert_eq!(side_indexed.height, 1);
+        assert!(node.block_store.get_block(&side.block_hash, limits()).is_ok());
+        assert_eq!(*node.active_tip(), active_tip);
+        assert_eq!(node.utxos(), &active_utxos);
+        assert_eq!(node.tip_undo(), &active_undo);
+        assert_ne!(node.index(), &active_index);
+
+        // A malformed candidate must not publish either a body or an index
+        // entry, and must leave the active chainstate untouched.
+        let rejected_coinbase = make_coinbase(3);
+        let mut rejected_header = make_header(genesis.hash, &rejected_coinbase, genesis.timestamp + 3, 3);
+        rejected_header.transaction_merkle_root = [0x44; 32];
+        let before_index = node.index().clone();
+        let before_active = *node.active_tip();
+        let before_utxos = node.utxos().clone();
+        let before_undo = node.tip_undo().clone();
+        let rejected = node.accept_side_branch_block(
+            &NoncePow, &rejected_header, &[rejected_coinbase], rejected_header.timestamp,
+        );
+        assert!(matches!(
+            rejected,
+            Err(NodeChainstateError::SideBranchStage(
+                ReorganizationStageError::Connect(ReorganizationBlockError::Validation(
+                    BlockValidationError::MerkleRootMismatch
+                ))
+            ))
+        ));
+        assert_eq!(node.index(), &before_index);
+        assert_eq!(*node.active_tip(), before_active);
+        assert_eq!(node.utxos(), &before_utxos);
+        assert_eq!(node.tip_undo(), &before_undo);
+        assert!(node.block_store.get_block(&[3; 32], limits()).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn reorganize_to_commits_greater_work_branch_and_recovers_from_journal() {
         struct NoncePow;
         impl crate::pow_engine::PowEngine for NoncePow {
