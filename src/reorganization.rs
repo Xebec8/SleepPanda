@@ -458,6 +458,19 @@ pub fn select_and_plan_reorganization(
     Ok((best_hash, plan))
 }
 
+/// Select and plan against every currently indexed leaf, without requiring
+/// callers to maintain a separate candidate-tip list. The index must contain
+/// only fully validated blocks; this function performs fork choice but does
+/// not validate or admit blocks.
+pub fn select_best_indexed_tip(
+    index: &BranchBlockIndex,
+    active_tip: &[u8; 32],
+    pow_limit: &[u8; 32],
+) -> Result<([u8; 32], ReorganizationPlan), ReorganizationPlanError> {
+    let candidate_tips = index.leaf_hashes();
+    select_and_plan_reorganization(index, active_tip, &candidate_tips, pow_limit)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1060,6 +1073,30 @@ mod tests {
             &[0xff; 32],
         )
         .unwrap();
+
+        assert_eq!(tip, [7; 32]);
+        assert!(plan.disconnect.is_empty());
+        assert!(plan.connect.is_empty());
+        assert_eq!(plan.common_ancestor, [7; 32]);
+    }
+
+    #[test]
+    fn indexed_leaf_fork_choice_selects_greatest_work_branch_automatically() {
+        let index = forked_index();
+        let (tip, plan) =
+            select_best_indexed_tip(&index, &[4; 32], &[0xff; 32]).unwrap();
+
+        assert_eq!(tip, [7; 32]);
+        assert_eq!(plan.common_ancestor, [2; 32]);
+        assert_eq!(plan.disconnect, vec![[4; 32], [3; 32]]);
+        assert_eq!(plan.connect, vec![[5; 32], [6; 32], [7; 32]]);
+    }
+
+    #[test]
+    fn indexed_leaf_fork_choice_keeps_active_tip_when_it_has_most_work() {
+        let index = forked_index();
+        let (tip, plan) =
+            select_best_indexed_tip(&index, &[7; 32], &[0xff; 32]).unwrap();
 
         assert_eq!(tip, [7; 32]);
         assert!(plan.disconnect.is_empty());
