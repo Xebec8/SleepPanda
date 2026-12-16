@@ -16,12 +16,12 @@ SleepPanda is an experimental, independent, CPU-minable proof-of-work cryptocurr
 ## Monetary policy
 
 - Maximum supply: **22,000,000 SPND**.
-- Initial block subsidy: **5 SPND** until 3,000,000 SPND have been issued (600,000 full-reward blocks).
+- Initial block subsidy: **50 SPND** until 3,000,000 SPND have been issued (60,000 full-reward blocks).
 - Thereafter: **1 SPND per block**, until the 22,000,000 SPND cap is reached.
 - The final subsidy must be reduced to the exact remaining supply. No block subsidy may be created after the cap; transaction fees may continue.
 - No premine or founder allocation.
 
-At a 60-second target, 600,000 blocks would take about 417 days on average. Actual timing depends on block production and difficulty. The 1 SPND phase is also finite; this is a hard-cap schedule, not a perpetual tail emission.
+At a 60-second target, 60,000 blocks would take about 41.7 days on average. Actual timing depends on block production and difficulty. The 1 SPND phase requires a further 19,000,000 blocks (about 36.1 years at target spacing), so total issuance takes about 36.3 years under idealized target timing. The 1 SPND phase is finite; this is a hard-cap schedule, not a perpetual tail emission.
 
 ## Development principles
 
