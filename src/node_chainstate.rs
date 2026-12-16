@@ -3367,6 +3367,28 @@ mod tests {
     }
 
     #[test]
+    fn mempool_reorganization_deduplicates_disconnected_transactions() {
+        let root = root();
+        let node = mempool_test_node(&root);
+        let transaction = signed_mempool_test_transaction(&node);
+        let encoded_size = transaction.serialize().unwrap().len();
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+
+        let dropped = pool.reconcile_reorganization(
+            &node,
+            vec![transaction.clone(), transaction.clone()],
+        );
+
+        assert!(dropped.is_empty());
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.total_bytes(), encoded_size);
+        let selected = pool.select(100_000);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].transaction(), &transaction);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn disconnected_block_transactions_are_recovered_and_readmitted_to_mempool() {
         let root = root();
         let node = mempool_test_node(&root);
