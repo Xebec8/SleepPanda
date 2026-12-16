@@ -378,6 +378,32 @@ impl NodeChainstate {
         Ok((plan, sequence))
     }
 
+    /// Load non-coinbase transactions from the specified stored blocks.
+    /// The caller supplies block hashes in the desired replay order; block
+    /// transaction order is preserved. Bodies are decoded using network limits.
+    pub fn transactions_for_blocks(
+        &self,
+        block_hashes: &[[u8; 32]],
+    ) -> Result<Vec<Transaction>, ReorganizationBlockError> {
+        let mut transactions = Vec::new();
+        for block_hash in block_hashes {
+            let block = self
+                .block_store
+                .get_block(block_hash, self.config.block_limits)
+                .map_err(ReorganizationBlockError::BlockStore)?;
+            let decoded = block
+                .transactions
+                .iter()
+                .map(|bytes| {
+                    Transaction::deserialize(bytes, self.config.validation.transaction_limits)
+                        .map_err(ReorganizationBlockError::TransactionDecode)
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            transactions.extend(decoded.into_iter().skip(1));
+        }
+        Ok(transactions)
+    }
+
     /// Fixed network identifier used for transaction authorization.
     pub fn network_id(&self) -> &[u8; NETWORK_ID_LENGTH] {
         &self.config.network_id
