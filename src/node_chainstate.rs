@@ -3694,11 +3694,13 @@ mod tests {
         .unwrap();
         assert_eq!(*recovered.active_tip(), active_tip);
         assert_eq!(recovered.utxos(), &active_utxos);
-        assert!(recovered.index().get(&side.block_hash).is_some());
-        assert_eq!(
-            recovered.index().get(&side.block_hash).unwrap().parent_hash,
-            genesis.hash
-        );
+        let recovered_side = recovered.index().get(&side.block_hash).unwrap();
+        assert_eq!(recovered_side.parent_hash, genesis.hash);
+        assert_eq!(recovered_side.height, 1);
+        assert_eq!(recovered_side.cumulative_subsidy_issued, 500_000_000);
+        let recovered_active = recovered.index().get(&active_tip.hash).unwrap();
+        assert_eq!(recovered_active.height, 1);
+        assert_eq!(recovered_active.cumulative_subsidy_issued, 500_000_000);
         fs::remove_dir_all(root).unwrap();
     }
 
