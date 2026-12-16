@@ -777,6 +777,26 @@ mod package_selection_tests {
     }
 
     #[test]
+    fn counts_shared_ancestor_once_in_multi_parent_package() {
+        let pool = pool(vec![
+            entry_with_parents(4, &[2, 3], 1_000, 100),
+            entry_with_parents(3, &[1], 3, 100),
+            entry_with_parents(2, &[1], 2, 100),
+            entry(1, None, 1, 100),
+        ]);
+
+        let selected = pool.select(400);
+        let ids: Vec<u8> = selected
+            .iter()
+            .map(|entry| entry.transaction_id[0])
+            .collect();
+
+        // Both branches share one root. The root is included and charged
+        // once, then both parents precede the child.
+        assert_eq!(ids, vec![1, 2, 3, 4]);
+    }
+
+    #[test]
     fn breaks_equal_package_fee_rate_ties_by_candidate_txid() {
         let pool = pool(vec![entry(2, None, 10, 100), entry(1, None, 10, 100)]);
 
