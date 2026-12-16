@@ -3479,6 +3479,7 @@ mod tests {
         let root = root();
         let mut node = mempool_test_node(&root);
         let genesis = *node.active_tip();
+        let initial_utxos = node.utxos().clone();
         node.block_store.put_block(&genesis.hash, &genesis_block(), limits()).unwrap();
         let make_coinbase = |lock_time| Transaction {
             version: 1,
@@ -3552,6 +3553,25 @@ mod tests {
         assert_eq!(node.utxos(), &before_utxos);
         assert_eq!(node.tip_undo(), &before_undo);
         assert!(node.block_store.get_block(&[3; 32], limits()).is_err());
+
+        // Restart rebuilds the complete validated branch index from durable
+        // block bodies, while the journal checkpoint keeps the active branch
+        // selected. The recovery callback is deliberately the same replay
+        // fixture used by the chainstate recovery tests.
+        let store_path = root.join("blocks");
+        let journal_path = root.join("chainstate.wal");
+        drop(node);
+        let recovered = NodeChainstate::recover(
+            BlockStore::open(&store_path).unwrap(),
+            &journal_path,
+            config(genesis.hash),
+            &initial_utxos,
+            replay_block,
+        ).unwrap();
+        assert_eq!(*recovered.active_tip(), active_tip);
+        assert_eq!(recovered.utxos(), &active_utxos);
+        assert!(recovered.index().get(&side.block_hash).is_some());
+        assert_eq!(recovered.index().get(&side.block_hash).unwrap().parent_hash, genesis.hash);
         fs::remove_dir_all(root).unwrap();
     }
 
