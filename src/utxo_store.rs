@@ -1496,7 +1496,7 @@ impl ChainstateJournal {
             return Err(UtxoStoreError::Journal(JournalError::ParentHashMismatch));
         }
         if common_ancestor.hash == [0; 32]
-            || common_ancestor.height >= current.height
+            || common_ancestor.height > current.height
             || common_ancestor.height >= resulting_tip.height
             || resulting_tip.hash == [0; 32]
             || resulting_tip == current_tip
