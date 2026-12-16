@@ -3374,10 +3374,8 @@ mod tests {
         let encoded_size = transaction.serialize().unwrap().len();
         let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
 
-        let dropped = pool.reconcile_reorganization(
-            &node,
-            vec![transaction.clone(), transaction.clone()],
-        );
+        let dropped =
+            pool.reconcile_reorganization(&node, vec![transaction.clone(), transaction.clone()]);
 
         assert!(dropped.is_empty());
         assert_eq!(pool.len(), 1);
