@@ -24,8 +24,9 @@ use crate::block_validation::{
 use crate::header::BlockHeader;
 use crate::pow_engine::PowEngine;
 use crate::reorganization::{
-    select_and_plan_reorganization, stage_and_commit_from_journal, ReorganizationCommitError,
-    ReorganizationPlan, ReorganizationPlanError, ReorganizationStageError,
+    select_and_plan_reorganization, select_best_indexed_tip, stage_and_commit_from_journal,
+    ReorganizationCommitError, ReorganizationPlan, ReorganizationPlanError,
+    ReorganizationStageError,
 };
 use crate::signing::NETWORK_ID_LENGTH;
 use crate::transaction::Transaction;
@@ -439,6 +440,21 @@ impl NodeChainstate {
             &self.index,
             &self.active_tip.hash,
             candidate_tips,
+            &self.config.validation.network_pow_limit,
+        )
+    }
+
+    /// Select the greatest-work tip among the active tip and every indexed
+    /// leaf, returning the ordered branch-switch plan.
+    ///
+    /// The index must contain only fully validated blocks. This is read-only:
+    /// it neither admits blocks nor executes or commits a reorganization.
+    pub fn best_indexed_reorganization(
+        &self,
+    ) -> Result<([u8; 32], ReorganizationPlan), ReorganizationPlanError> {
+        select_best_indexed_tip(
+            &self.index,
+            &self.active_tip.hash,
             &self.config.validation.network_pow_limit,
         )
     }
@@ -3250,6 +3266,56 @@ mod tests {
         assert_eq!(*recovered.active_tip(), expected_tip);
         assert_eq!(recovered.utxos(), &expected_utxos);
         assert_eq!(recovered.tip_undo(), &expected_undo);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn node_selects_best_indexed_leaf_without_mutating_active_chainstate() {
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let active = *node.active_tip();
+        let initial_utxos = node.utxos().clone();
+
+        node.index
+            .insert_validated_child(IndexedBlock {
+                hash: [8; 32],
+                parent_hash: active.hash,
+                height: 1,
+                timestamp: active.timestamp + 1,
+                target: [0x7f; 32],
+                cumulative_subsidy_issued: 0,
+            })
+            .unwrap();
+        node.index
+            .insert_validated_child(IndexedBlock {
+                hash: [9; 32],
+                parent_hash: [8; 32],
+                height: 2,
+                timestamp: active.timestamp + 2,
+                target: [0x7f; 32],
+                cumulative_subsidy_issued: 0,
+            })
+            .unwrap();
+        node.index
+            .insert_validated_child(IndexedBlock {
+                hash: [10; 32],
+                parent_hash: active.hash,
+                height: 1,
+                timestamp: active.timestamp + 1,
+                target: [0xff; 32],
+                cumulative_subsidy_issued: 0,
+            })
+            .unwrap();
+
+        let (selected_tip, plan) = node.best_indexed_reorganization().unwrap();
+
+        assert_eq!(selected_tip, [9; 32]);
+        assert_eq!(plan.common_ancestor, active.hash);
+        assert!(plan.disconnect.is_empty());
+        assert_eq!(plan.connect, vec![[8; 32], [9; 32]]);
+        assert_eq!(*node.active_tip(), active);
+        assert_eq!(node.utxos(), &initial_utxos);
+
         fs::remove_dir_all(root).unwrap();
     }
 
