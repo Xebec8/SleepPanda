@@ -1031,6 +1031,43 @@ mod tests {
         assert_eq!(first.connect, vec![[2; 32]]);
     }
 
+
+    #[test]
+    fn fork_choice_selects_highest_work_from_multiple_candidate_tips() {
+        let index = forked_index();
+        // Candidate [5] is a shorter, harder branch than active [4], while
+        // [7] has the greatest cumulative work of all supplied tips.
+        let (tip, plan) = select_and_plan_reorganization(
+            &index,
+            &[4; 32],
+            &[[5; 32], [7; 32], [6; 32]],
+            &[0xff; 32],
+        )
+        .unwrap();
+
+        assert_eq!(tip, [7; 32]);
+        assert_eq!(plan.common_ancestor, [2; 32]);
+        assert_eq!(plan.disconnect, vec![[4; 32], [3; 32]]);
+        assert_eq!(plan.connect, vec![[5; 32], [6; 32], [7; 32]]);
+    }
+
+    #[test]
+    fn fork_choice_keeps_active_tip_when_candidates_do_not_have_more_work() {
+        let index = forked_index();
+        let (tip, plan) = select_and_plan_reorganization(
+            &index,
+            &[7; 32],
+            &[[4; 32], [5; 32], [6; 32]],
+            &[0xff; 32],
+        )
+        .unwrap();
+
+        assert_eq!(tip, [7; 32]);
+        assert!(plan.disconnect.is_empty());
+        assert!(plan.connect.is_empty());
+        assert_eq!(plan.common_ancestor, [7; 32]);
+    }
+
     #[test]
     fn rejects_candidate_with_invalid_work_target() {
         let mut index = BranchBlockIndex::new();
