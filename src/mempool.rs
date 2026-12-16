@@ -318,9 +318,10 @@ impl Mempool {
             let mut ready: Vec<[u8; 32]> = remaining
                 .iter()
                 .filter_map(|(txid, entry)| {
-                    let has_unemitted_parent = entry.transaction.inputs.iter().any(|input| {
-                        remaining.contains_key(&input.previous_output.transaction_id)
-                    });
+                    let has_unemitted_parent =
+                        entry.transaction.inputs.iter().any(|input| {
+                            remaining.contains_key(&input.previous_output.transaction_id)
+                        });
                     (!has_unemitted_parent).then_some(*txid)
                 })
                 .collect();
