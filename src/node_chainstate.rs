@@ -3834,10 +3834,7 @@ mod tests {
         let recovered_side_tip = recovered.index().get(&side_tip.block_hash).unwrap();
         assert_eq!(recovered_side_tip.parent_hash, side.block_hash);
         assert_eq!(recovered_side_tip.height, 2);
-        assert_eq!(
-            recovered_side_tip.cumulative_subsidy_issued,
-            1_000_000_000
-        );
+        assert_eq!(recovered_side_tip.cumulative_subsidy_issued, 1_000_000_000);
         let (best_tip, plan) = recovered.best_indexed_reorganization().unwrap();
         assert_eq!(best_tip, side_tip.block_hash);
         assert_eq!(plan.common_ancestor, genesis.hash);
@@ -3850,7 +3847,11 @@ mod tests {
         // The recovered side-branch bodies and index must be sufficient to
         // execute the reorganization, not merely advertise it as the best tip.
         let (executed_plan, sequence) = recovered
-            .reorganize_to(&NoncePow, &side_tip.block_hash, side_tip_header.timestamp + 100)
+            .reorganize_to(
+                &NoncePow,
+                &side_tip.block_hash,
+                side_tip_header.timestamp + 100,
+            )
             .unwrap();
         assert_eq!(executed_plan.common_ancestor, genesis.hash);
         assert_eq!(executed_plan.disconnect, vec![active_tip.hash]);
