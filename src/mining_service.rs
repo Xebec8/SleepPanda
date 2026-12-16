@@ -5,8 +5,8 @@
 //! mempool, coinbase construction, or persistence for job IDs.
 
 use crate::block_validation::ConnectedBlock;
-use crate::header::BlockHeader;
 use crate::coinbase_builder::{build_coinbase_transaction, BuiltCoinbase, CoinbaseBuildError};
+use crate::header::BlockHeader;
 use crate::mempool::Mempool;
 use crate::mining_template::{build_mining_work, MiningTemplateError};
 use crate::node_chainstate::{NodeChainstate, NodeChainstateError};
