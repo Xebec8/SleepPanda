@@ -3007,8 +3007,13 @@ mod tests {
             target: [0xff; 32],
             nonce: 1,
         };
-        node.accept_block(&NoncePow, &active_header, &[active_coinbase], genesis.timestamp + 100)
-            .unwrap();
+        node.accept_block(
+            &NoncePow,
+            &active_header,
+            &[active_coinbase],
+            genesis.timestamp + 100,
+        )
+        .unwrap();
         let active_hash = [1; 32];
         let active_outpoint = crate::transaction::OutPoint {
             transaction_id: active_txid,
