@@ -941,7 +941,9 @@ mod tests {
             },
             transactions: vec![coinbase.serialize().unwrap()],
         };
-        store.put_block(&active_id, &active_block, limits()).unwrap();
+        store
+            .put_block(&active_id, &active_block, limits())
+            .unwrap();
 
         // This sibling is linked to the same trusted genesis and persisted,
         // but its unsupported header version must make recovery fail even
