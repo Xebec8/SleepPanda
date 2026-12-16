@@ -1,8 +1,10 @@
 //! Validation for the proposed v1 single-key Ed25519 UTXO spend template.
 //!
-//! This is an opt-in validation primitive, not yet wired into block or mempool
-//! consensus. Callers must use the network's consensus-assigned network ID and
-//! must not mutate chainstate unless this function and all other transaction
+//! This validation is composed into the block-transaction transition path and
+//! mempool admission/revalidation. It remains a prototype rule set rather than
+//! an activated public-network consensus profile: callers must supply the
+//! network ID from trusted local consensus configuration, never from a peer,
+//! and must not mutate chainstate unless this function and all other transaction
 //! checks succeed.
 
 use std::collections::BTreeSet;
