@@ -656,12 +656,7 @@ mod package_selection_tests {
         }
     }
 
-    fn entry_with_parents(
-        id: u8,
-        parents: &[u8],
-        fee: u64,
-        encoded_size: usize,
-    ) -> MempoolEntry {
+    fn entry_with_parents(id: u8, parents: &[u8], fee: u64, encoded_size: usize) -> MempoolEntry {
         let mut result = entry(id, None, fee, encoded_size);
         result.transaction.inputs = parents
             .iter()
