@@ -905,6 +905,113 @@ mod tests {
     }
 
     #[test]
+    fn consensus_recovery_rejects_invalid_persisted_side_branch() {
+        let root = root();
+        let store = BlockStore::open(root.join("blocks")).unwrap();
+        let journal = root.join("chainstate.wal");
+        let genesis = [7; 32];
+        let active_id = [1; 32];
+        let side_id = [2; 32];
+        store
+            .put_block(&genesis, &genesis_block(), limits())
+            .unwrap();
+
+        let coinbase = Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: crate::block_transactions::COINBASE_NULL_OUTPOINT,
+                unlocking_data: vec![],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput {
+                value: 500_000_000,
+                locking_script: vec![0x51],
+            }],
+            lock_time: 0,
+        };
+        let txid = transaction_id(&coinbase, validation().transaction_limits).unwrap();
+        let active_block = Block {
+            header: BlockHeader {
+                version: 1,
+                previous_block_hash: genesis,
+                transaction_merkle_root: transaction_merkle_root(&[txid]).unwrap(),
+                timestamp: 1_700_000_001,
+                target: [0xff; 32],
+                nonce: 0,
+            },
+            transactions: vec![coinbase.serialize().unwrap()],
+        };
+        store.put_block(&active_id, &active_block, limits()).unwrap();
+
+        // This sibling is linked to the same trusted genesis and persisted,
+        // but its unsupported header version must make recovery fail even
+        // though the journal selects the valid active child below.
+        let mut invalid_side_block = active_block.clone();
+        invalid_side_block.header.version = 2;
+        invalid_side_block.header.nonce = 1;
+        store
+            .put_block(&side_id, &invalid_side_block, limits())
+            .unwrap();
+
+        let mut expected_utxos = UtxoSet::new();
+        let (_, expected_undo) = expected_utxos
+            .apply_block_with_context(txid, &coinbase.outputs, &[], 0, active_id, 1)
+            .unwrap();
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal,
+            ChainTip {
+                height: 0,
+                hash: genesis,
+                cumulative_subsidy_issued: 0,
+            },
+            &UtxoSet::new(),
+        )
+        .unwrap();
+        ChainstateJournal::append_block_commit_v2(
+            &journal,
+            1,
+            genesis,
+            active_id,
+            500_000_000,
+            &expected_utxos,
+            &expected_undo,
+        )
+        .unwrap();
+
+        let result = NodeChainstate::recover_with_consensus(
+            store,
+            &journal,
+            config(genesis),
+            &UtxoSet::new(),
+            &AcceptAll,
+            1_700_000_100,
+            |id, block, _transactions, _utxos| {
+                Ok::<_, &'static str>((
+                    IndexedBlock {
+                        hash: *id,
+                        parent_hash: block.header.previous_block_hash,
+                        height: 0,
+                        timestamp: block.header.timestamp,
+                        target: block.header.target,
+                        cumulative_subsidy_issued: 0,
+                    },
+                    BlockUndo::default(),
+                ))
+            },
+        );
+
+        assert!(matches!(
+            result,
+            Err(NodeChainstateError::Recovery(
+                BlockRecoveryError::Validation(RecoveryConsensusError::Block(
+                    BlockValidationError::UnsupportedHeaderVersion(2)
+                ))
+            ))
+        ));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn consensus_recovery_restores_valid_descendant_checkpoint_state() {
         let root = root();
         let store = BlockStore::open(root.join("blocks")).unwrap();
