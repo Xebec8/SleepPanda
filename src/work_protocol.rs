@@ -37,6 +37,7 @@ pub enum ProtocolError {
     UnknownMessageKind,
     InvalidPayloadLength,
     InvalidKeyLength,
+    InvalidAttemptBudget,
     InvalidHeader,
 }
 
@@ -75,6 +76,9 @@ fn unframe(input: &[u8]) -> Result<(u8, &[u8]), ProtocolError> {
 pub fn encode_work(work: &MiningWork) -> Result<Vec<u8>, ProtocolError> {
     if work.key.is_empty() || work.key.len() > 60 {
         return Err(ProtocolError::InvalidKeyLength);
+    }
+    if work.max_attempts == 0 {
+        return Err(ProtocolError::InvalidAttemptBudget);
     }
     let mut payload = Vec::with_capacity(165 + work.key.len());
     payload.extend_from_slice(&work.job_id.to_le_bytes());
@@ -115,6 +119,9 @@ pub fn decode_work(input: &[u8]) -> Result<MiningWork, ProtocolError> {
             .try_into()
             .expect("fixed attempts"),
     );
+    if max_attempts == 0 {
+        return Err(ProtocolError::InvalidAttemptBudget);
+    }
     Ok(MiningWork {
         job_id,
         key: payload[key_start..header_start].to_vec(),
@@ -219,6 +226,29 @@ mod tests {
             decode_candidate(&bytes),
             Err(ProtocolError::InvalidPayloadLength)
         );
+    }
+
+    #[test]
+    fn rejects_zero_attempt_budget_on_encode_and_decode() {
+        let work = MiningWork {
+            job_id: 1,
+            key: vec![1],
+            header: sample_header(),
+            pow_limit: [0xff; 32],
+            max_attempts: 0,
+        };
+        assert_eq!(encode_work(&work), Err(ProtocolError::InvalidAttemptBudget));
+
+        // A peer can bypass the encoder, so the decoder must enforce the same
+        // invariant on the received wire representation.
+        let mut bytes = encode_work(&MiningWork {
+            max_attempts: 1,
+            ..work
+        })
+        .unwrap();
+        let attempts_start = bytes.len() - 8;
+        bytes[attempts_start..].copy_from_slice(&0u64.to_le_bytes());
+        assert_eq!(decode_work(&bytes), Err(ProtocolError::InvalidAttemptBudget));
     }
 
     #[test]
