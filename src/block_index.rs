@@ -110,8 +110,11 @@ impl BranchBlockIndex {
     /// the active tip and all competing side-branch tips; callers apply fork
     /// choice separately using cumulative chain work.
     pub fn leaf_hashes(&self) -> Vec<[u8; 32]> {
-        let parents: HashSet<[u8; 32]> =
-            self.blocks.values().map(|block| block.parent_hash).collect();
+        let parents: HashSet<[u8; 32]> = self
+            .blocks
+            .values()
+            .map(|block| block.parent_hash)
+            .collect();
         let mut leaves: Vec<[u8; 32]> = self
             .blocks
             .keys()
