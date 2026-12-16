@@ -3025,17 +3025,35 @@ mod tests {
         let active_coinbase = make_coinbase(1);
         let active_txid =
             transaction_id(&active_coinbase, validation().transaction_limits).unwrap();
-        let disconnected_spend = signed_mempool_test_transaction(&node);
+        let signing_key = SigningKey::from_bytes(&[0x19; 32]);
+        let mut parent_locking_script = SINGLE_KEY_LOCK_TAG.to_vec();
+        parent_locking_script.extend_from_slice(&signing_key.verifying_key().to_bytes());
+        let mut disconnected_spend = signed_mempool_test_transaction(&node);
+        disconnected_spend.outputs[0].locking_script = parent_locking_script;
+        let parent_previous = &node
+            .utxos()
+            .get(&disconnected_spend.inputs[0].previous_output)
+            .unwrap()
+            .output;
+        let parent_preimage = build_signing_preimage(
+            &disconnected_spend,
+            0,
+            parent_previous,
+            node.network_id(),
+        )
+        .unwrap();
+        disconnected_spend.inputs[0].unlocking_data =
+            signing_key.sign(&parent_preimage).to_bytes().to_vec();
         let disconnected_spend_id =
             transaction_id(&disconnected_spend, validation().transaction_limits).unwrap();
-        let disconnected_child = Transaction {
+        let mut disconnected_child = Transaction {
             version: 1,
             inputs: vec![TxInput {
                 previous_output: crate::transaction::OutPoint {
                     transaction_id: disconnected_spend_id,
                     output_index: 0,
                 },
-                unlocking_data: vec![],
+                unlocking_data: vec![0; crate::signature::ED25519_SIGNATURE_LENGTH],
                 sequence: u32::MAX,
             }],
             outputs: vec![TxOutput {
@@ -3044,6 +3062,23 @@ mod tests {
             }],
             lock_time: 0,
         };
+        let mut staged = node.utxos().clone();
+        staged
+            .apply_transaction(&disconnected_spend, disconnected_spend_id)
+            .unwrap();
+        let child_previous = &staged
+            .get(&disconnected_child.inputs[0].previous_output)
+            .unwrap()
+            .output;
+        let child_preimage = build_signing_preimage(
+            &disconnected_child,
+            0,
+            child_previous,
+            node.network_id(),
+        )
+        .unwrap();
+        disconnected_child.inputs[0].unlocking_data =
+            signing_key.sign(&child_preimage).to_bytes().to_vec();
         let disconnected_child_id =
             transaction_id(&disconnected_child, validation().transaction_limits).unwrap();
         let active_header = BlockHeader {
