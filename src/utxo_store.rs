@@ -2386,7 +2386,7 @@ mod journal_tests {
         ChainstateJournal::append_block_commit(&path, 7, [6; 32], [7; 32], 35, &state(35), &undo)
             .unwrap();
         let recovered = ChainstateJournal::recover(&path).unwrap().unwrap();
-        assert_eq!(recovered.decode_undo(), Ok(undo));
+        assert_eq!(recovered.decode_undo().unwrap(), undo);
         fs::remove_file(path).unwrap();
     }
 
