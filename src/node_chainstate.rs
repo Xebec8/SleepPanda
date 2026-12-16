@@ -3803,7 +3803,7 @@ mod tests {
         let store_path = root.join("blocks");
         let journal_path = root.join("chainstate.wal");
         drop(node);
-        let recovered = NodeChainstate::recover_with_consensus(
+        let mut recovered = NodeChainstate::recover_with_consensus(
             BlockStore::open(&store_path).unwrap(),
             &journal_path,
             config(genesis.hash),
