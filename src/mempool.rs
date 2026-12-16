@@ -37,7 +37,11 @@ fn compare_fee_rates(
         let right_quotient = right_num / right_den;
         if left_quotient != right_quotient {
             let ordering = left_quotient.cmp(&right_quotient);
-            return if reversed { ordering.reverse() } else { ordering };
+            return if reversed {
+                ordering.reverse()
+            } else {
+                ordering
+            };
         }
 
         let left_remainder = left_num % left_den;
