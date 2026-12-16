@@ -6,7 +6,7 @@
 //! metadata by block identifier so ancestry queries always follow the requested
 //! parent branch rather than looking up a height on a global active chain.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::randomx_schedule::key_block_height;
 
@@ -102,6 +102,24 @@ impl BranchBlockIndex {
         }
         self.blocks.insert(block.hash, block);
         Ok(())
+    }
+
+    /// Return every indexed leaf block in deterministic hash order.
+    ///
+    /// A leaf is a validated block with no indexed child. The result includes
+    /// the active tip and all competing side-branch tips; callers apply fork
+    /// choice separately using cumulative chain work.
+    pub fn leaf_hashes(&self) -> Vec<[u8; 32]> {
+        let parents: HashSet<[u8; 32]> =
+            self.blocks.values().map(|block| block.parent_hash).collect();
+        let mut leaves: Vec<[u8; 32]> = self
+            .blocks
+            .keys()
+            .filter(|hash| !parents.contains(*hash))
+            .copied()
+            .collect();
+        leaves.sort_unstable();
+        leaves
     }
 
     /// Return indexed metadata by exact block identifier.
@@ -250,6 +268,21 @@ mod tests {
             .insert_validated_child(block(6, 4, 3, 1_185, 15))
             .unwrap();
         index
+    }
+
+    #[test]
+    fn leaf_hashes_include_active_and_competing_branch_tips_in_hash_order() {
+        let index = forked_index();
+        assert_eq!(index.leaf_hashes(), vec![[5; 32], [6; 32]]);
+    }
+
+    #[test]
+    fn extending_a_branch_removes_only_its_parent_from_leaf_set() {
+        let mut index = forked_index();
+        index
+            .insert_validated_child(block(7, 5, 4, 1_240, 20))
+            .unwrap();
+        assert_eq!(index.leaf_hashes(), vec![[6; 32], [7; 32]]);
     }
 
     #[test]
