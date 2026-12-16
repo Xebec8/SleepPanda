@@ -270,24 +270,41 @@ impl Mempool {
 
     /// Reconstruct the active-chain UTXO view with every admitted ancestor applied.
     /// Entries are applied only when all their inputs are currently resolvable.
-    fn staged_utxos(&self, chainstate: &NodeChainstate) -> Result<crate::utxo::UtxoSet, MempoolError> {
+    fn staged_utxos(
+        &self,
+        chainstate: &NodeChainstate,
+    ) -> Result<crate::utxo::UtxoSet, MempoolError> {
         let mut staged = chainstate.utxos().clone();
-        let mut pending: BTreeMap<[u8; 32], &MempoolEntry> = self.entries.iter().map(|(id, entry)| (*id, entry)).collect();
+        let mut pending: BTreeMap<[u8; 32], &MempoolEntry> = self
+            .entries
+            .iter()
+            .map(|(id, entry)| (*id, entry))
+            .collect();
         while !pending.is_empty() {
             let ready = pending.iter().find_map(|(id, entry)| {
-                entry.transaction.inputs.iter().all(|input| staged.get(&input.previous_output).is_some()).then_some(*id)
+                entry
+                    .transaction
+                    .inputs
+                    .iter()
+                    .all(|input| staged.get(&input.previous_output).is_some())
+                    .then_some(*id)
             });
             let Some(txid) = ready else {
-                let outpoint = pending.values().flat_map(|entry| entry.transaction.inputs.iter())
+                let outpoint = pending
+                    .values()
+                    .flat_map(|entry| entry.transaction.inputs.iter())
                     .find(|input| staged.get(&input.previous_output).is_none())
                     .map(|input| input.previous_output);
-                return Err(outpoint.map(|point| MempoolError::StateTransition(UtxoError::MissingInput(point)))
+                return Err(outpoint
+                    .map(|point| MempoolError::StateTransition(UtxoError::MissingInput(point)))
                     .unwrap_or(MempoolError::PoolFull));
             };
             let entry = pending.remove(&txid).expect("ready entry exists");
             validate_input_authorizations(&entry.transaction, &staged, chainstate.network_id())
                 .map_err(MempoolError::Authorization)?;
-            staged.apply_transaction(&entry.transaction, txid).map_err(MempoolError::StateTransition)?;
+            staged
+                .apply_transaction(&entry.transaction, txid)
+                .map_err(MempoolError::StateTransition)?;
         }
         Ok(staged)
     }
@@ -298,12 +315,18 @@ impl Mempool {
         let mut remaining: BTreeMap<[u8; 32], MempoolEntry> = self.entries.clone();
         let mut ordered = Vec::new();
         while !remaining.is_empty() {
-            let mut ready: Vec<[u8; 32]> = remaining.iter().filter_map(|(txid, entry)| {
-                let has_unemitted_parent = entry.transaction.inputs.iter().any(|input|
-                    remaining.contains_key(&input.previous_output.transaction_id));
-                (!has_unemitted_parent).then_some(*txid)
-            }).collect();
-            if ready.is_empty() { break; }
+            let mut ready: Vec<[u8; 32]> = remaining
+                .iter()
+                .filter_map(|(txid, entry)| {
+                    let has_unemitted_parent = entry.transaction.inputs.iter().any(|input| {
+                        remaining.contains_key(&input.previous_output.transaction_id)
+                    });
+                    (!has_unemitted_parent).then_some(*txid)
+                })
+                .collect();
+            if ready.is_empty() {
+                break;
+            }
             ready.sort_by(|a, b| {
                 let left = &remaining[a];
                 let right = &remaining[b];
@@ -322,10 +345,14 @@ impl Mempool {
         let mut used = 0usize;
         for entry in ordered {
             let parents_selected = entry.transaction.inputs.iter().all(|input| {
-                !self.entries.contains_key(&input.previous_output.transaction_id)
+                !self
+                    .entries
+                    .contains_key(&input.previous_output.transaction_id)
                     || selected_ids.contains(&input.previous_output.transaction_id)
             });
-            if !parents_selected { continue; }
+            if !parents_selected {
+                continue;
+            }
             if let Some(next) = used.checked_add(entry.encoded_size) {
                 if next <= max_bytes {
                     used = next;
@@ -336,9 +363,20 @@ impl Mempool {
         }
         selected
     }
+
     pub fn revalidate(&mut self, chainstate: &NodeChainstate) -> Vec<[u8; 32]> {
-        let candidates: Vec<Transaction> = self.entries.values().map(|entry| entry.transaction.clone()).collect();
-        let mut refreshed = Self { limits: self.limits, entries: BTreeMap::new(), spent: BTreeSet::new(), total_bytes: 0, active_tip: Some(chainstate.active_tip().hash) };
+        let candidates: Vec<Transaction> = self
+            .entries
+            .values()
+            .map(|entry| entry.transaction.clone())
+            .collect();
+        let mut refreshed = Self {
+            limits: self.limits,
+            entries: BTreeMap::new(),
+            spent: BTreeSet::new(),
+            total_bytes: 0,
+            active_tip: Some(chainstate.active_tip().hash),
+        };
         let mut pending = candidates;
         let mut dropped = Vec::new();
         loop {
@@ -352,7 +390,12 @@ impl Mempool {
             }
             if !progress {
                 for transaction in retry {
-                    if let Ok(txid) = transaction_id(&transaction, chainstate.validation_params().transaction_limits) { dropped.push(txid); }
+                    if let Ok(txid) = transaction_id(
+                        &transaction,
+                        chainstate.validation_params().transaction_limits,
+                    ) {
+                        dropped.push(txid);
+                    }
                 }
                 break;
             }
@@ -362,18 +405,34 @@ impl Mempool {
         *self = refreshed;
         dropped
     }
+
     pub fn reconcile_reorganization(
         &mut self,
         chainstate: &NodeChainstate,
         disconnected_transactions: impl IntoIterator<Item = Transaction>,
     ) -> Vec<[u8; 32]> {
-        let mut refreshed = Self { limits: self.limits, entries: BTreeMap::new(), spent: BTreeSet::new(), total_bytes: 0, active_tip: Some(chainstate.active_tip().hash) };
-        let candidates = self.entries.values().map(|entry| entry.transaction.clone()).chain(disconnected_transactions);
+        let mut refreshed = Self {
+            limits: self.limits,
+            entries: BTreeMap::new(),
+            spent: BTreeSet::new(),
+            total_bytes: 0,
+            active_tip: Some(chainstate.active_tip().hash),
+        };
+        let candidates = self
+            .entries
+            .values()
+            .map(|entry| entry.transaction.clone())
+            .chain(disconnected_transactions);
         let mut seen = BTreeSet::new();
         let mut pending = Vec::new();
         for transaction in candidates {
-            if let Ok(txid) = transaction_id(&transaction, chainstate.validation_params().transaction_limits) {
-                if seen.insert(txid) { pending.push((txid, transaction)); }
+            if let Ok(txid) = transaction_id(
+                &transaction,
+                chainstate.validation_params().transaction_limits,
+            ) {
+                if seen.insert(txid) {
+                    pending.push((txid, transaction));
+                }
             }
         }
         let mut dropped = Vec::new();
