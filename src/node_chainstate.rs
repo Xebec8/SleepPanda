@@ -3025,10 +3025,17 @@ mod tests {
         let active_coinbase = make_coinbase(1);
         let active_txid =
             transaction_id(&active_coinbase, validation().transaction_limits).unwrap();
+        let disconnected_spend = signed_mempool_test_transaction(&node);
+        let disconnected_spend_id =
+            transaction_id(&disconnected_spend, validation().transaction_limits).unwrap();
         let active_header = BlockHeader {
             version: 1,
             previous_block_hash: genesis.hash,
-            transaction_merkle_root: transaction_merkle_root(&[active_txid]).unwrap(),
+            transaction_merkle_root: transaction_merkle_root(&[
+                active_txid,
+                disconnected_spend_id,
+            ])
+            .unwrap(),
             timestamp: genesis.timestamp + 1,
             target: [0xff; 32],
             nonce: 1,
@@ -3036,7 +3043,7 @@ mod tests {
         node.accept_block(
             &NoncePow,
             &active_header,
-            &[active_coinbase],
+            &[active_coinbase, disconnected_spend.clone()],
             genesis.timestamp + 100,
         )
         .unwrap();
@@ -3112,9 +3119,23 @@ mod tests {
             })
             .unwrap();
 
-        let (plan, sequence) = node
-            .reorganize_to(&NoncePow, &side_two_hash, genesis.timestamp + 100)
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let (plan, sequence, dropped) =
+            crate::mining_service::reorganize_to_with_mempool(
+                &mut node,
+                &NoncePow,
+                &side_two_hash,
+                genesis.timestamp + 100,
+                &mut pool,
+            )
             .unwrap();
+        assert!(dropped.is_empty());
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.active_tip_hash(), Some(side_two_hash));
+        assert_eq!(
+            pool.select(100_000)[0].transaction_id(),
+            disconnected_spend_id
+        );
         assert_eq!(plan.common_ancestor, genesis.hash);
         assert_eq!(plan.disconnect, vec![active_hash]);
         assert_eq!(plan.connect, vec![side_one_hash, side_two_hash]);
