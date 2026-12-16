@@ -656,6 +656,27 @@ mod package_selection_tests {
         }
     }
 
+    fn entry_with_parents(
+        id: u8,
+        parents: &[u8],
+        fee: u64,
+        encoded_size: usize,
+    ) -> MempoolEntry {
+        let mut result = entry(id, None, fee, encoded_size);
+        result.transaction.inputs = parents
+            .iter()
+            .map(|parent_id| TxInput {
+                previous_output: OutPoint {
+                    transaction_id: [*parent_id; 32],
+                    output_index: 0,
+                },
+                unlocking_data: vec![],
+                sequence: u32::MAX,
+            })
+            .collect();
+        result
+    }
+
     fn pool(entries: Vec<MempoolEntry>) -> Mempool {
         let mut pool = Mempool::new(MempoolLimits::new(10, 10_000)).unwrap();
         for entry in entries {
@@ -738,6 +759,25 @@ mod package_selection_tests {
 
         // The child's package includes both ancestors, and they must be
         // emitted before the child even though its own fee dominates.
+        assert_eq!(ids, vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn selects_all_independent_ancestors_before_multi_parent_child() {
+        let pool = pool(vec![
+            entry_with_parents(3, &[2, 1], 1_000, 100),
+            entry(2, None, 2, 100),
+            entry(1, None, 1, 100),
+        ]);
+
+        let selected = pool.select(300);
+        let ids: Vec<u8> = selected
+            .iter()
+            .map(|entry| entry.transaction_id[0])
+            .collect();
+
+        // Both parents are required, and independent ancestors are emitted
+        // deterministically by txid before the child.
         assert_eq!(ids, vec![1, 2, 3]);
     }
 
