@@ -5,7 +5,7 @@
 ## 1. Scope and terminology
 
 - Amounts are integer atomic units: 1 SPND = 100,000,000 atomic units.
-- Subsidy issuance follows the existing monetary schedule: 5 SPND per block until 3,000,000 SPND of cumulative subsidy has been issued, then 1 SPND per block, with the final subsidy truncated to the exact remaining amount and no subsidy after the 22,000,000 SPND cap.
+- Subsidy issuance follows the existing monetary schedule: 50 SPND per block until 3,000,000 SPND of cumulative subsidy has been issued, then 1 SPND per block, with the final subsidy truncated to the exact remaining amount and no subsidy after the 22,000,000 SPND cap.
 - Transaction fees transfer existing value and do not count as newly issued subsidy.
 - Heights are zero-based: genesis is height 0; its first child is height 1.
 - A candidate block at height H extends exactly one parent at height H-1.
