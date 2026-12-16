@@ -2193,7 +2193,7 @@ mod tests {
 
     #[test]
     fn rejected_non_mining_block_does_not_mutate_mempool() {
-        use crate::mining_service::{accept_block_with_mempool, MiningServiceError};
+        use crate::mining_service::{accept_block_with_mempool, build_active_coinbase, MiningServiceError};
 
         let root = root();
         let mut node = mempool_test_node(&root);
@@ -2202,15 +2202,9 @@ mod tests {
         let txid = pool.admit(&node, transaction).unwrap();
         let original_tip = *node.active_tip();
         let original_bytes = pool.total_bytes();
-        let coinbase = Transaction {
-            version: 1,
-            inputs: vec![],
-            outputs: vec![TxOutput {
-                value: 1,
-                locking_script: vec![0x51],
-            }],
-            lock_time: 0,
-        };
+        let coinbase = build_active_coinbase(&node, 1_000, vec![0x51])
+            .unwrap()
+            .transaction;
         let coinbase_id = transaction_id(&coinbase, validation().transaction_limits).unwrap();
         let merkle_root = transaction_merkle_root(&[coinbase_id]).unwrap();
         let header = BlockHeader {
