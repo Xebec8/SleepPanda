@@ -692,7 +692,7 @@ mod package_selection_tests {
             entry(3, Some(1), 50, 100),
         ]);
 
-        let selected = pool.select(250);
+        let selected = pool.select(300);
         let ids: Vec<u8> = selected
             .iter()
             .map(|entry| entry.transaction_id[0])
@@ -700,6 +700,6 @@ mod package_selection_tests {
 
         // First select parent+high-fee child. The second child's package then
         // consists only of that child because its shared ancestor is selected.
-        assert_eq!(ids, vec![1, 2]);
+        assert_eq!(ids, vec![1, 2, 3]);
     }
 }
