@@ -441,19 +441,8 @@ impl NodeChainstate {
                     ))
                 })?,
         };
-        self.block_store
-            .put_block_with_store_lock(
-                &_store_lock,
-                &connected.block_hash,
-                &block,
-                self.config.block_limits,
-            )
-            .map_err(|error| {
-                NodeChainstateError::SideBranchStage(ReorganizationStageError::Connect(
-                    ReorganizationBlockError::BlockStore(error),
-                ))
-            })?;
-
+        // Validate the index mutation before persisting the body. If insertion
+        // fails, no unlinked block is left behind for recovery to misinterpret.
         let mut staged_index = self.index.clone();
         staged_index
             .insert_validated_child(IndexedBlock {
@@ -469,6 +458,20 @@ impl NodeChainstate {
                     ReorganizationBlockError::Validation(BlockValidationError::BlockIndex(error)),
                 ))
             })?;
+
+        self.block_store
+            .put_block_with_store_lock(
+                &_store_lock,
+                &connected.block_hash,
+                &block,
+                self.config.block_limits,
+            )
+            .map_err(|error| {
+                NodeChainstateError::SideBranchStage(ReorganizationStageError::Connect(
+                    ReorganizationBlockError::BlockStore(error),
+                ))
+            })?;
+
         self.index = staged_index;
         Ok(connected)
     }
