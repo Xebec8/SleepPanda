@@ -9,7 +9,10 @@ use crate::coinbase_builder::{build_coinbase_transaction, BuiltCoinbase, Coinbas
 use crate::header::BlockHeader;
 use crate::mempool::Mempool;
 use crate::mining_template::{build_mining_work, MiningTemplateError};
-use crate::node_chainstate::{NodeChainstate, NodeChainstateError};
+use crate::node_chainstate::{
+    NodeChainstate, NodeChainstateError, ReorganizationBlockError,
+};
+use crate::reorganization::{plan_reorganization, ReorganizationPlanError};
 use crate::pow_engine::PowEngine;
 use crate::transaction::Transaction;
 use crate::transaction_hash::TransactionEncodingLimits;
@@ -26,6 +29,8 @@ pub enum MiningServiceError {
     FeeOverflow,
     Registry(WorkRegistryError),
     Chainstate(NodeChainstateError<Infallible>),
+    ReorganizationPlan(ReorganizationPlanError),
+    ReorganizationBlocks(ReorganizationBlockError),
 }
 
 /// Outcome of accepting a fully validated miner candidate.
@@ -179,6 +184,34 @@ pub fn accept_block_with_mempool<E: PowEngine>(
         .map_err(MiningServiceError::Chainstate)?;
     let dropped_transactions = mempool.revalidate(chainstate);
     Ok((connected, journal_sequence, dropped_transactions))
+}
+
+/// Execute a greater-work branch switch and reconcile the mempool atomically
+/// with respect to chainstate failure. Disconnected transactions are captured
+/// before the durable reorganization, then re-admitted against the new UTXO set.
+pub fn reorganize_to_with_mempool<E: PowEngine>(
+    chainstate: &mut NodeChainstate,
+    engine: &E,
+    target_tip_hash: &[u8; 32],
+    adjusted_time: u64,
+    mempool: &mut Mempool,
+) -> Result<(crate::reorganization::ReorganizationPlan, u64, Vec<[u8; 32]>), MiningServiceError> {
+    let plan = plan_reorganization(
+        chainstate.index(),
+        &chainstate.active_tip().hash,
+        target_tip_hash,
+    )
+    .map_err(MiningServiceError::ReorganizationPlan)?;
+    let mut disconnected_hashes = plan.disconnect.clone();
+    disconnected_hashes.reverse();
+    let disconnected_transactions = chainstate
+        .transactions_for_blocks(&disconnected_hashes)
+        .map_err(MiningServiceError::ReorganizationBlocks)?;
+    let (committed_plan, sequence) = chainstate
+        .reorganize_to(engine, target_tip_hash, adjusted_time)
+        .map_err(MiningServiceError::Chainstate)?;
+    let dropped = mempool.reconcile_reorganization(chainstate, disconnected_transactions);
+    Ok((committed_plan, sequence, dropped))
 }
 
 /// Recheck a miner response, connect its complete block body, then invalidate
