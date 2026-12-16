@@ -619,3 +619,87 @@ mod fee_rate_comparison_tests {
         }
     }
 }
+
+
+#[cfg(test)]
+mod package_selection_tests {
+    use super::{Mempool, MempoolEntry, MempoolLimits};
+    use crate::transaction::{OutPoint, Transaction, TxInput, TxOutput};
+
+    fn entry(id: u8, parent: Option<u8>, fee: u64, encoded_size: usize) -> MempoolEntry {
+        let previous_output = parent
+            .map(|parent_id| OutPoint {
+                transaction_id: [parent_id; 32],
+                output_index: 0,
+            })
+            .unwrap_or(OutPoint {
+                transaction_id: [0xff; 32],
+                output_index: 0,
+            });
+        MempoolEntry {
+            transaction: Transaction {
+                version: 1,
+                inputs: vec![TxInput {
+                    previous_output,
+                    unlocking_data: vec![],
+                    sequence: u32::MAX,
+                }],
+                outputs: vec![TxOutput {
+                    value: 1,
+                    locking_script: vec![0x51],
+                }],
+                lock_time: 0,
+            },
+            transaction_id: [id; 32],
+            authentication_id: [id; 32],
+            fee,
+            encoded_size,
+        }
+    }
+
+    fn pool(entries: Vec<MempoolEntry>) -> Mempool {
+        let mut pool = Mempool::new(MempoolLimits::new(10, 10_000)).unwrap();
+        for entry in entries {
+            pool.entries.insert(entry.transaction_id, entry);
+        }
+        pool
+    }
+
+    #[test]
+    fn selects_child_only_with_its_ancestor_package() {
+        let pool = pool(vec![
+            entry(1, None, 1, 100),
+            entry(2, Some(1), 100, 100),
+            entry(3, None, 40, 100),
+        ]);
+
+        let selected = pool.select(200);
+        let ids: Vec<u8> = selected
+            .iter()
+            .map(|entry| entry.transaction_id[0])
+            .collect();
+
+        // The parent+child package rate (101/200) beats the independent
+        // transaction (40/100), and the child cannot be emitted by itself.
+        assert_eq!(ids, vec![1, 2]);
+    }
+
+    #[test]
+    fn shared_ancestor_is_counted_once_after_first_package_selection() {
+        let pool = pool(vec![
+            entry(1, None, 1, 100),
+            entry(2, Some(1), 100, 100),
+            entry(3, Some(1), 50, 100),
+        ]);
+
+        let selected = pool.select(250);
+        let ids: Vec<u8> = selected
+            .iter()
+            .map(|entry| entry.transaction_id[0])
+            .collect();
+
+        // First select parent+high-fee child. The second child's package then
+        // consists only of that child because its shared ancestor is selected.
+        assert_eq!(ids, vec![1, 2]);
+    }
+}
