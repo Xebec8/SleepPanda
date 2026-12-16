@@ -3035,13 +3035,9 @@ mod tests {
             .get(&disconnected_spend.inputs[0].previous_output)
             .unwrap()
             .output;
-        let parent_preimage = build_signing_preimage(
-            &disconnected_spend,
-            0,
-            parent_previous,
-            node.network_id(),
-        )
-        .unwrap();
+        let parent_preimage =
+            build_signing_preimage(&disconnected_spend, 0, parent_previous, node.network_id())
+                .unwrap();
         disconnected_spend.inputs[0].unlocking_data =
             signing_key.sign(&parent_preimage).to_bytes().to_vec();
         let disconnected_spend_id =
@@ -3070,13 +3066,9 @@ mod tests {
             .get(&disconnected_child.inputs[0].previous_output)
             .unwrap()
             .output;
-        let child_preimage = build_signing_preimage(
-            &disconnected_child,
-            0,
-            child_previous,
-            node.network_id(),
-        )
-        .unwrap();
+        let child_preimage =
+            build_signing_preimage(&disconnected_child, 0, child_previous, node.network_id())
+                .unwrap();
         disconnected_child.inputs[0].unlocking_data =
             signing_key.sign(&child_preimage).to_bytes().to_vec();
         let disconnected_child_id =
@@ -3483,10 +3475,15 @@ mod tests {
             }],
             lock_time: 0,
         };
-        let previous = &node.utxos().get(&parent.inputs[0].previous_output).unwrap().output;
+        let previous = &node
+            .utxos()
+            .get(&parent.inputs[0].previous_output)
+            .unwrap()
+            .output;
         let preimage = build_signing_preimage(&parent, 0, previous, node.network_id()).unwrap();
         parent.inputs[0].unlocking_data = signing_key.sign(&preimage).to_bytes().to_vec();
-        let parent_id = transaction_id(&parent, node.validation_params().transaction_limits).unwrap();
+        let parent_id =
+            transaction_id(&parent, node.validation_params().transaction_limits).unwrap();
 
         let mut staged = node.utxos().clone();
         staged.apply_transaction(&parent, parent_id).unwrap();
@@ -3532,15 +3529,22 @@ mod tests {
             }],
             lock_time: 0,
         };
-        let previous = &staged.get(&grandchild.inputs[0].previous_output).unwrap().output;
+        let previous = &staged
+            .get(&grandchild.inputs[0].previous_output)
+            .unwrap()
+            .output;
         let preimage = build_signing_preimage(&grandchild, 0, previous, node.network_id()).unwrap();
         grandchild.inputs[0].unlocking_data = signing_key.sign(&preimage).to_bytes().to_vec();
-        let grandchild_id = transaction_id(&grandchild, node.validation_params().transaction_limits).unwrap();
+        let grandchild_id =
+            transaction_id(&grandchild, node.validation_params().transaction_limits).unwrap();
 
         let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
         assert_eq!(pool.admit(&node, parent.clone()).unwrap(), parent_id);
         assert_eq!(pool.admit(&node, child.clone()).unwrap(), child_id);
-        assert_eq!(pool.admit(&node, grandchild.clone()).unwrap(), grandchild_id);
+        assert_eq!(
+            pool.admit(&node, grandchild.clone()).unwrap(),
+            grandchild_id
+        );
         assert_eq!(pool.len(), 3);
 
         let parent_size = parent.serialize().unwrap().len();
@@ -3580,5 +3584,4 @@ mod tests {
         assert_eq!(bounded_package[1].transaction_id(), child_id);
         fs::remove_dir_all(root).unwrap();
     }
-
 }
