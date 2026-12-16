@@ -3498,7 +3498,7 @@ mod tests {
                 sequence: u32::MAX,
             }],
             outputs: vec![TxOutput {
-                value: 8_000,
+                value: 1_000,
                 locking_script: {
                     let mut script = SINGLE_KEY_LOCK_TAG.to_vec();
                     script.extend_from_slice(&signing_key.verifying_key().to_bytes());
@@ -3524,7 +3524,7 @@ mod tests {
                 sequence: u32::MAX,
             }],
             outputs: vec![TxOutput {
-                value: 7_000,
+                value: 999,
                 locking_script: vec![0x51],
             }],
             lock_time: 0,
@@ -3557,6 +3557,7 @@ mod tests {
         assert_eq!(selected_package[0].transaction_id(), parent_id);
         assert_eq!(selected_package[1].transaction_id(), child_id);
         assert_eq!(selected_package[2].transaction_id(), grandchild_id);
+        assert!(!selected_package.iter().any(|entry| entry.transaction_id() == independent_id));
 
         let mut recovered_pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
         let dropped = recovered_pool.reconcile_reorganization(
