@@ -3498,7 +3498,7 @@ mod tests {
                 sequence: u32::MAX,
             }],
             outputs: vec![TxOutput {
-                value: 1_000,
+                value: 8_000,
                 locking_script: {
                     let mut script = SINGLE_KEY_LOCK_TAG.to_vec();
                     script.extend_from_slice(&signing_key.verifying_key().to_bytes());
@@ -3524,7 +3524,7 @@ mod tests {
                 sequence: u32::MAX,
             }],
             outputs: vec![TxOutput {
-                value: 999,
+                value: 1_000,
                 locking_script: vec![0x51],
             }],
             lock_time: 0,
