@@ -37,6 +37,34 @@ validates and the transaction is dropped rather than assigned a new fee.
 - Entries are reconsidered in deterministic transaction-ID order. Since
   unconfirmed-parent packages are not implemented, a child depending on a
   transaction still in the pool is not retained as a package.
+
+## Next package-support milestone
+
+Package support must be implemented as a validation and selection change, not
+as a sorting-only workaround. The required invariants are:
+
+1. Admission resolves each input from either the active-chain UTXO set or an
+   already-admitted ancestor transaction. Ancestor outputs must be derived
+   from the ancestor's canonical transaction ID and actual outputs.
+2. Validate signatures against the exact resolved previous outputs, and apply
+   transactions to a staged UTXO view in dependency order. A failed admission
+   must leave the pool unchanged.
+3. Reject duplicate spends across the entire pool, duplicate transaction IDs,
+   cycles, missing ancestors, and descendants of rejected transactions.
+4. Revalidation and reorganization reconciliation must rebuild packages in
+   dependency order; disconnected block transactions are candidates, not
+   trusted entries. Recalculate fees from the new active-chain state.
+5. Mining selection must never include a child without all of its in-pool
+   ancestors, and must place every ancestor before its descendants. If the
+   byte budget cannot fit an ancestor, its descendants are ineligible.
+6. Count every transaction and its encoded bytes against existing pool limits.
+   Package admission must not bypass limits or change consensus validation.
+
+Regression coverage must include multi-level parent/child admission, invalid
+or missing parents, conflicting spends, package revalidation after a parent is
+confirmed, reorganization recovery, and byte-budget selection that cannot
+orphan a child. Until these invariants are implemented and tested, this
+repository continues to reject unconfirmed-parent spends by design.
 - `accept_miner_candidate` remains available for callers without a mempool.
   Such callers are responsible for refreshing or clearing any separately
   maintained pool after changing chainstate.
