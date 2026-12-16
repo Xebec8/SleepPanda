@@ -1,10 +1,10 @@
 # Transaction authentication and signature-validation design
 
-**Status:** Design proposal. The repository contains a strict Ed25519 verification primitive, RFC 8032 known-answer test, and an implementation of the repository-owner-approved signing preimage format in `src/signing.rs`. Nothing in this document is activated consensus. Transaction signing remains incomplete until hash/key-hash/transaction-ID rules, script rules, size limits, and full spend validation are specified and reviewed. Do not use the current transaction prototype for real funds or a public network.
+**Status:** Prototype implementation exists; consensus activation is incomplete. The repository contains strict Ed25519 verification, a deterministic signing-preimage builder, single-key input authorization, an atomic authorization-plus-UTXO helper, and block/mempool paths that call the authorization validator. These are implemented prototype rules, not a frozen network consensus specification. Transaction signing remains incomplete until the network identifier, hash/key-hash/TxId/AuthId suite, canonical wire decoding and limits, script/output rules, and full block/chainstate integration are finalized and reviewed. Do not use the current prototype for real funds or a public network.
 
 ## Why this is the next milestone
 
-The current `Transaction` type serializes inputs and outputs, but its own module explicitly defers transaction IDs, signatures, scripts, and complete validation. The UTXO transition code also documents that callers remain responsible for script/signature validation and canonical transaction IDs. Those responsibilities must be specified before a node can safely accept a spend.
+The current code now has a proposed Ed25519 spend-authorization path: `validate_input_authorizations` checks each input against its referenced UTXO, and the guarded block-transaction transition and mempool admission call it. However, lower-level UTXO mutation remains deliberately authorization-agnostic, transaction IDs are still supplied or derived by separate prototype code, and the protocol constants and complete wire/consensus rules are not yet frozen. The presence of these call sites is not proof that every possible block-acceptance, recovery, import, or wallet path enforces the same rules.
 
 This proposal narrows the first implementation to one simple, auditable spend type rather than introducing a general-purpose scripting language.
 
@@ -16,22 +16,22 @@ This proposal narrows the first implementation to one simple, auditable spend ty
 4. Unknown or non-standard output types are not spendable under the first-version rules.
 5. Consensus validation is deterministic and separate from mempool policy.
 
-These are recommendations for review, not frozen decisions. Ed25519 is proposed because it has compact keys/signatures and broad implementation support. The exact crate/version, key encoding, address encoding, and signature domain must be reviewed and pinned before implementation.
+These remain proposed v1 rules, not frozen network decisions. The current prototype uses `ed25519-dalek` 2.x through the `ed25519-dalek = "2.1"` dependency declaration, strict Ed25519 verification, and a 32-byte public key. Dependency resolution must be pinned reproducibly before release. Address encoding is not implemented.
 
 ## Proposed standard output and spend
 
-A standard locking condition commits to a 32-byte Ed25519 public-key hash. The unlocking data contains exactly the public key and 64-byte signature in a canonical encoding. The verifier:
+The current prototype does **not** implement the public-key-hash/unlocking-pair layout described in the earlier proposal. It currently uses a 48-byte locking script consisting of the 16-byte tag `SPND/Ed25519/v1\\0` followed by the raw 32-byte Ed25519 public key; each input's unlocking data is exactly the 64-byte signature. The verifier:
 
 - rejects incorrect lengths and non-canonical encodings;
 - hashes the supplied public key using the specified key-hash function and compares it byte-for-byte with the output commitment;
 - verifies the signature against the exact per-input signing message;
 - rejects any alternative encoding or trailing bytes.
 
-The address format is a separate user-facing encoding of the network/version prefix and key hash, with a checksum. Address text is never used directly as a consensus input. The checksum and human-readable prefix must be fixed before wallets are released.
+The address format remains unimplemented. If introduced, it should be a separate user-facing encoding with an explicit network/version prefix and checksum; address text must never be a consensus input.
 
 ## Signature message format
 
-The repository-owner-approved candidate format is implemented in `src/signing.rs` and specified in `docs/signing-message-proposal.md`. The builder accepts the network identifier and the referenced previous output as caller-supplied context; callers must obtain that previous output from validated chainstate. The builder does not hash the preimage or verify the UTXO. The following requirements explain the security intent and remaining validation obligations.
+The candidate format is implemented in `src/signing.rs` and specified in `docs/signing-message-proposal.md`. `build_signing_preimage` accepts the network identifier and referenced previous output as context; callers must obtain that previous output from validated chainstate. It serializes but does not hash the preimage or independently prove the UTXO is valid. The current authorization validator resolves the previous output from the supplied UTXO set before building the message.
 
 ## Signature message requirements
 
@@ -51,14 +51,14 @@ The first release should support only the all-inputs/all-outputs mode. Partial-o
 
 ## Hashing and transaction identifiers
 
-The transaction ID algorithm is still open. Before implementation, select a collision-resistant hash construction and specify:
+The transaction ID and authentication ID prototype algorithms are implemented in `src/transaction_hash.rs`, but their use is not yet a frozen network consensus decision. Before activation, select and specify:
 
 - exact algorithm and version;
 - domain separation between transaction IDs, public-key hashes, signature messages, Merkle leaves, and Merkle internal nodes;
 - exact byte order and display convention;
 - whether the transaction ID includes unlocking data.
 
-A reasonable proposal is to derive the txid from the canonical transaction serialization with unlocking data excluded, and separately derive a witness/authentication hash from the full serialization. This reduces txid changes caused by signature encoding while retaining a commitment to the full transaction. This choice affects Merkle roots, block IDs, wallets, and storage; it must be frozen consistently across all implementations before activation.
+The current prototype follows the split described above: TxId is derived from the transaction serialization with unlocking data excluded, while AuthId commits to the full serialized transaction. This reduces TxId changes caused by signature encoding while retaining a commitment to the full transaction. The exact hash construction, domain separation, byte/display conventions, and integration with Merkle roots, block IDs, wallets, and storage must be reviewed and frozen consistently before activation.
 
 No code should silently substitute SHA-256, double-SHA-256, or another hash without a documented consensus decision and known-answer vectors.
 
@@ -115,4 +115,4 @@ A failure at any step must leave the active UTXO state unchanged. Coinbase valid
 
 ## Security and launch gate
 
-This design is not a security audit. Before mainnet, the chosen cryptographic library and protocol must receive independent review; consensus test vectors must be published; fuzzing and cross-platform tests must pass; and the complete node must validate signatures before changing chainstate. A passing Rust unit-test suite alone is not evidence that the network is safe for real funds.
+This design is not a security audit. Before mainnet, the chosen cryptographic library and protocol must receive independent review; network IDs and all hash-suite constants must be frozen; canonical decoding and resource limits must be enforced on every ingress path; consensus test vectors must be published; fuzzing and cross-platform tests must pass; and every block, recovery, reorganization, and mempool path must enforce the same spend rules before committing state. A passing Rust unit-test suite alone is not evidence that the network is safe for real funds.
