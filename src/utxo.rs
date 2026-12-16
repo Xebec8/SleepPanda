@@ -918,7 +918,7 @@ mod tests {
         let (mut set, input) = funded_set();
         let before = set.clone();
         let tx = spend(vec![input], vec![output(90)]);
-        let error = set.apply_block([4; 32], &[output(500_000_011)], &[(&tx, [2; 32])], 0);
+        let error = set.apply_block([4; 32], &[output(5_000_000_011)], &[(&tx, [2; 32])], 0);
         assert!(matches!(
             error,
             Err(UtxoError::Reward(RewardError::RewardExceedsMaximum { .. }))
