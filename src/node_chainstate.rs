@@ -2962,6 +2962,116 @@ mod tests {
     }
 
     #[test]
+    fn reorganize_to_commits_greater_work_branch_and_recovers_from_journal() {
+        struct NoncePow;
+        impl crate::pow_engine::PowEngine for NoncePow {
+            type Error = std::convert::Infallible;
+
+            fn hash(&self, _key: &[u8], input: &[u8]) -> Result<[u8; 32], Self::Error> {
+                let nonce = u64::from_le_bytes(input[108..116].try_into().unwrap());
+                Ok([nonce as u8; 32])
+            }
+        }
+
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let genesis = *node.active_tip();
+        let initial_utxos = node.utxos().clone();
+        node.block_store
+            .put_block(&genesis.hash, &genesis_block(), limits())
+            .unwrap();
+
+        let coinbase = Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: crate::block_transactions::COINBASE_NULL_OUTPOINT,
+                unlocking_data: vec![],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput {
+                value: 500_000_000,
+                locking_script: vec![0x51],
+            }],
+            lock_time: 0,
+        };
+        let coinbase_id = transaction_id(&coinbase, validation().transaction_limits).unwrap();
+        let header = BlockHeader {
+            version: 1,
+            previous_block_hash: genesis.hash,
+            transaction_merkle_root: transaction_merkle_root(&[coinbase_id]).unwrap(),
+            timestamp: genesis.timestamp + 1,
+            target: [0xff; 32],
+            nonce: 1,
+        };
+        let target_hash = [1; 32];
+        let block = Block {
+            header: header.clone(),
+            transactions: vec![coinbase.serialize().unwrap()],
+        };
+        node.block_store
+            .put_block(&target_hash, &block, limits())
+            .unwrap();
+        node.index
+            .insert_validated_child(IndexedBlock {
+                hash: target_hash,
+                parent_hash: genesis.hash,
+                height: 1,
+                timestamp: header.timestamp,
+                target: header.target,
+                cumulative_subsidy_issued: 500_000_000,
+            })
+            .unwrap();
+
+        let (plan, sequence) = node
+            .reorganize_to(&NoncePow, &target_hash, genesis.timestamp + 100)
+            .unwrap();
+        assert_eq!(plan.common_ancestor, genesis.hash);
+        assert!(plan.disconnect.is_empty());
+        assert_eq!(plan.connect, vec![target_hash]);
+        assert_eq!(sequence, 1);
+        assert_eq!(node.active_tip().hash, target_hash);
+        assert_eq!(node.active_tip().height, 1);
+        assert_eq!(node.active_tip().cumulative_subsidy_issued, 500_000_000);
+        assert!(node.utxos().contains_key(&crate::transaction::OutPoint {
+            transaction_id: coinbase_id,
+            output_index: 0,
+        }));
+        assert_ne!(node.tip_undo(), &BlockUndo::default());
+
+        let expected_utxos = node.utxos().clone();
+        drop(node);
+
+        let recovered = NodeChainstate::recover_with_consensus(
+            BlockStore::open(root.join("blocks")).unwrap(),
+            root.join("chainstate.wal"),
+            config(genesis.hash),
+            &initial_utxos,
+            &NoncePow,
+            genesis.timestamp + 100,
+            |_id, block, _transactions, _utxos| {
+                Ok::<_, std::convert::Infallible>((
+                    IndexedBlock {
+                        hash: genesis.hash,
+                        parent_hash: block.header.previous_block_hash,
+                        height: 0,
+                        timestamp: block.header.timestamp,
+                        target: block.header.target,
+                        cumulative_subsidy_issued: 0,
+                    },
+                    BlockUndo::default(),
+                ))
+            },
+        )
+        .unwrap();
+
+        assert_eq!(recovered.active_tip().hash, target_hash);
+        assert_eq!(recovered.active_tip().height, 1);
+        assert_eq!(recovered.utxos(), &expected_utxos);
+        assert_ne!(recovered.tip_undo(), &BlockUndo::default());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_selection_respects_exact_transaction_byte_budget() {
         use crate::mining_service::{build_active_coinbase, publish_active_mempool_work};
         use crate::work_registry::NodeWorkRegistry;
