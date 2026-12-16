@@ -606,8 +606,8 @@ mod fee_rate_comparison_tests {
             for left_size in 1usize..=12 {
                 for right_fee in 0u128..=20 {
                     for right_size in 1usize..=12 {
-                        let expected = (left_fee * right_size as u128)
-                            .cmp(&(right_fee * left_size as u128));
+                        let expected =
+                            (left_fee * right_size as u128).cmp(&(right_fee * left_size as u128));
                         assert_eq!(
                             compare_fee_rates(left_fee, left_size, right_fee, right_size),
                             expected,
