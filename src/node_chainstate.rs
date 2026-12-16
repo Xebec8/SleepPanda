@@ -3400,7 +3400,7 @@ mod tests {
     }
 
     #[test]
-    fn mempool_admits_child_and_selects_parent_before_child_with_budget_guard() {
+    fn mempool_admits_multilevel_package_and_selects_ancestors_before_descendants() {
         let root = root();
         let node = mempool_test_node(&root);
         let signing_key = SigningKey::from_bytes(&[0x19; 32]);
@@ -3441,7 +3441,11 @@ mod tests {
             }],
             outputs: vec![TxOutput {
                 value: 8_000,
-                locking_script: vec![0x51],
+                locking_script: {
+                    let mut script = SINGLE_KEY_LOCK_TAG.to_vec();
+                    script.extend_from_slice(&signing_key.verifying_key().to_bytes());
+                    script
+                },
             }],
             lock_time: 0,
         };
@@ -3449,11 +3453,34 @@ mod tests {
         let preimage = build_signing_preimage(&child, 0, previous, node.network_id()).unwrap();
         child.inputs[0].unlocking_data = signing_key.sign(&preimage).to_bytes().to_vec();
         let child_id = transaction_id(&child, node.validation_params().transaction_limits).unwrap();
+        staged.apply_transaction(&child, child_id).unwrap();
+
+        let mut grandchild = Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: crate::transaction::OutPoint {
+                    transaction_id: child_id,
+                    output_index: 0,
+                },
+                unlocking_data: vec![0; crate::signature::ED25519_SIGNATURE_LENGTH],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput {
+                value: 7_000,
+                locking_script: vec![0x51],
+            }],
+            lock_time: 0,
+        };
+        let previous = &staged.get(&grandchild.inputs[0].previous_output).unwrap().output;
+        let preimage = build_signing_preimage(&grandchild, 0, previous, node.network_id()).unwrap();
+        grandchild.inputs[0].unlocking_data = signing_key.sign(&preimage).to_bytes().to_vec();
+        let grandchild_id = transaction_id(&grandchild, node.validation_params().transaction_limits).unwrap();
 
         let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
         assert_eq!(pool.admit(&node, parent.clone()).unwrap(), parent_id);
         assert_eq!(pool.admit(&node, child.clone()).unwrap(), child_id);
-        assert_eq!(pool.len(), 2);
+        assert_eq!(pool.admit(&node, grandchild.clone()).unwrap(), grandchild_id);
+        assert_eq!(pool.len(), 3);
 
         let parent_size = parent.serialize().unwrap().len();
         let selected_parent_only = pool.select(parent_size);
@@ -3461,9 +3488,10 @@ mod tests {
         assert_eq!(selected_parent_only[0].transaction_id(), parent_id);
 
         let selected_package = pool.select(100_000);
-        assert_eq!(selected_package.len(), 2);
+        assert_eq!(selected_package.len(), 3);
         assert_eq!(selected_package[0].transaction_id(), parent_id);
         assert_eq!(selected_package[1].transaction_id(), child_id);
+        assert_eq!(selected_package[2].transaction_id(), grandchild_id);
         fs::remove_dir_all(root).unwrap();
     }
 \n}\n
