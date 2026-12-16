@@ -3286,6 +3286,56 @@ mod tests {
     }
 
     #[test]
+    fn disconnected_block_transactions_are_recovered_and_readmitted_to_mempool() {
+        let root = root();
+        let node = mempool_test_node(&root);
+        let transaction = signed_mempool_test_transaction(&node);
+        let block_hash = [0x73; 32];
+        let block = Block {
+            header: BlockHeader {
+                version: 1,
+                previous_block_hash: node.active_tip().hash,
+                transaction_merkle_root: [0; 32],
+                timestamp: node.active_tip().timestamp + 1,
+                target: [0xff; 32],
+                nonce: 73,
+            },
+            transactions: vec![
+                Transaction {
+                    version: 1,
+                    inputs: vec![TxInput {
+                        previous_output: crate::block_transactions::COINBASE_NULL_OUTPOINT,
+                        unlocking_data: vec![],
+                        sequence: u32::MAX,
+                    }],
+                    outputs: vec![TxOutput {
+                        value: 1,
+                        locking_script: vec![0x51],
+                    }],
+                    lock_time: 0,
+                }
+                .serialize()
+                .unwrap(),
+                transaction.serialize().unwrap(),
+            ],
+        };
+        node.block_store
+            .put_block(&block_hash, &block, limits())
+            .unwrap();
+
+        let recovered = node.transactions_for_blocks(&[block_hash]).unwrap();
+        assert_eq!(recovered, vec![transaction.clone()]);
+
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let dropped = pool.reconcile_reorganization(&node, recovered);
+        assert!(dropped.is_empty());
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        assert_eq!(pool.select(100_000)[0].transaction(), &transaction);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mempool_selection_respects_exact_transaction_byte_budget() {
         use crate::mining_service::{build_active_coinbase, publish_active_mempool_work};
         use crate::work_registry::NodeWorkRegistry;
