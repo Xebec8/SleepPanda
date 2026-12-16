@@ -29,11 +29,11 @@ Maximum supply is 22,000,000 SPND.
 
 | Phase | Subsidy | Issuance boundary |
 |---|---:|---|
-| Initial | 5 SPND/block | Until 3,000,000 SPND of subsidy has been issued |
+| Initial | 50 SPND/block | Until 3,000,000 SPND of subsidy has been issued |
 | Second | 1 SPND/block | Until the 22,000,000 SPND cap |
 | After cap | 0 SPND/block | Fees may still be paid to miners |
 
-The initial phase represents 600,000 full-reward blocks. At a 60-second target, this is approximately 416.7 days in expectation, not a guaranteed calendar date. The remaining 19,000,000 SPND would require 19,000,000 one-SPND blocks, approximately 36.1 years at target spacing. Total issuance time is therefore roughly 37.2 years under idealized target timing.
+The initial phase represents 60,000 full-reward blocks. At a 60-second target, this is approximately 41.7 days in expectation, not a guaranteed calendar date. The remaining 19,000,000 SPND would require 19,000,000 one-SPND blocks, approximately 36.1 years at target spacing. Total issuance time is therefore roughly 36.3 years under idealized target timing.
 
 Consensus must calculate the remaining unissued subsidy before creating each block reward. The final reward is the lesser of the scheduled subsidy and remaining supply. Once remaining supply is zero, subsidy is zero forever. Fees are separate from subsidy and must not be counted as newly issued coins.
 
