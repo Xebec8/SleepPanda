@@ -219,6 +219,40 @@ pub fn reorganize_to_with_mempool<E: PowEngine>(
     Ok((committed_plan, sequence, dropped))
 }
 
+/// Select and commit the greatest-work indexed branch, then reconcile the mempool.
+///
+/// Disconnected transactions are loaded before the durable chainstate commit, so
+/// a missing or undecodable block body cannot leave the mempool partially changed.
+/// Returns an empty outcome when the active tip is already the greatest-work tip.
+pub fn reorganize_to_best_work_tip_with_mempool<E: PowEngine>(
+    chainstate: &mut NodeChainstate,
+    engine: &E,
+    adjusted_time: u64,
+    mempool: &mut Mempool,
+) -> Result<
+    (Option<(crate::reorganization::ReorganizationPlan, u64)>, Vec<[u8; 32]>),
+    MiningServiceError,
+> {
+    let (target_tip, plan) = chainstate
+        .best_indexed_reorganization()
+        .map_err(MiningServiceError::ReorganizationPlan)?;
+    if target_tip == chainstate.active_tip().hash {
+        return Ok((None, Vec::new()));
+    }
+
+    let mut disconnected_hashes = plan.disconnect.clone();
+    disconnected_hashes.reverse();
+    let disconnected_transactions = chainstate
+        .transactions_for_blocks(&disconnected_hashes)
+        .map_err(MiningServiceError::ReorganizationBlocks)?;
+    let committed = chainstate
+        .reorganize_to_best_work_tip(engine, adjusted_time)
+        .map_err(MiningServiceError::Chainstate)?
+        .expect("the selected best-work tip changed without an intervening mutation");
+    let dropped = mempool.reconcile_reorganization(chainstate, disconnected_transactions);
+    Ok((Some(committed), dropped))
+}
+
 /// Recheck a miner response, connect its complete block body, then invalidate
 /// the consumed work snapshot. Full contextual validation and RandomX PoW are
 /// repeated by NodeChainstate::accept_block; registry validation alone never
