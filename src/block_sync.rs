@@ -26,7 +26,7 @@ pub struct HeaderBatchRequest {
 pub enum HeaderBatchError {
     ZeroRequestLimit,
     ResponseExceedsLimit,
-    FirstHeaderDoesNotExtendLocator,
+    FirstHeaderDoesNotExtendLocator,\n    HeadersAreNotContiguous,
 }
 
 impl Default for HeaderSyncLimits {
