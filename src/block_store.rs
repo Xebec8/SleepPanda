@@ -31,6 +31,7 @@ pub enum BlockStoreError {
     InvalidIdentifierFilename,
     GenesisMissing,
     OrphanedBlocks,
+    BatchPayloadTooLarge,
 }
 
 impl std::fmt::Display for BlockStoreError {
@@ -187,6 +188,36 @@ impl BlockStore {
         max_payload_bytes: usize,
     ) -> Result<Vec<u8>, BlockStoreIoError> {
         self.read_unlocked(block_id, max_payload_bytes)
+    }
+
+    /// Load a sequence of serialized block bodies for peer serving, preserving
+    /// request order and stopping before the aggregate payload byte budget.
+    /// Each body is independently checksum-verified and size-limited.
+    /// If the first body alone exceeds the batch budget, returns an error
+    /// rather than an empty response that could hide an invalid budget.
+    pub fn get_payload_batch(
+        &self,
+        block_ids: &[[u8; 32]],
+        max_block_bytes: usize,
+        max_batch_bytes: usize,
+    ) -> Result<Vec<Vec<u8>>, BlockStoreIoError> {
+        let mut payloads = Vec::new();
+        let mut total_bytes = 0usize;
+        for block_id in block_ids {
+            let payload = self.get(block_id, max_block_bytes)?;
+            let next_total = total_bytes
+                .checked_add(payload.len())
+                .ok_or(BlockStoreError::LengthOverflow)?;
+            if next_total > max_batch_bytes {
+                if payloads.is_empty() {
+                    return Err(BlockStoreError::BatchPayloadTooLarge.into());
+                }
+                break;
+            }
+            total_bytes = next_total;
+            payloads.push(payload);
+        }
+        Ok(payloads)
     }
 
     /// Enumerate block identifiers present in the store. This is discovery
@@ -569,6 +600,30 @@ mod tests {
             store.load_linked_blocks_from_genesis(&genesis, limits),
             Err(BlockStoreIoError::Format(BlockStoreError::OrphanedBlocks))
         ));
+        drop(store);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn payload_batch_preserves_order_and_stops_at_aggregate_byte_budget() {
+        let path = directory();
+        let store = BlockStore::open(&path).unwrap();
+        let first = [0x01; 32];
+        let second = [0x02; 32];
+        let third = [0x03; 32];
+        store.put(&first, b"one", 100).unwrap();
+        store.put(&second, b"two2", 100).unwrap();
+        store.put(&third, b"three", 100).unwrap();
+
+        assert_eq!(
+            store.get_payload_batch(&[third, first, second], 100, 8).unwrap(),
+            vec![b"three".to_vec(), b"one".to_vec()]
+        );
+        assert_eq!(
+            store.get_payload_batch(&[third], 100, 4),
+            Err(BlockStoreIoError::Format(BlockStoreError::BatchPayloadTooLarge))
+        );
+        assert_eq!(store.get_payload_batch(&[], 100, 0).unwrap(), Vec::<Vec<u8>>::new());
         drop(store);
         fs::remove_dir_all(path).unwrap();
     }
