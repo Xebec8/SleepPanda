@@ -515,6 +515,64 @@ mod tests {
         ))
     }
 
+
+    #[test]
+    fn recovery_rejects_aggregate_block_count_and_byte_budget_excess() {
+        let path = directory();
+        let store = BlockStore::open(&path).unwrap();
+        let genesis = [0x31; 32];
+        let child = [0x32; 32];
+        store.put(&genesis, b"genesis payload", 100).unwrap();
+        store.put(&child, b"child payload", 100).unwrap();
+        let encoding_limits = BlockEncodingLimits {
+            max_block_bytes: 4096,
+            max_transactions: 2,
+            max_transaction_bytes: 1024,
+        };
+
+        assert!(matches!(
+            store.load_linked_blocks_from_genesis_with_limits(
+                &genesis,
+                encoding_limits,
+                BlockStoreRecoveryLimits {
+                    max_blocks: 1,
+                    max_total_bytes: u64::MAX,
+                },
+            ),
+            Err(BlockStoreIoError::Format(BlockStoreError::RecoveryBlockCountLimit))
+        ));
+
+        let aggregate_size = fs::metadata(store.block_path(&genesis)).unwrap().len()
+            + fs::metadata(store.block_path(&child)).unwrap().len();
+        assert!(matches!(
+            store.load_linked_blocks_from_genesis_with_limits(
+                &genesis,
+                encoding_limits,
+                BlockStoreRecoveryLimits {
+                    max_blocks: 2,
+                    max_total_bytes: aggregate_size - 1,
+                },
+            ),
+            Err(BlockStoreIoError::Format(BlockStoreError::RecoveryByteLimit))
+        ));
+
+        // Exact boundary passes the aggregate gate and proceeds to decode;
+        // these deliberately opaque payloads fail at block-envelope decoding.
+        assert!(matches!(
+            store.load_linked_blocks_from_genesis_with_limits(
+                &genesis,
+                encoding_limits,
+                BlockStoreRecoveryLimits {
+                    max_blocks: 2,
+                    max_total_bytes: aggregate_size,
+                },
+            ),
+            Err(BlockStoreIoError::BlockEncoding(_))
+        ));
+        drop(store);
+        fs::remove_dir_all(path).unwrap();
+    }
+
     #[test]
     fn store_wide_lock_blocks_concurrent_block_insertions() {
         use std::sync::mpsc;
