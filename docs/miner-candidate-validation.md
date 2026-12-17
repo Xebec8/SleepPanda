@@ -29,12 +29,11 @@ the node must additionally check the active parent/tip, expected target and
 difficulty history, timestamp rules, RandomX key selection against the
 candidate's parent chain, transaction Merkle root, block structure, coinbase
 subsidy plus fees, every transaction and signature, UTXO state transition,
-duplicate/spent inputs, and chain selection rules. The candidate message
-currently carries only a header, not a complete block body.
-
-There is still no network transport, authenticated miner session, job expiry,
-replay protection, live node work provider, or submission endpoint. This
-prototype must not be exposed as a public mining service.
+duplicate/spent inputs, and chain selection rules. The `CandidateBlock` protocol message carries the job ID, header, and claimed
+digest; the in-process submission service receives the complete transaction
+body separately. This is not a network submission endpoint: there is still no
+transport, authenticated miner session, job expiry, or replay protection.
+The prototype must not be exposed as a public mining service.
 
 ## In-process block-submission integration
 
