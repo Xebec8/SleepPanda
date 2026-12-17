@@ -1,8 +1,8 @@
 //! Glue between validated chainstate, the mining template builder, and the
 //! node-owned active-work registry.
 //!
-//! This is an in-process service layer. It does not provide networking, a
-//! mempool, coinbase construction, or persistence for job IDs.
+//! This is an in-process service layer. It does not provide networking, own
+//! mempool storage, define wallet payout policy, or persist job IDs.
 
 use crate::block_validation::ConnectedBlock;
 use crate::coinbase_builder::{build_coinbase_transaction, BuiltCoinbase, CoinbaseBuildError};
