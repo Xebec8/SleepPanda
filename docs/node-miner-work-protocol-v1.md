@@ -49,7 +49,12 @@ consensus validation. The digest is diagnostic data, not proof of validity.
 
 The codec is deterministic and length-bounded, but it provides no transport,
 peer authentication, encryption, replay protection, job expiry, or rate
-limiting. The current miner CLI does not consume this protocol, and no node
-server or candidate-submission endpoint exists yet. Do not expose it as a
-public mining API until those components and consensus checks are implemented
-and reviewed.
+limiting. The current miner CLI and one-shot worker do not yet consume a live node
+service. The node does now have an in-process integration boundary: trusted
+code can publish validated work through `mining_service`, and a submitted
+candidate plus its complete transaction body can be passed to
+`accept_miner_candidate` for active-job matching, local proof-of-work
+recomputation, and full chainstate validation. This is not a remote endpoint:
+transport, peer authentication, replay protection, job expiry, and request
+rate limiting remain unimplemented. Do not expose the codec as a public mining
+API until those components are implemented and reviewed.
