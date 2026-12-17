@@ -2648,15 +2648,13 @@ mod tests {
         let mut node = mempool_test_node(&root);
         let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
 
-        let mempool_transaction =
-            signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
+        let mempool_transaction = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
         let mempool_id = pool.admit(&node, mempool_transaction).unwrap();
         assert_eq!(pool.len(), 1);
 
         // Model the replacement branch consuming the same input with a
         // different transaction before reconciling the pool.
-        let branch_transaction =
-            signed_mempool_test_transaction_for(&node, [0x12; 32], 8_000);
+        let branch_transaction = signed_mempool_test_transaction_for(&node, [0x12; 32], 8_000);
         let branch_id =
             transaction_id(&branch_transaction, validation().transaction_limits).unwrap();
         node.utxos
