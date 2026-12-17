@@ -230,7 +230,10 @@ pub fn reorganize_to_best_work_tip_with_mempool<E: PowEngine>(
     adjusted_time: u64,
     mempool: &mut Mempool,
 ) -> Result<
-    (Option<(crate::reorganization::ReorganizationPlan, u64)>, Vec<[u8; 32]>),
+    (
+        Option<(crate::reorganization::ReorganizationPlan, u64)>,
+        Vec<[u8; 32]>,
+    ),
     MiningServiceError,
 > {
     let (target_tip, plan) = chainstate
