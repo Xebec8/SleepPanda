@@ -2643,7 +2643,8 @@ mod tests {
     }
 
     #[test]
-    fn reorganization_reconciliation_prefers_existing_mempool_entry_over_conflicting_disconnected_transaction() {
+    fn reorganization_reconciliation_prefers_existing_mempool_entry_over_conflicting_disconnected_transaction(
+    ) {
         let root = root();
         let node = mempool_test_node(&root);
         let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
