@@ -1,31 +1,31 @@
 # Consensus-derived mining template provider
 
-Status: implementation gate and architecture draft. This document does not define new consensus parameters and does not claim that a block-template provider exists.
+Status: partial in-process implementation with remaining consensus and integration gates. This document does not define new consensus parameters.
 
 ## Purpose
 
 A miner must receive work that was constructed by the node from its validated candidate-parent branch. A caller-supplied header, RandomX key, target, or reward is not a trusted template. The existing `NodeWorkRegistry` is only a lifecycle and candidate-checking boundary; it cannot establish that published work is consensus-correct.
 
-The next implementation milestone is a provider that derives every consensus-sensitive field from a single immutable view of validated chain state, then publishes the resulting `MiningWork` snapshot.
+The repository now has an in-process template-construction path: `NodeChainstate` owns the validated branch index and active chainstate; `mining_template::build_mining_work` derives the parent-bound height, timestamp validity, difficulty target, RandomX key ancestor, transaction IDs, and Merkle root; `mining_service` builds a reward transaction, selects mempool entries, and publishes the work through `NodeWorkRegistry`. This is a partial provider, not yet a single immutable-view abstraction or a complete production block-assembly pipeline.
 
 ## Required inputs and derivations
 
 | Template field | Trusted source / required derivation | Current repository status |
 |---|---|---|
-| Parent block hash and candidate height | Exact active/selected parent from validated block index; height is parent height + 1 | Chainstate journal records tip metadata, but no integrated validated block index or branch selector |
-| Cumulative subsidy already issued | Parent's validated chainstate metadata | `ChainTip` stores cumulative subsidy in the journal prototype; it is not yet connected to block acceptance |
+| Parent block hash and candidate height | Exact active/selected parent from validated block index; height is parent height + 1 | `NodeChainstate` owns a validated `BranchBlockIndex` and exposes active/best-work tip selection |
+| Cumulative subsidy already issued | Parent's validated chainstate metadata | Active tip metadata records cumulative subsidy and `build_active_coinbase` uses it |
 | Subsidy | `subsidy_for_next_block(parent.cumulative_subsidy_issued)` | Monetary schedule exists |
-| Transaction fees | Sum of input-minus-output fees from transactions independently validated for this candidate block | No integrated block/mempool selection and fee-validation pipeline |
-| Reward transaction | Subsidy + validated fees, with a canonical coinbase/reward transaction encoding | Reward limit validation exists; block/coinbase construction does not |
-| Transaction Merkle root | Canonical transaction IDs and a frozen Merkle construction, including odd-leaf and empty-block rules | Transaction IDs exist; block/Merkle hashing is explicitly deferred |
-| Timestamp | Node clock constrained by the chain's finalized timestamp policy, including median-time-past and future-time bounds | Header stores timestamp; no timestamp consensus validator |
-| Target | Derived from the candidate parent's ancestry and the approved retarget algorithm, including first-interval and reorg behavior | Arithmetic prototype exists; history lookup, MTP, branch/reorg integration, and initial-target constants are not frozen |
-| RandomX key | Resolve `key_block_height(candidate_height)` on the candidate parent's ancestry, then use that ancestor's canonical block ID as key material | Height schedule exists; block-ID derivation and branch-aware ancestor lookup are not integrated |
-| Header version and nonce | Version from approved activation rules; nonce initialized by node and changed only by miner | Header codec exists; version activation rules are not frozen |
+| Transaction fees | Sum of input-minus-output fees from transactions independently validated for this candidate block | Mempool selection and fee aggregation exist in `publish_active_mempool_work`; full candidate-parent UTXO-aware assembly remains limited |
+| Reward transaction | Subsidy + validated fees, with a canonical coinbase/reward transaction encoding | `build_active_coinbase` constructs the coinbase from recorded subsidy and selected validated fees; full block acceptance revalidates reward rules |
+| Transaction Merkle root | Canonical transaction IDs and a frozen Merkle construction, including odd-leaf and empty-block rules | Transaction IDs and transaction Merkle-root construction are implemented and used by `build_mining_work` |
+| Timestamp | Node clock constrained by the chain's finalized timestamp policy, including median-time-past and future-time bounds | Candidate timestamp validation exists and is applied during template construction |
+| Target | Derived from the candidate parent's ancestry and the approved retarget algorithm, including first-interval and reorg behavior | Branch-aware target derivation is used during template construction; protocol parameter finalization remains an explicit gate |
+| RandomX key | Resolve `key_block_height(candidate_height)` on the candidate parent's ancestry, then use that ancestor's canonical block ID as key material | `BranchBlockIndex` resolves the scheduled RandomX key ancestor on the selected parent branch |
+| Header version and nonce | Version from approved activation rules; nonce initialized by node and changed only by miner | Template builder currently sets version 1; version activation policy remains to be frozen |
 
 ## Required provider boundary
 
-The provider should accept one read-only, internally consistent chain view rather than independent caller-provided values. The view must be pinned to a specific parent hash and expose verified ancestor lookup, target history, cumulative subsidy, and the selected validated transactions. It must not combine a parent from one branch with timestamps, key ancestors, or difficulty history from another branch.
+The long-term provider should accept one read-only, internally consistent chain view rather than independent caller-provided values. The current template builder receives a branch index, consensus parameters, and an explicit parent hash; it correctly derives ancestry-sensitive fields from that parent, but the caller still supplies the transaction list and timing inputs. A future immutable view should pin UTXO state, ancestor lookup, target history, subsidy, and selected transactions together so data from different branches cannot be mixed.
 
 The provider should:
 
