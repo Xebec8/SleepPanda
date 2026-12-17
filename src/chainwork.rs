@@ -289,14 +289,28 @@ mod tests {
     fn best_work_tip_scans_all_leaves_and_retains_active_on_equal_work() {
         let mut index = BranchBlockIndex::new();
         index.insert_genesis(block(1, 0, 0, [0xff; 32])).unwrap();
-        index.insert_validated_child(block(2, 1, 1, [0xff; 32])).unwrap();
-        index.insert_validated_child(block(3, 2, 2, [0xff; 32])).unwrap();
-        index.insert_validated_child(block(4, 1, 1, [0x3f; 32])).unwrap();
-        index.insert_validated_child(block(5, 1, 1, [0x3f; 32])).unwrap();
+        index
+            .insert_validated_child(block(2, 1, 1, [0xff; 32]))
+            .unwrap();
+        index
+            .insert_validated_child(block(3, 2, 2, [0xff; 32]))
+            .unwrap();
+        index
+            .insert_validated_child(block(4, 1, 1, [0x3f; 32]))
+            .unwrap();
+        index
+            .insert_validated_child(block(5, 1, 1, [0x3f; 32]))
+            .unwrap();
         let limit = [0xff; 32];
-        assert_eq!(select_best_work_tip(&index, &[3; 32], &limit).unwrap(), [4; 32]);
+        assert_eq!(
+            select_best_work_tip(&index, &[3; 32], &limit).unwrap(),
+            [4; 32]
+        );
         // Active branch 4 has 5 work units; candidate 5 ties it, so retain 4.
-        assert_eq!(select_best_work_tip(&index, &[4; 32], &limit).unwrap(), [4; 32]);
+        assert_eq!(
+            select_best_work_tip(&index, &[4; 32], &limit).unwrap(),
+            [4; 32]
+        );
     }
 
     fn checked_sum_detects_320_bit_overflow() {
