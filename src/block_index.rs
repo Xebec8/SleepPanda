@@ -110,7 +110,10 @@ impl BranchBlockIndex {
     /// one block at a time and exponentially increasing after ten entries.
     /// Genesis is always included for a common synchronization anchor.
     pub fn block_locator(&self, tip_hash: &[u8; 32]) -> Result<Vec<[u8; 32]>, BlockIndexError> {
-        let tip = self.blocks.get(tip_hash).ok_or(BlockIndexError::UnknownParent)?;
+        let tip = self
+            .blocks
+            .get(tip_hash)
+            .ok_or(BlockIndexError::UnknownParent)?;
         let mut locator = Vec::new();
         let mut height = tip.height;
         let mut step = 1u64;
@@ -160,7 +163,10 @@ impl BranchBlockIndex {
         tip_hash: &[u8; 32],
         max_count: usize,
     ) -> Result<Vec<[u8; 32]>, BlockIndexError> {
-        let common = self.blocks.get(common_hash).ok_or(BlockIndexError::UnknownParent)?;
+        let common = self
+            .blocks
+            .get(common_hash)
+            .ok_or(BlockIndexError::UnknownParent)?;
         let tip = self.blocks.get(tip_hash).ok_or(BlockIndexError::UnknownParent)?;
         if common.height > tip.height
             || self.ancestor_at_height(tip_hash, common.height)?.hash != *common_hash
@@ -355,7 +361,10 @@ mod tests {
             index.block_locator(&[6; 32]).unwrap(),
             vec![[6; 32], [4; 32], [2; 32], [1; 32]]
         );
-        assert_eq!(index.block_locator(&[99; 32]), Err(BlockIndexError::UnknownParent));
+        assert_eq!(
+            index.block_locator(&[99; 32]),
+            Err(BlockIndexError::UnknownParent)
+        );
     }
 
     #[test]
