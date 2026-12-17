@@ -581,6 +581,30 @@ impl NodeChainstate {
         Ok((plan, sequence))
     }
 
+    /// Execute and durably commit the currently selected greatest-work leaf,
+    /// if it differs from the active tip.
+    ///
+    /// Block admission remains separate: this only considers branches already
+    /// fully validated and indexed. Returns `None` when the active tip is
+    /// already the selected tip; otherwise returns the committed plan and
+    /// journal sequence.
+    pub fn reorganize_to_best_work_tip<E: PowEngine>(
+        &mut self,
+        engine: &E,
+        adjusted_time: u64,
+    ) -> Result<Option<(ReorganizationPlan, u64)>, NodeChainstateError<Infallible>> {
+        let (target_tip, plan) = self.best_indexed_reorganization().map_err(|error| {
+            NodeChainstateError::Reorganization(ReorganizationCommitError::Stage(
+                ReorganizationStageError::Plan(error),
+            ))
+        })?;
+        if target_tip == self.active_tip.hash {
+            return Ok(None);
+        }
+        let (committed_plan, sequence) = self.reorganize_to(engine, &target_tip, adjusted_time)?;
+        debug_assert_eq!(committed_plan, plan);
+        Ok(Some((committed_plan, sequence)))
+    }
     /// Load non-coinbase transactions from the specified stored blocks.
     /// The caller supplies block hashes in the desired replay order; block
     /// transaction order is preserved. Bodies are decoded using network limits.
