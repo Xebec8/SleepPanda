@@ -139,6 +139,40 @@ pub fn cumulative_work_for_tip(
     }
 }
 
+/// Select the greatest-work indexed leaf against the currently active tip.
+///
+/// The active tip is retained unless a leaf has strictly greater work. Among
+/// competing non-active leaves with equal work, deterministic hash ordering
+/// selects the first leaf; this is a local selection policy, not a consensus
+/// tie-break. The index is assumed to contain only fully validated blocks.
+pub fn select_best_work_tip(
+    index: &BranchBlockIndex,
+    active_tip: &[u8; 32],
+    pow_limit: &[u8; 32],
+) -> Result<[u8; 32], ChainWorkError> {
+    let active_work = cumulative_work_for_tip(index, active_tip, pow_limit)?;
+    let mut best_tip = *active_tip;
+    let mut best_work = active_work;
+
+    for candidate_tip in index.leaf_hashes() {
+        if candidate_tip == *active_tip {
+            continue;
+        }
+        let candidate_work = cumulative_work_for_tip(index, &candidate_tip, pow_limit)?;
+        match cmp(&candidate_work, &best_work) {
+            core::cmp::Ordering::Greater => {
+                best_tip = candidate_tip;
+                best_work = candidate_work;
+            }
+            core::cmp::Ordering::Equal if best_tip != *active_tip && candidate_tip < best_tip => {
+                best_tip = candidate_tip;
+            }
+            _ => {}
+        }
+    }
+    Ok(best_tip)
+}
+
 /// Return target tip only when it has strictly more cumulative work.
 /// Equal work keeps the active tip, preventing local tie oscillation.
 pub fn select_greater_work_tip(
@@ -251,6 +285,20 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn best_work_tip_scans_all_leaves_and_retains_active_on_equal_work() {
+        let mut index = BranchBlockIndex::new();
+        index.insert_genesis(block(1, 0, 0, [0xff; 32])).unwrap();
+        index.insert_validated_child(block(2, 1, 1, [0xff; 32])).unwrap();
+        index.insert_validated_child(block(3, 2, 2, [0xff; 32])).unwrap();
+        index.insert_validated_child(block(4, 1, 1, [0x3f; 32])).unwrap();
+        index.insert_validated_child(block(5, 1, 1, [0x3f; 32])).unwrap();
+        let limit = [0xff; 32];
+        assert_eq!(select_best_work_tip(&index, &[3; 32], &limit).unwrap(), [4; 32]);
+        // Active branch 4 has 5 work units; candidate 5 ties it, so retain 4.
+        assert_eq!(select_best_work_tip(&index, &[4; 32], &limit).unwrap(), [4; 32]);
+    }
+
     fn checked_sum_detects_320_bit_overflow() {
         let max = [u64::MAX; 5];
         assert_eq!(
