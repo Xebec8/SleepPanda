@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 
 use crate::block::{Block, BlockEncodingLimits};
 use crate::block_index::{BranchBlockIndex, IndexedBlock};
-use crate::block_recovery::{recover_validated_chainstate_from_journal, BlockRecoveryError};
-use crate::block_store::BlockStore;
+use crate::block_recovery::{recover_validated_chainstate_from_journal_with_recovery_limits, BlockRecoveryError};
+use crate::block_store::{BlockStore, BlockStoreRecoveryLimits};
 use crate::block_validation::{
     validate_and_connect_block, validate_store_and_commit_block, BlockValidationError,
     BlockValidationParams, ConnectedBlock,
@@ -44,6 +44,8 @@ pub struct NodeChainstateConfig {
     pub network_id: [u8; NETWORK_ID_LENGTH],
     /// Bounded block-envelope decoding and encoding limits.
     pub block_limits: BlockEncodingLimits,
+    /// Aggregate block count and encoded-byte budgets during startup replay.
+    pub block_store_recovery_limits: BlockStoreRecoveryLimits,
 }
 
 /// Errors while recovering or advancing node-owned chainstate.
@@ -113,11 +115,12 @@ impl NodeChainstate {
         ) -> Result<(IndexedBlock, BlockUndo), E>,
     {
         let journal_path = journal_path.as_ref().to_path_buf();
-        let recovered = recover_validated_chainstate_from_journal(
+        let recovered = recover_validated_chainstate_from_journal_with_recovery_limits(
             &block_store,
             &journal_path,
             &config.genesis_block_hash,
             config.block_limits,
+            config.block_store_recovery_limits,
             config.validation.transaction_limits,
             trusted_pre_genesis_utxos,
             validate_and_apply,
@@ -755,6 +758,7 @@ mod tests {
             validation: validation(),
             network_id: [0x51; NETWORK_ID_LENGTH],
             block_limits: limits(),
+            block_store_recovery_limits: BlockStoreRecoveryLimits::default(),
         }
     }
     fn genesis_block() -> Block {
