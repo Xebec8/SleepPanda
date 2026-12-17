@@ -3535,15 +3535,11 @@ mod tests {
 
         // A missing disconnected body must fail before the durable reorganization
         // or mempool reconciliation can change either state.
-        let active_block = node
-            .block_store
-            .get_block(&active_hash, limits())
-            .unwrap();
+        let active_block = node.block_store.get_block(&active_hash, limits()).unwrap();
         let active_tip_before_failure = *node.active_tip();
         let utxos_before_failure = node.utxos().clone();
         let undo_before_failure = node.tip_undo().clone();
-        fs::remove_file(root.join("blocks").join(format!("{}.blk", "01".repeat(32))))
-            .unwrap();
+        fs::remove_file(root.join("blocks").join(format!("{}.blk", "01".repeat(32)))).unwrap();
 
         let failure = crate::mining_service::reorganize_to_best_work_tip_with_mempool(
             &mut node,
