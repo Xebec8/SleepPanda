@@ -3646,6 +3646,39 @@ mod tests {
             .put_block(&active_hash, &active_block, limits())
             .unwrap();
 
+        // A present but undecodable disconnected body must provide the same
+        // preflight guarantee as a missing body.
+        fs::write(
+            root.join("blocks").join(format!("{}.blk", "01".repeat(32))),
+            b"not a valid stored block",
+        )
+        .unwrap();
+        let decode_failure = crate::mining_service::reorganize_to_best_work_tip_with_mempool(
+            &mut node,
+            &NoncePow,
+            genesis.timestamp + 100,
+            &mut pool,
+        );
+        assert!(matches!(
+            decode_failure,
+            Err(crate::mining_service::MiningServiceError::ReorganizationBlocks(_))
+        ));
+        assert_eq!(*node.active_tip(), active_tip_before_failure);
+        assert_eq!(node.utxos(), &utxos_before_failure);
+        assert_eq!(node.tip_undo(), &undo_before_failure);
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.total_bytes(), pool_bytes_before_failure);
+        assert_eq!(pool.active_tip_hash(), Some(active_tip_before_failure.hash));
+        assert_eq!(
+            pool.select(100_000).len(),
+            pool_entries_before_failure.len()
+        );
+        assert_eq!(pool.select(100_000)[0].transaction_id(), preexisting_id);
+
+        node.block_store
+            .put_block(&active_hash, &active_block, limits())
+            .unwrap();
+
         let (committed, dropped) = crate::mining_service::reorganize_to_best_work_tip_with_mempool(
             &mut node,
             &NoncePow,
