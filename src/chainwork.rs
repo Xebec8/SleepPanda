@@ -190,8 +190,8 @@ mod tests {
         half_range[0] = 0x80;
         assert_eq!(block_work(&half_range).unwrap(), [1, 0, 0, 0, 0]);
 
-        // A target near 2^248 yields exactly 255 work units, not 256.
-        assert_eq!(block_work(&[0x01; 32]).unwrap(), [255, 0, 0, 0, 0]);
+        // The repeated 0x01 target yields exactly 254 work units.
+        assert_eq!(block_work(&[0x01; 32]).unwrap(), [254, 0, 0, 0, 0]);
 
         // target 0x3f repeated is below one quarter of the 256-bit range.
         assert_eq!(block_work(&[0x3f; 32]).unwrap(), [4, 0, 0, 0, 0]);
