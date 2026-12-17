@@ -104,6 +104,29 @@ impl BranchBlockIndex {
         Ok(())
     }
 
+    /// Build a compact block locator for synchronization against a remote peer.
+    /// Walks the selected tip's exact ancestry newest-first, initially stepping
+    /// one block at a time and exponentially increasing after ten entries.
+    /// Genesis is always included for a common synchronization anchor.
+    pub fn block_locator(&self, tip_hash: &[u8; 32]) -> Result<Vec<[u8; 32]>, BlockIndexError> {
+        let tip = self.blocks.get(tip_hash).ok_or(BlockIndexError::UnknownParent)?;
+        let mut locator = Vec::new();
+        let mut height = tip.height;
+        let mut step = 1u64;
+
+        loop {
+            locator.push(self.ancestor_at_height(tip_hash, height)?.hash);
+            if height == 0 {
+                break;
+            }
+            if locator.len() > 10 {
+                step = step.checked_mul(2).unwrap_or(u64::MAX);
+            }
+            height = height.saturating_sub(step);
+        }
+        Ok(locator)
+    }
+
     /// Return every indexed leaf block in deterministic hash order.
     ///
     /// A leaf is a validated block with no indexed child. The result includes
@@ -274,6 +297,14 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn block_locator_walks_exact_fork_ancestry_and_includes_genesis() {
+        let index = forked_index();
+        assert_eq!(index.block_locator(&[5; 32]).unwrap(), vec![[5; 32], [3; 32], [2; 32], [1; 32]]);
+        assert_eq!(index.block_locator(&[6; 32]).unwrap(), vec![[6; 32], [4; 32], [2; 32], [1; 32]]);
+        assert_eq!(index.block_locator(&[99; 32]), Err(BlockIndexError::UnknownParent));
+    }
+
     fn leaf_hashes_include_active_and_competing_branch_tips_in_hash_order() {
         let index = forked_index();
         assert_eq!(index.leaf_hashes(), vec![[5; 32], [6; 32]]);
