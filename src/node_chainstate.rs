@@ -2643,6 +2643,38 @@ mod tests {
     }
 
     #[test]
+    fn reorganization_reconciliation_drops_mempool_conflict_with_new_active_branch() {
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+
+        let mempool_transaction =
+            signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
+        let mempool_id = pool.admit(&node, mempool_transaction).unwrap();
+        assert_eq!(pool.len(), 1);
+
+        // Model the replacement branch consuming the same input with a
+        // different transaction before reconciling the pool.
+        let branch_transaction =
+            signed_mempool_test_transaction_for(&node, [0x12; 32], 8_000);
+        let branch_id =
+            transaction_id(&branch_transaction, validation().transaction_limits).unwrap();
+        node.utxos
+            .apply_transaction(&branch_transaction, branch_id)
+            .unwrap();
+        node.active_tip.hash = [8; 32];
+        node.active_tip.height += 1;
+
+        let dropped = pool.reconcile_reorganization(&node, std::iter::empty());
+
+        assert_eq!(dropped, vec![mempool_id]);
+        assert!(pool.is_empty());
+        assert_eq!(pool.total_bytes(), 0);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn accepted_non_mining_block_revalidates_mempool_after_commit() {
         use crate::mining_service::{
             accept_block_with_mempool, build_active_coinbase, publish_active_work,
