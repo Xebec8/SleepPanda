@@ -3636,7 +3636,10 @@ mod tests {
         assert_eq!(pool.len(), 1);
         assert_eq!(pool.total_bytes(), pool_bytes_before_failure);
         assert_eq!(pool.active_tip_hash(), Some(active_tip_before_failure.hash));
-        assert_eq!(pool.select(100_000).len(), pool_entries_before_failure.len());
+        assert_eq!(
+            pool.select(100_000).len(),
+            pool_entries_before_failure.len()
+        );
         assert_eq!(pool.select(100_000)[0].transaction_id(), preexisting_id);
 
         node.block_store
