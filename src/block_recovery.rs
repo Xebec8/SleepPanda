@@ -614,6 +614,18 @@ mod tests {
             &genesis_utxos,
         )
         .unwrap();
+        // Model a second crash window: the checkpoint is durable, but the
+        // process loses power while appending the next journal frame.
+        let checkpoint_len = fs::metadata(&journal_path).unwrap().len();
+        {
+            use std::io::Write;
+            fs::OpenOptions::new()
+                .append(true)
+                .open(&journal_path)
+                .unwrap()
+                .write_all(&[0x53, 0x50])
+                .unwrap();
+        }
 
         let recovered = recover_validated_chainstate_from_journal(
             &store,
@@ -669,6 +681,9 @@ mod tests {
                 output_index: 0,
             })
             .is_none());
+        // Startup recovery truncates the incomplete frame while preserving
+        // the previously committed checkpoint.
+        assert_eq!(fs::metadata(&journal_path).unwrap().len(), checkpoint_len);
 
         fs::remove_dir_all(path).unwrap();
     }
