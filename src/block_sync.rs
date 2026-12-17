@@ -7,6 +7,34 @@
 
 use crate::header::BlockHeader;
 use crate::pow::Hash256;
+use crate::pow_engine::PowEngine;
+use crate::transaction::Transaction;
+use crate::block_validation::ConnectedBlock;
+use crate::node_chainstate::{NodeChainstate, NodeChainstateError};
+use crate::reorganization::ReorganizationPlan;
+use std::convert::Infallible;
+
+/// Admit a fully downloaded side-branch block, then commit a reorganization if
+/// indexed fork choice selects a different greatest-work tip.
+///
+/// Header/body fetching and peer policy remain transport-owned. This helper
+/// deliberately delegates block consensus checks, durable body storage, and
+/// reorganization validation/commit to NodeChainstate.
+pub fn accept_side_branch_and_reorganize<E: PowEngine>(
+    chainstate: &mut NodeChainstate,
+    engine: &E,
+    header: &BlockHeader,
+    transactions: &[Transaction],
+    adjusted_time: u64,
+) -> Result<
+    (ConnectedBlock, Option<(ReorganizationPlan, u64)>),
+    NodeChainstateError<Infallible>,
+> {
+    let connected =
+        chainstate.accept_side_branch_block(engine, header, transactions, adjusted_time)?;
+    let reorganization = chainstate.reorganize_to_best_work_tip(engine, adjusted_time)?;
+    Ok((connected, reorganization))
+}
 
 /// Default upper bound for headers requested in one batch.
 pub const DEFAULT_MAX_HEADERS_PER_REQUEST: usize = 2_000;
