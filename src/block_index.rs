@@ -139,7 +139,10 @@ impl BranchBlockIndex {
         tip_hash: &[u8; 32],
         peer_locator: &[[u8; 32]],
     ) -> Result<Option<IndexedBlock>, BlockIndexError> {
-        let tip = self.blocks.get(tip_hash).ok_or(BlockIndexError::UnknownParent)?;
+        let tip = self
+            .blocks
+            .get(tip_hash)
+            .ok_or(BlockIndexError::UnknownParent)?;
         let locator: HashSet<[u8; 32]> = peer_locator.iter().copied().collect();
         let mut height = tip.height;
         loop {
