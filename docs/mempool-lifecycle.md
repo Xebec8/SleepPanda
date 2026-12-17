@@ -60,11 +60,17 @@ smaller packages may still be considered.
   `Mempool::revalidate` (or the mining-service acceptance wrappers) to rebuild
   entries against the new UTXO state. Confirmed transactions and transactions
   invalidated by the block are dropped.
-- After a branch switch, use
-  `Mempool::reconcile_reorganization` or the corresponding mining-service
-  wrapper. Existing entries and transactions disconnected from the old branch
-  are candidates for re-admission; they are not trusted merely because they
-  were previously in the pool or appeared in a block.
+- After an explicit branch switch, use
+  `reorganize_to_with_mempool`; to select and switch to the greatest-work
+  fully validated indexed tip, use
+  `reorganize_to_best_work_tip_with_mempool`. Both service boundaries load
+  disconnected block transactions before committing the durable chainstate
+  reorganization, then call `Mempool::reconcile_reorganization` against the
+  resulting active UTXO state. A preflight read/decode failure therefore leaves
+  both chainstate and the pool unchanged.
+- Existing entries and transactions disconnected from the old branch are
+  candidates for re-admission; they are not trusted merely because they were
+  previously in the pool or appeared in a block.
 - Rebuilds retry transactions whose parents have not yet been admitted, allowing
   a disconnected package to be restored even when transactions arrive in
   child-before-parent order. Transactions that cannot be admitted are returned
