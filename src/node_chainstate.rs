@@ -3605,6 +3605,26 @@ mod tests {
     }
 
     #[test]
+    fn automatic_best_work_reorganization_is_a_noop_when_active_tip_is_best() {
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let active = *node.active_tip();
+        let initial_utxos = node.utxos().clone();
+        let initial_undo = node.tip_undo().clone();
+
+        let result = node
+            .reorganize_to_best_work_tip(&AcceptAll, active.timestamp + 1)
+            .unwrap();
+
+        assert!(result.is_none());
+        assert_eq!(*node.active_tip(), active);
+        assert_eq!(node.utxos(), &initial_utxos);
+        assert_eq!(node.tip_undo(), &initial_undo);
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn node_selects_best_indexed_leaf_without_mutating_active_chainstate() {
         let root = root();
         let mut node = mempool_test_node(&root);
