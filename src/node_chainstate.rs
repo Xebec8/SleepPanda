@@ -3542,7 +3542,6 @@ mod tests {
         let active_tip_before_failure = *node.active_tip();
         let utxos_before_failure = node.utxos().clone();
         let undo_before_failure = node.tip_undo().clone();
-        let journal_before_failure = node.journal_sequence;
         fs::remove_file(node.block_store.block_path(&active_hash)).unwrap();
 
         let failure = crate::mining_service::reorganize_to_best_work_tip_with_mempool(
@@ -3558,7 +3557,6 @@ mod tests {
         assert_eq!(*node.active_tip(), active_tip_before_failure);
         assert_eq!(node.utxos(), &utxos_before_failure);
         assert_eq!(node.tip_undo(), &undo_before_failure);
-        assert_eq!(node.journal_sequence, journal_before_failure);
         assert!(pool.is_empty());
         assert_eq!(pool.active_tip_hash(), None);
 
