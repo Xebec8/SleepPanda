@@ -793,6 +793,45 @@ mod tests {
     }
 
     #[test]
+    fn configured_recovery_block_count_limit_is_enforced_at_node_startup() {
+        let root = root();
+        let store = BlockStore::open(root.join("blocks")).unwrap();
+        let journal = root.join("chainstate.wal");
+        let genesis = [7; 32];
+        store.put_block(&genesis, &genesis_block(), limits()).unwrap();
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal,
+            ChainTip { height: 0, hash: genesis, cumulative_subsidy_issued: 0 },
+            &UtxoSet::new(),
+        )
+        .unwrap();
+
+        let mut node_config = config(genesis);
+        node_config.block_store_recovery_limits.max_blocks = 0;
+        let result = NodeChainstate::recover_with_consensus(
+            store,
+            &journal,
+            node_config,
+            &UtxoSet::new(),
+            &AcceptAll,
+            1_700_000_100,
+            |_, _, _, _| -> Result<(IndexedBlock, BlockUndo), &'static str> {
+                panic!("consensus validation must not run after recovery budget rejection")
+            },
+        );
+
+        assert!(matches!(
+            result,
+            Err(NodeChainstateError::Recovery(BlockRecoveryError::Store(
+                crate::block_store::BlockStoreIoError::Format(
+                    crate::block_store::BlockStoreError::RecoveryBlockCountLimit
+                )
+            )))
+        ));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn consensus_recovery_accepts_valid_descendant_and_restores_checkpoint() {
         let root = root();
         let store = BlockStore::open(root.join("blocks")).unwrap();
