@@ -36,6 +36,27 @@ There is still no network transport, authenticated miner session, job expiry,
 replay protection, live node work provider, or submission endpoint. This
 prototype must not be exposed as a public mining service.
 
+## In-process block-submission integration
+
+The `mining_service::accept_miner_candidate` path now joins the issued-work
+check to complete block acceptance. It first validates the candidate against
+the node-owned active work registry, then passes the candidate header and the
+separately supplied complete transaction body through
+`NodeChainstate::accept_block`. That second step repeats consensus validation;
+a successful header check alone never commits a block. The registry is
+invalidated only after chainstate acceptance succeeds, so a rejected block
+does not consume the active job.
+
+The `accept_miner_candidate_with_mempool` wrapper additionally revalidates
+the mempool after the block has committed and returns the transaction IDs
+dropped during that refresh. If registry invalidation fails because its lock
+is poisoned after the chainstate commit, the accepted block remains
+authoritative and the result reports `work_invalidated = false`; callers
+must not interpret that condition as a rolled-back block.
+
+This is an in-process integration only. It does not add transport,
+authentication, job expiry, or a remotely reachable submission endpoint.
+
 
 ## Consensus-target gate
 
