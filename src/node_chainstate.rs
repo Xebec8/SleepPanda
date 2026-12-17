@@ -3675,6 +3675,8 @@ mod tests {
         );
         assert_eq!(pool.select(100_000)[0].transaction_id(), preexisting_id);
 
+        fs::remove_file(root.join("blocks").join(format!("{}.blk", "01".repeat(32))))
+            .unwrap();
         node.block_store
             .put_block(&active_hash, &active_block, limits())
             .unwrap();
