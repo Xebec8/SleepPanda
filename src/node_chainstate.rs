@@ -3532,6 +3532,40 @@ mod tests {
             .unwrap();
 
         let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+
+        // A missing disconnected body must fail before the durable reorganization
+        // or mempool reconciliation can change either state.
+        let active_block = node
+            .block_store
+            .get_block(&active_hash, limits())
+            .unwrap();
+        let active_tip_before_failure = *node.active_tip();
+        let utxos_before_failure = node.utxos().clone();
+        let undo_before_failure = node.tip_undo().clone();
+        let journal_before_failure = node.journal_sequence;
+        fs::remove_file(node.block_store.block_path(&active_hash)).unwrap();
+
+        let failure = crate::mining_service::reorganize_to_best_work_tip_with_mempool(
+            &mut node,
+            &NoncePow,
+            genesis.timestamp + 100,
+            &mut pool,
+        );
+        assert!(matches!(
+            failure,
+            Err(crate::mining_service::MiningServiceError::ReorganizationBlocks(_))
+        ));
+        assert_eq!(*node.active_tip(), active_tip_before_failure);
+        assert_eq!(node.utxos(), &utxos_before_failure);
+        assert_eq!(node.tip_undo(), &undo_before_failure);
+        assert_eq!(node.journal_sequence, journal_before_failure);
+        assert!(pool.is_empty());
+        assert_eq!(pool.active_tip_hash(), None);
+
+        node.block_store
+            .put_block(&active_hash, &active_block, limits())
+            .unwrap();
+
         let (committed, dropped) = crate::mining_service::reorganize_to_best_work_tip_with_mempool(
             &mut node,
             &NoncePow,
