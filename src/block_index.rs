@@ -347,8 +347,14 @@ mod tests {
     #[test]
     fn block_locator_walks_exact_fork_ancestry_and_includes_genesis() {
         let index = forked_index();
-        assert_eq!(index.block_locator(&[5; 32]).unwrap(), vec![[5; 32], [3; 32], [2; 32], [1; 32]]);
-        assert_eq!(index.block_locator(&[6; 32]).unwrap(), vec![[6; 32], [4; 32], [2; 32], [1; 32]]);
+        assert_eq!(
+            index.block_locator(&[5; 32]).unwrap(),
+            vec![[5; 32], [3; 32], [2; 32], [1; 32]]
+        );
+        assert_eq!(
+            index.block_locator(&[6; 32]).unwrap(),
+            vec![[6; 32], [4; 32], [2; 32], [1; 32]]
+        );
         assert_eq!(index.block_locator(&[99; 32]), Err(BlockIndexError::UnknownParent));
     }
 
@@ -361,19 +367,44 @@ mod tests {
     #[test]
     fn common_block_is_highest_match_on_local_tip_branch() {
         let index = forked_index();
-        assert_eq!(index.find_common_block(&[5; 32], &[[2; 32], [4; 32], [1; 32]]).unwrap().unwrap().hash, [2; 32]);
+        assert_eq!(
+            index
+                .find_common_block(&[5; 32], &[[2; 32], [4; 32], [1; 32]])
+                .unwrap()
+                .unwrap()
+                .hash,
+            [2; 32]
+        );
         assert_eq!(index.find_common_block(&[5; 32], &[[4; 32]]).unwrap(), None);
-        assert_eq!(index.find_common_block(&[5; 32], &[[99; 32]]).unwrap(), None);
+        assert_eq!(
+            index.find_common_block(&[5; 32], &[[99; 32]]).unwrap(),
+            None
+        );
     }
 
     #[test]
     fn block_hashes_after_common_are_bounded_ordered_and_branch_specific() {
         let index = forked_index();
-        assert_eq!(index.block_hashes_after(&[2; 32], &[5; 32], 10).unwrap(), vec![[3; 32], [5; 32]]);
-        assert_eq!(index.block_hashes_after(&[2; 32], &[5; 32], 1).unwrap(), vec![[3; 32]]);
-        assert_eq!(index.block_hashes_after(&[2; 32], &[6; 32], 10).unwrap(), vec![[4; 32], [6; 32]]);
-        assert_eq!(index.block_hashes_after(&[3; 32], &[6; 32], 10), Err(BlockIndexError::CommonBlockNotOnBranch));
-        assert_eq!(index.block_hashes_after(&[2; 32], &[5; 32], 0).unwrap(), Vec::<[u8; 32]>::new());
+        assert_eq!(
+            index.block_hashes_after(&[2; 32], &[5; 32], 10).unwrap(),
+            vec![[3; 32], [5; 32]]
+        );
+        assert_eq!(
+            index.block_hashes_after(&[2; 32], &[5; 32], 1).unwrap(),
+            vec![[3; 32]]
+        );
+        assert_eq!(
+            index.block_hashes_after(&[2; 32], &[6; 32], 10).unwrap(),
+            vec![[4; 32], [6; 32]]
+        );
+        assert_eq!(
+            index.block_hashes_after(&[3; 32], &[6; 32], 10),
+            Err(BlockIndexError::CommonBlockNotOnBranch)
+        );
+        assert_eq!(
+            index.block_hashes_after(&[2; 32], &[5; 32], 0).unwrap(),
+            Vec::<[u8; 32]>::new()
+        );
     }
 
     #[test]
