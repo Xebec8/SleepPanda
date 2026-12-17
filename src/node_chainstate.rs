@@ -3534,9 +3534,7 @@ mod tests {
         let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
         let mut disconnected_hashes = vec![active_hash];
         disconnected_hashes.reverse();
-        let disconnected_transactions = node
-            .transactions_for_blocks(&disconnected_hashes)
-            .unwrap();
+        let disconnected_transactions = node.transactions_for_blocks(&disconnected_hashes).unwrap();
         let (plan, sequence) = node
             .reorganize_to_best_work_tip(&NoncePow, genesis.timestamp + 100)
             .unwrap()
