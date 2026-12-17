@@ -2643,6 +2643,26 @@ mod tests {
     }
 
     #[test]
+    fn reorganization_reconciliation_deduplicates_disconnected_mempool_transaction() {
+        let root = root();
+        let node = mempool_test_node(&root);
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let transaction = signed_mempool_test_transaction(&node);
+        let txid = pool.admit(&node, transaction.clone()).unwrap();
+        let bytes_before = pool.total_bytes();
+
+        let dropped = pool.reconcile_reorganization(&node, [transaction]);
+
+        assert!(dropped.is_empty());
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.total_bytes(), bytes_before);
+        assert_eq!(pool.active_tip_hash(), Some(node.active_tip().hash));
+        assert_eq!(pool.select(100_000).len(), 1);
+        assert_eq!(pool.select(100_000)[0].transaction_id(), txid);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn reorganization_reconciliation_drops_mempool_conflict_with_new_active_branch() {
         let root = root();
         let mut node = mempool_test_node(&root);
