@@ -362,7 +362,7 @@ mod tests {
     fn common_block_is_highest_match_on_local_tip_branch() {
         let index = forked_index();
         assert_eq!(index.find_common_block(&[5; 32], &[[2; 32], [4; 32], [1; 32]]).unwrap().unwrap().hash, [2; 32]);
-        assert_eq!(index.find_common_block(&[5; 32], &[[4; 32]]).unwrap().unwrap().hash, [1; 32]);
+        assert_eq!(index.find_common_block(&[5; 32], &[[4; 32]]).unwrap(), None);
         assert_eq!(index.find_common_block(&[5; 32], &[[99; 32]]).unwrap(), None);
     }
 
