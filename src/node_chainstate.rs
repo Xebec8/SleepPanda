@@ -3532,14 +3532,16 @@ mod tests {
             .unwrap();
 
         let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
-        let (plan, sequence, dropped) = crate::mining_service::reorganize_to_with_mempool(
-            &mut node,
-            &NoncePow,
-            &side_two_hash,
-            genesis.timestamp + 100,
-            &mut pool,
-        )
-        .unwrap();
+        let mut disconnected_hashes = vec![active_hash];
+        disconnected_hashes.reverse();
+        let disconnected_transactions = node
+            .transactions_for_blocks(&disconnected_hashes)
+            .unwrap();
+        let (plan, sequence) = node
+            .reorganize_to_best_work_tip(&NoncePow, genesis.timestamp + 100)
+            .unwrap()
+            .expect("the indexed side branch has greater work");
+        let dropped = pool.reconcile_reorganization(&node, disconnected_transactions);
         assert!(dropped.is_empty());
         assert_eq!(pool.len(), 2);
         assert_eq!(pool.active_tip_hash(), Some(side_two_hash));
