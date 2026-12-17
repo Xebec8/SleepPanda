@@ -62,7 +62,7 @@ where
         Option<&IndexedBlock>,
     ) -> Result<IndexedBlock, E>,
 {
-    let ordered = store.load_linked_blocks_from_genesis_with_limits(genesis_id, limits, recovery_limits)?;
+    let ordered = store.load_linked_blocks_from_genesis(genesis_id, limits)?;
     let mut index = BranchBlockIndex::new();
     for (block_id, block) in &ordered {
         let transactions = block
@@ -878,7 +878,7 @@ where
         Exit(BlockUndo),
     }
 
-    let ordered = store.load_linked_blocks_from_genesis(genesis_id, limits)?;
+    let ordered = store.load_linked_blocks_from_genesis_with_limits(genesis_id, limits, recovery_limits)?;
     let mut blocks = BTreeMap::new();
     let mut children: BTreeMap<[u8; 32], Vec<[u8; 32]>> = BTreeMap::new();
     for (id, block) in ordered {
