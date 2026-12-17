@@ -17,6 +17,22 @@ const MAGIC: &[u8; 8] = b"SPNDBLK1";
 const VERSION: u32 = 1;
 const FIXED_BYTES: usize = 8 + 4 + 32 + 8 + 32;
 
+/// Aggregate limits applied before recovery loads the decoded block graph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockStoreRecoveryLimits {
+    pub max_blocks: usize,
+    pub max_total_bytes: u64,
+}
+
+impl Default for BlockStoreRecoveryLimits {
+    fn default() -> Self {
+        Self {
+            max_blocks: 1_000_000,
+            max_total_bytes: 64 * 1024 * 1024 * 1024,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockStoreError {
     InvalidMagic,
@@ -32,6 +48,8 @@ pub enum BlockStoreError {
     GenesisMissing,
     OrphanedBlocks,
     BatchPayloadTooLarge,
+    RecoveryBlockCountLimit,
+    RecoveryByteLimit,
 }
 
 impl std::fmt::Display for BlockStoreError {
@@ -254,9 +272,33 @@ impl BlockStore {
         genesis_id: &[u8; 32],
         limits: BlockEncodingLimits,
     ) -> Result<Vec<([u8; 32], Block)>, BlockStoreIoError> {
+        self.load_linked_blocks_from_genesis_with_limits(
+            genesis_id,
+            limits,
+            BlockStoreRecoveryLimits::default(),
+        )
+    }
+
+    pub fn load_linked_blocks_from_genesis_with_limits(
+        &self,
+        genesis_id: &[u8; 32],
+        limits: BlockEncodingLimits,
+        recovery_limits: BlockStoreRecoveryLimits,
+    ) -> Result<Vec<([u8; 32], Block)>, BlockStoreIoError> {
         use std::collections::{BTreeMap, VecDeque};
 
         let identifiers = self.list_block_ids()?;
+        if identifiers.len() > recovery_limits.max_blocks {
+            return Err(BlockStoreError::RecoveryBlockCountLimit.into());
+        }
+        let mut total_bytes = 0u64;
+        for id in &identifiers {
+            let size = fs::metadata(self.block_path(id))?.len();
+            total_bytes = total_bytes.checked_add(size).ok_or(BlockStoreError::LengthOverflow)?;
+            if total_bytes > recovery_limits.max_total_bytes {
+                return Err(BlockStoreError::RecoveryByteLimit.into());
+            }
+        }
         if !identifiers.iter().any(|id| id == genesis_id) {
             return Err(BlockStoreError::GenesisMissing.into());
         }
