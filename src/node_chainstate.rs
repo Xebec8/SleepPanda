@@ -3607,7 +3607,7 @@ mod tests {
             .unwrap();
 
         let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
-        let preexisting = signed_mempool_test_transaction(&node);
+        let preexisting = signed_mempool_test_transaction_for(&node, [0x12; 32], 9_000);
         let preexisting_id = pool.admit(&node, preexisting).unwrap();
         let pool_bytes_before_failure = pool.total_bytes();
         let pool_entries_before_failure = pool.select(100_000);
