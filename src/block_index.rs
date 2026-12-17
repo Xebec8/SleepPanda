@@ -35,6 +35,7 @@ pub enum BlockIndexError {
     RequestedHeightAboveTip,
     MissingAncestor,
     NonMonotonicTimestamps,
+    CommonBlockNotOnBranch,
 }
 
 /// Timestamp observations taken from one exact parent branch.
@@ -125,6 +126,53 @@ impl BranchBlockIndex {
             height = height.saturating_sub(step);
         }
         Ok(locator)
+    }
+
+    /// Find the highest block on `tip_hash`'s ancestry that appears in a peer locator.
+    /// Locator order is not trusted for fork choice; this walks our selected branch
+    /// from its tip downward and therefore returns the highest local match.
+    pub fn find_common_block(
+        &self,
+        tip_hash: &[u8; 32],
+        peer_locator: &[[u8; 32]],
+    ) -> Result<Option<IndexedBlock>, BlockIndexError> {
+        let tip = self.blocks.get(tip_hash).ok_or(BlockIndexError::UnknownParent)?;
+        let locator: HashSet<[u8; 32]> = peer_locator.iter().copied().collect();
+        let mut height = tip.height;
+        loop {
+            let block = self.ancestor_at_height(tip_hash, height)?;
+            if locator.contains(&block.hash) {
+                return Ok(Some(*block));
+            }
+            if height == 0 {
+                return Ok(None);
+            }
+            height -= 1;
+        }
+    }
+
+    /// Return up to `max_count` hashes after `common_hash` on the exact branch
+    /// ending at `tip_hash`, in oldest-first order for sequential block serving.
+    /// The common block must be an ancestor of the requested tip.
+    pub fn block_hashes_after(
+        &self,
+        common_hash: &[u8; 32],
+        tip_hash: &[u8; 32],
+        max_count: usize,
+    ) -> Result<Vec<[u8; 32]>, BlockIndexError> {
+        let common = self.blocks.get(common_hash).ok_or(BlockIndexError::UnknownParent)?;
+        let tip = self.blocks.get(tip_hash).ok_or(BlockIndexError::UnknownParent)?;
+        if common.height > tip.height
+            || self.ancestor_at_height(tip_hash, common.height)?.hash != *common_hash
+        {
+            return Err(BlockIndexError::CommonBlockNotOnBranch);
+        }
+        let count = (tip.height - common.height).min(max_count as u64);
+        let mut hashes = Vec::with_capacity(count as usize);
+        for height in (common.height + 1)..=(common.height + count) {
+            hashes.push(self.ancestor_at_height(tip_hash, height)?.hash);
+        }
+        Ok(hashes)
     }
 
     /// Return every indexed leaf block in deterministic hash order.
@@ -297,7 +345,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn block_locator_walks_exact_fork_ancestry_and_includes_genesis() {
         let index = forked_index();
         assert_eq!(index.block_locator(&[5; 32]).unwrap(), vec![[5; 32], [3; 32], [2; 32], [1; 32]]);
@@ -305,9 +352,28 @@ mod tests {
         assert_eq!(index.block_locator(&[99; 32]), Err(BlockIndexError::UnknownParent));
     }
 
+    #[test]
     fn leaf_hashes_include_active_and_competing_branch_tips_in_hash_order() {
         let index = forked_index();
         assert_eq!(index.leaf_hashes(), vec![[5; 32], [6; 32]]);
+    }
+
+    #[test]
+    fn common_block_is_highest_match_on_local_tip_branch() {
+        let index = forked_index();
+        assert_eq!(index.find_common_block(&[5; 32], &[[2; 32], [4; 32], [1; 32]]).unwrap().unwrap().hash, [2; 32]);
+        assert_eq!(index.find_common_block(&[5; 32], &[[4; 32]]).unwrap().unwrap().hash, [1; 32]);
+        assert_eq!(index.find_common_block(&[5; 32], &[[99; 32]]).unwrap(), None);
+    }
+
+    #[test]
+    fn block_hashes_after_common_are_bounded_ordered_and_branch_specific() {
+        let index = forked_index();
+        assert_eq!(index.block_hashes_after(&[2; 32], &[5; 32], 10).unwrap(), vec![[3; 32], [5; 32]]);
+        assert_eq!(index.block_hashes_after(&[2; 32], &[5; 32], 1).unwrap(), vec![[3; 32]]);
+        assert_eq!(index.block_hashes_after(&[2; 32], &[6; 32], 10).unwrap(), vec![[4; 32], [6; 32]]);
+        assert_eq!(index.block_hashes_after(&[3; 32], &[6; 32], 10), Err(BlockIndexError::CommonBlockNotOnBranch));
+        assert_eq!(index.block_hashes_after(&[2; 32], &[5; 32], 0).unwrap(), Vec::<[u8; 32]>::new());
     }
 
     #[test]
