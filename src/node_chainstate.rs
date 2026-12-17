@@ -3607,6 +3607,10 @@ mod tests {
             .unwrap();
 
         let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let preexisting = signed_mempool_test_transaction(&node);
+        let preexisting_id = pool.admit(&node, preexisting).unwrap();
+        let pool_bytes_before_failure = pool.total_bytes();
+        let pool_entries_before_failure = pool.select(100_000);
 
         // A missing disconnected body must fail before the durable reorganization
         // or mempool reconciliation can change either state.
@@ -3629,8 +3633,11 @@ mod tests {
         assert_eq!(*node.active_tip(), active_tip_before_failure);
         assert_eq!(node.utxos(), &utxos_before_failure);
         assert_eq!(node.tip_undo(), &undo_before_failure);
-        assert!(pool.is_empty());
-        assert_eq!(pool.active_tip_hash(), None);
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.total_bytes(), pool_bytes_before_failure);
+        assert_eq!(pool.active_tip_hash(), Some(active_tip_before_failure.hash));
+        assert_eq!(pool.select(100_000).len(), pool_entries_before_failure.len());
+        assert_eq!(pool.select(100_000)[0].transaction_id(), preexisting_id);
 
         node.block_store
             .put_block(&active_hash, &active_block, limits())
@@ -3645,12 +3652,19 @@ mod tests {
         .unwrap();
         let (plan, sequence) = committed.expect("the indexed side branch has greater work");
         assert!(dropped.is_empty());
-        assert_eq!(pool.len(), 2);
+        assert_eq!(pool.len(), 3);
         assert_eq!(pool.active_tip_hash(), Some(side_two_hash));
         let recovered_package = pool.select(100_000);
-        assert_eq!(recovered_package.len(), 2);
-        assert_eq!(recovered_package[0].transaction_id(), disconnected_spend_id);
-        assert_eq!(recovered_package[1].transaction_id(), disconnected_child_id);
+        assert_eq!(recovered_package.len(), 3);
+        assert!(recovered_package
+            .iter()
+            .any(|entry| entry.transaction_id() == preexisting_id));
+        assert!(recovered_package
+            .iter()
+            .any(|entry| entry.transaction_id() == disconnected_spend_id));
+        assert!(recovered_package
+            .iter()
+            .any(|entry| entry.transaction_id() == disconnected_child_id));
         assert_eq!(plan.common_ancestor, genesis.hash);
         assert_eq!(plan.disconnect, vec![active_hash]);
         assert_eq!(plan.connect, vec![side_one_hash, side_two_hash]);
