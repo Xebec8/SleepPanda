@@ -26,7 +26,8 @@ pub struct HeaderBatchRequest {
 pub enum HeaderBatchError {
     ZeroRequestLimit,
     ResponseExceedsLimit,
-    FirstHeaderDoesNotExtendLocator,\n    HeadersAreNotContiguous,
+    FirstHeaderDoesNotExtendLocator,
+    HeadersAreNotContiguous,
 }
 
 impl Default for HeaderSyncLimits {
@@ -73,6 +74,26 @@ impl HeaderSyncLimits {
         }
         Ok(())
     }
+
+    /// Validate parent linkage throughout a batch using caller-computed header IDs.
+    /// Consensus rules (proof of work, difficulty, timestamps) remain caller-owned.
+    pub fn validate_batch_linkage<F>(
+        &self,
+        locator_tip: &Hash256,
+        headers: &[BlockHeader],
+        header_id: F,
+    ) -> Result<(), HeaderBatchError>
+    where
+        F: Fn(&BlockHeader) -> Hash256,
+    {
+        self.validate_batch(locator_tip, headers)?;
+        for pair in headers.windows(2) {
+            if pair[1].previous_block_hash != header_id(&pair[0]) {
+                return Err(HeaderBatchError::HeadersAreNotContiguous);
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -115,6 +136,21 @@ mod tests {
         assert_eq!(
             limits.validate_batch(&[9; 32], &[header([9; 32]), header([9; 32])]),
             Err(HeaderBatchError::ResponseExceedsLimit)
+        );
+    }
+
+    #[test]
+    fn validates_contiguous_linkage_and_rejects_gap() {
+        let limits = HeaderSyncLimits::new(4).unwrap();
+        let first = header([9; 32]);
+        let second = header([1; 32]);
+        let third = header([2; 32]);
+        let id = |h: &BlockHeader| if h.timestamp == 1 { [1; 32] } else { [2; 32] };
+        assert_eq!(limits.validate_batch_linkage(&[9; 32], &[first.clone(), second.clone(), third], id), Ok(()));
+        let disconnected = header([8; 32]);
+        assert_eq!(
+            limits.validate_batch_linkage(&[9; 32], &[first, disconnected], id),
+            Err(HeaderBatchError::HeadersAreNotContiguous)
         );
     }
 
