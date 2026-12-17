@@ -22,11 +22,16 @@ stale-work policy to every caller. The node-owned registry in
 
 The registry does not construct consensus work itself. Its `publish` method
 must remain reachable only from trusted node code, never from miner input or an
-unauthenticated network peer. The node still needs a consensus-derived template
-builder, job-ID persistence/session strategy, transport and authenticated
-sessions, and a complete block-body submission path.
+unauthenticated network peer. The in-process `mining_service::accept_miner_candidate` integration now
+connects registry validation to complete block-body acceptance through
+`NodeChainstate::accept_block`. The node still needs a job-ID
+persistence/session strategy, transport, and authenticated sessions before
+this can become a remotely usable mining service.
 
 A successful header-candidate check is not block acceptance. The node must
 validate the full block, transactions, reward, UTXO transition, timestamps,
 parent, expected difficulty, and chain-selection rules before changing
-chainstate. This remains experimental infrastructure, not a public mining API.
+chainstate. A successful registry check is followed by full consensus validation before
+the block is committed; the active work is invalidated only after that commit
+succeeds. This remains experimental in-process infrastructure, not a public
+mining API.
