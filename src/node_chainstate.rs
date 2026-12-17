@@ -3542,7 +3542,7 @@ mod tests {
         let active_tip_before_failure = *node.active_tip();
         let utxos_before_failure = node.utxos().clone();
         let undo_before_failure = node.tip_undo().clone();
-        fs::remove_file(node.block_store.block_path(&active_hash)).unwrap();
+        fs::remove_file(root.join("blocks").join(format!("{}.blk", "01".repeat(32))))\n            .unwrap();
 
         let failure = crate::mining_service::reorganize_to_best_work_tip_with_mempool(
             &mut node,
