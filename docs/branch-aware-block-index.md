@@ -1,6 +1,6 @@
 # Branch-aware validated block index
 
-Status: metadata-index prototype. This is not a block validator, chain selector, or production block database.
+Status: in-memory validated-branch index integrated with contextual block admission, durable active-chain commits, recovery, fork-choice planning, and staged reorganization. It remains a prototype: the index itself is not persistent, and network consensus parameters are not frozen.
 
 ## Purpose
 
@@ -26,18 +26,20 @@ It does not verify header serialization, proof of work, target, timestamps, tran
 
 The current key schedule remains a proposal. The block index does not freeze it as consensus.
 
-## Intended next integration
+## Chainstate integration
 
-A future validated chain manager should:
-1. Fully validate a block against its exact parent and applicable consensus history.
-2. Persist the accepted block and chainstate transition durably.
-3. Only then insert its metadata into this index.
-4. Select the candidate parent through the separately implemented fork-choice policy.
-5. Use this index to resolve difficulty samples and RandomX key ancestors for that parent.
-6. Invalidate all outstanding mining work if the selected parent or its ancestry changes.
+The index is now owned by `NodeChainstate` and is populated only after the relevant validation/storage boundary:
 
-The index is currently in-memory only. It has no persistence, pruning, synchronization, concurrency control, or fork-choice policy. It must be rebuilt from validated durable block data after restart.
+1. `NodeChainstate::accept_block` accepts a candidate extending the active tip. It runs contextual validation, stores the immutable body, commits the v2 journal transition, and then publishes the active tip and undo metadata.
+2. `NodeChainstate::accept_side_branch_block` reconstructs the requested parent's UTXO view by staging disconnect/replay, validates the candidate against that branch, persists its body, and then publishes its validated index entry without changing the active tip or journal.
+3. `NodeChainstate::recover_with_consensus` rebuilds descendant metadata by revalidating stored blocks through the contextual validator. Genesis remains an explicit trust anchor supplied through the caller's genesis-validation callback.
+4. `select_reorganization` and `best_indexed_reorganization` plan switches using indexed validated branches. `reorganize_to` and `reorganize_to_best_work_tip` execute and durably commit the switch after replaying replacement bodies against staged UTXO state.
 
+The index is still in-memory only. It must be reconstructed from durable block bodies and chainstate journal state after restart; recovery validates descendants rather than treating stored metadata as authoritative. The block store retains immutable bodies for active and side branches, while the journal records the active chainstate. These are distinct persistence responsibilities.
+
+The index has no pruning or independent concurrency-control API. NodeChainstate serializes the relevant storage/reorganization operations using its block-store lock and journal writer lock. The index does not itself implement fork choice: the planner consumes already validated entries, and equal-work tie-breaking, genesis-work treatment, and maximum reorganization/resource policy remain subject to consensus review.
+
+Do not expose `insert_validated_child` as a peer/miner admission path. Its precondition remains that full contextual validation has succeeded and the corresponding body has been durably stored before the metadata becomes visible.
 
 ## Branch-specific timestamp observations
 
