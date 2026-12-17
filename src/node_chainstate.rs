@@ -3532,16 +3532,14 @@ mod tests {
             .unwrap();
 
         let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
-        let (committed, dropped) =
-            crate::mining_service::reorganize_to_best_work_tip_with_mempool(
-                &mut node,
-                &NoncePow,
-                genesis.timestamp + 100,
-                &mut pool,
-            )
-            .unwrap();
-        let (plan, sequence) =
-            committed.expect("the indexed side branch has greater work");
+        let (committed, dropped) = crate::mining_service::reorganize_to_best_work_tip_with_mempool(
+            &mut node,
+            &NoncePow,
+            genesis.timestamp + 100,
+            &mut pool,
+        )
+        .unwrap();
+        let (plan, sequence) = committed.expect("the indexed side branch has greater work");
         assert!(dropped.is_empty());
         assert_eq!(pool.len(), 2);
         assert_eq!(pool.active_tip_hash(), Some(side_two_hash));
