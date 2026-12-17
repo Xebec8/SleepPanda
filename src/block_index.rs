@@ -170,7 +170,10 @@ impl BranchBlockIndex {
             .blocks
             .get(common_hash)
             .ok_or(BlockIndexError::UnknownParent)?;
-        let tip = self.blocks.get(tip_hash).ok_or(BlockIndexError::UnknownParent)?;
+        let tip = self
+            .blocks
+            .get(tip_hash)
+            .ok_or(BlockIndexError::UnknownParent)?;
         if common.height > tip.height
             || self.ancestor_at_height(tip_hash, common.height)?.hash != *common_hash
         {
