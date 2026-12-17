@@ -6,7 +6,7 @@
 
 use crate::block::BlockEncodingLimits;
 use crate::block_index::{BlockIndexError, BranchBlockIndex, IndexedBlock};
-use crate::block_store::{BlockStore, BlockStoreIoError};
+use crate::block_store::{BlockStore, BlockStoreIoError, BlockStoreRecoveryLimits};
 use crate::transaction::{Transaction, TransactionError};
 use crate::transaction_hash::TransactionEncodingLimits;
 use crate::utxo::{BlockUndo, UtxoSet};
@@ -62,7 +62,7 @@ where
         Option<&IndexedBlock>,
     ) -> Result<IndexedBlock, E>,
 {
-    let ordered = store.load_linked_blocks_from_genesis(genesis_id, limits)?;
+    let ordered = store.load_linked_blocks_from_genesis_with_limits(genesis_id, limits, recovery_limits)?;
     let mut index = BranchBlockIndex::new();
     for (block_id, block) in &ordered {
         let transactions = block
@@ -816,6 +816,32 @@ pub struct RecoveredValidatedChainstate {
     pub tip_undo: BlockUndo,
 }
 
+/// Replay using the default aggregate block-store recovery budget.
+pub fn recover_validated_chainstate<E, F>(
+    store: &BlockStore,
+    genesis_id: &[u8; 32],
+    limits: BlockEncodingLimits,
+    transaction_limits: TransactionEncodingLimits,
+    initial_utxos: &UtxoSet,
+    checkpoint: &RecoveredChainstate,
+    validate_and_apply: F,
+) -> Result<RecoveredValidatedChainstate, BlockRecoveryError<E>>
+where
+    F: FnMut(
+        &[u8; 32],
+        &crate::block::Block,
+        &[Transaction],
+        &BranchBlockIndex,
+        &mut UtxoSet,
+        Option<&IndexedBlock>,
+    ) -> Result<(IndexedBlock, BlockUndo), E>,
+{
+    recover_validated_chainstate_with_recovery_limits(
+        store, genesis_id, limits, BlockStoreRecoveryLimits::default(),
+        transaction_limits, initial_utxos, checkpoint, validate_and_apply,
+    )
+}
+
 /// Replay every stored block into a private UTXO set and compare the result
 /// with the durable journal checkpoint. The initial set must be the trusted
 /// pre-genesis state; the callback must perform complete contextual consensus
@@ -825,10 +851,11 @@ pub struct RecoveredValidatedChainstate {
 /// independently prove the genesis prestate or consensus rules: those are
 /// supplied by the caller. The persisted checkpoint is accepted only when its
 /// tip metadata, complete UTXO set, and tip undo record match the replay.
-pub fn recover_validated_chainstate<E, F>(
+pub fn recover_validated_chainstate_with_recovery_limits<E, F>(
     store: &BlockStore,
     genesis_id: &[u8; 32],
     limits: BlockEncodingLimits,
+    recovery_limits: BlockStoreRecoveryLimits,
     transaction_limits: TransactionEncodingLimits,
     initial_utxos: &UtxoSet,
     checkpoint: &RecoveredChainstate,
@@ -965,11 +992,7 @@ where
     })
 }
 
-/// Load the latest durable journal checkpoint and verify it against a full,
-/// consensus-gated replay from the caller's trusted pre-genesis UTXO state.
-///
-/// The journal reader may truncate an incomplete final frame as part of its
-/// documented torn-tail recovery. Complete invalid records remain hard errors.
+/// Load the journal checkpoint and replay with the default aggregate recovery budget.
 pub fn recover_validated_chainstate_from_journal<E, F>(
     store: &BlockStore,
     journal_path: impl AsRef<Path>,
@@ -989,15 +1012,47 @@ where
         Option<&IndexedBlock>,
     ) -> Result<(IndexedBlock, BlockUndo), E>,
 {
+    recover_validated_chainstate_from_journal_with_recovery_limits(
+        store, journal_path, genesis_id, limits, BlockStoreRecoveryLimits::default(),
+        transaction_limits, initial_utxos, validate_and_apply,
+    )
+}
+
+/// Load the latest durable journal checkpoint and verify it against a full,
+/// consensus-gated replay from the caller's trusted pre-genesis UTXO state.
+///
+/// The journal reader may truncate an incomplete final frame as part of its
+/// documented torn-tail recovery. Complete invalid records remain hard errors.
+pub fn recover_validated_chainstate_from_journal_with_recovery_limits<E, F>(
+    store: &BlockStore,
+    journal_path: impl AsRef<Path>,
+    genesis_id: &[u8; 32],
+    limits: BlockEncodingLimits,
+    recovery_limits: BlockStoreRecoveryLimits,
+    transaction_limits: TransactionEncodingLimits,
+    initial_utxos: &UtxoSet,
+    validate_and_apply: F,
+) -> Result<RecoveredValidatedChainstate, BlockRecoveryError<E>>
+where
+    F: FnMut(
+        &[u8; 32],
+        &crate::block::Block,
+        &[Transaction],
+        &BranchBlockIndex,
+        &mut UtxoSet,
+        Option<&IndexedBlock>,
+    ) -> Result<(IndexedBlock, BlockUndo), E>,
+{
     // Lock order is block store, then journal. Block inserts and journal
     // transitions are excluded until the checkpoint has been fully replayed.
     let _store_lock = store.lock_exclusive()?;
     ChainstateJournal::with_recovered_mixed(journal_path, |checkpoint| {
         let checkpoint = checkpoint.ok_or(BlockRecoveryError::JournalCheckpointMissing)?;
-        recover_validated_chainstate(
+        recover_validated_chainstate_with_recovery_limits(
             store,
             genesis_id,
             limits,
+            recovery_limits,
             transaction_limits,
             initial_utxos,
             &checkpoint,
