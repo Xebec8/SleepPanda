@@ -3612,11 +3612,20 @@ mod tests {
         let initial_utxos = node.utxos().clone();
         let initial_undo = node.tip_undo().clone();
 
-        let result = node
-            .reorganize_to_best_work_tip(&AcceptAll, active.timestamp + 1)
+        let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let (result, dropped) =
+            crate::mining_service::reorganize_to_best_work_tip_with_mempool(
+                &mut node,
+                &AcceptAll,
+                active.timestamp + 1,
+                &mut pool,
+            )
             .unwrap();
 
         assert!(result.is_none());
+        assert!(dropped.is_empty());
+        assert!(pool.is_empty());
+        assert_eq!(pool.active_tip_hash(), None);
         assert_eq!(*node.active_tip(), active);
         assert_eq!(node.utxos(), &initial_utxos);
         assert_eq!(node.tip_undo(), &initial_undo);
