@@ -248,7 +248,10 @@ mod tests {
         .unwrap();
         let attempts_start = bytes.len() - 8;
         bytes[attempts_start..].copy_from_slice(&0u64.to_le_bytes());
-        assert_eq!(decode_work(&bytes), Err(ProtocolError::InvalidAttemptBudget));
+        assert_eq!(
+            decode_work(&bytes),
+            Err(ProtocolError::InvalidAttemptBudget)
+        );
     }
 
     #[test]
