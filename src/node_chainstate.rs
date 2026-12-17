@@ -3613,14 +3613,13 @@ mod tests {
         let initial_undo = node.tip_undo().clone();
 
         let mut pool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
-        let (result, dropped) =
-            crate::mining_service::reorganize_to_best_work_tip_with_mempool(
-                &mut node,
-                &AcceptAll,
-                active.timestamp + 1,
-                &mut pool,
-            )
-            .unwrap();
+        let (result, dropped) = crate::mining_service::reorganize_to_best_work_tip_with_mempool(
+            &mut node,
+            &AcceptAll,
+            active.timestamp + 1,
+            &mut pool,
+        )
+        .unwrap();
 
         assert!(result.is_none());
         assert!(dropped.is_empty());
