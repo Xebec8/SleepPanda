@@ -619,10 +619,10 @@ mod tests {
             store.get_payload_batch(&[third, first, second], 100, 8).unwrap(),
             vec![b"three".to_vec(), b"one".to_vec()]
         );
-        assert_eq!(
+        assert!(matches!(
             store.get_payload_batch(&[third], 100, 4),
             Err(BlockStoreIoError::Format(BlockStoreError::BatchPayloadTooLarge))
-        );
+        ));
         assert_eq!(store.get_payload_batch(&[], 100, 0).unwrap(), Vec::<Vec<u8>>::new());
         drop(store);
         fs::remove_dir_all(path).unwrap();
