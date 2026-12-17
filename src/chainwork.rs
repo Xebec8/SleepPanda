@@ -184,6 +184,20 @@ mod tests {
     }
 
     #[test]
+    fn block_work_handles_targets_at_quotient_boundaries() {
+        // target = 2^255 gives floor(2^256 / (target + 1)) = 1.
+        let mut half_range = [0; 32];
+        half_range[0] = 0x80;
+        assert_eq!(block_work(&half_range).unwrap(), [1, 0, 0, 0, 0]);
+
+        // A target near 2^248 yields exactly 255 work units, not 256.
+        assert_eq!(block_work(&[0x01; 32]).unwrap(), [255, 0, 0, 0, 0]);
+
+        // target 0x3f repeated is below one quarter of the 256-bit range.
+        assert_eq!(block_work(&[0x3f; 32]).unwrap(), [4, 0, 0, 0, 0]);
+    }
+
+    #[test]
     fn rejects_zero_target() {
         assert_eq!(block_work(&[0; 32]), Err(ChainWorkError::ZeroTarget));
     }
