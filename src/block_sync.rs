@@ -418,6 +418,7 @@ pub enum BlockLocatorError {
     EmptyLocator,
     LocatorExceedsLimit,
     DuplicateLocatorEntry,
+    ZeroDownloadLimit,
     BlockIndex(BlockIndexError),
 }
 
@@ -467,6 +468,9 @@ impl BlockLocatorLimits {
         peer_locator: &[Hash256],
         download_limits: &BlockDownloadLimits,
     ) -> Result<Option<BlockServePlan>, BlockLocatorError> {
+        if download_limits.max_blocks_per_request == 0 {
+            return Err(BlockLocatorError::ZeroDownloadLimit);
+        }
         let common = match self.find_common_block(index, local_tip, peer_locator)? {
             Some(common) => common,
             None => return Ok(None),
