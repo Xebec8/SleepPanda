@@ -87,6 +87,9 @@ impl PeerTcpRuntime {
         let connection = self.peers.get_mut(id).ok_or(PeerRuntimeError::Manager(PeerManagerError::UnknownPeer))?;
         let messages = match stream.read_once(connection, &mut buffer) {
             Ok(messages) => messages,
+            Err(PeerTcpError::WouldBlock) => {
+                return Err(PeerRuntimeError::Tcp(PeerTcpError::WouldBlock));
+            }
             Err(error) => {
                 self.disconnect(id);
                 return Err(PeerRuntimeError::Tcp(error));
@@ -108,6 +111,9 @@ impl PeerTcpRuntime {
                     self.peers.record_activity(id, Instant::now())?;
                 }
                 Ok(written)
+            }
+            Err(PeerTcpError::WouldBlock) => {
+                Err(PeerRuntimeError::Tcp(PeerTcpError::WouldBlock))
             }
             Err(error) => {
                 self.disconnect(id);
