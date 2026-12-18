@@ -180,6 +180,12 @@ impl BranchBlockIndex {
             return Err(BlockIndexError::CommonBlockNotOnBranch);
         }
         let count = (tip.height - common.height).min(max_count as u64);
+        // Avoid forming `common.height + 1` when the common block is already
+        // at the maximum representable height (or when the requested count is
+        // zero). The inclusive range would otherwise overflow before iterating.
+        if count == 0 {
+            return Ok(Vec::new());
+        }
         let mut hashes = Vec::with_capacity(count as usize);
         for height in (common.height + 1)..=(common.height + count) {
             hashes.push(self.ancestor_at_height(tip_hash, height)?.hash);
