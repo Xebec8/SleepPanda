@@ -7,6 +7,8 @@
 pub const PEER_PROTOCOL_VERSION: u16 = 1;
 /// Fixed envelope header: little-endian version followed by one message ID.
 pub const MESSAGE_HEADER_BYTES: usize = 3;
+pub const MAX_WIRE_LOCATOR_ENTRIES: usize = 101;
+pub const MAX_WIRE_HEADERS: usize = 2_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -53,6 +55,8 @@ pub enum PeerMessageError {
     UnknownMessageKind,
     PayloadTooLarge,
     ZeroPayloadLimit,
+    InvalidSyncPayload,
+    SyncPayloadTooLarge,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,6 +128,82 @@ impl PeerMessageLimits {
     }
 }
 
+
+/// Bounded wire request for a contiguous header batch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GetHeadersPayload {
+    pub locator: Vec<[u8; 32]>,
+    pub max_headers: u16,
+}
+
+/// Canonically encoded block-header response; consensus checks are higher-layer work.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeadersPayload {
+    pub headers: Vec<crate::header::BlockHeader>,
+}
+
+impl GetHeadersPayload {
+    pub fn encode(&self) -> Result<Vec<u8>, PeerMessageError> {
+        if self.locator.is_empty() || self.locator.len() > MAX_WIRE_LOCATOR_ENTRIES
+            || self.max_headers == 0 || self.max_headers as usize > MAX_WIRE_HEADERS {
+            return Err(PeerMessageError::InvalidSyncPayload);
+        }
+        let mut out = Vec::with_capacity(4 + self.locator.len() * 32);
+        out.extend_from_slice(&(self.locator.len() as u16).to_le_bytes());
+        for hash in &self.locator { out.extend_from_slice(hash); }
+        out.extend_from_slice(&self.max_headers.to_le_bytes());
+        Ok(out)
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, PeerMessageError> {
+        if bytes.len() < 4 { return Err(PeerMessageError::InvalidSyncPayload); }
+        let count = u16::from_le_bytes([bytes[0], bytes[1]]) as usize;
+        if count == 0 || count > MAX_WIRE_LOCATOR_ENTRIES || bytes.len() != 4 + count * 32 {
+            return Err(PeerMessageError::InvalidSyncPayload);
+        }
+        let mut locator = Vec::with_capacity(count);
+        for chunk in bytes[2..2 + count * 32].chunks_exact(32) {
+            let mut hash = [0u8; 32];
+            hash.copy_from_slice(chunk);
+            locator.push(hash);
+        }
+        let offset = 2 + count * 32;
+        let max_headers = u16::from_le_bytes([bytes[offset], bytes[offset + 1]]);
+        if max_headers == 0 || max_headers as usize > MAX_WIRE_HEADERS {
+            return Err(PeerMessageError::InvalidSyncPayload);
+        }
+        Ok(Self { locator, max_headers })
+    }
+}
+
+impl HeadersPayload {
+    pub fn encode(&self) -> Result<Vec<u8>, PeerMessageError> {
+        if self.headers.len() > MAX_WIRE_HEADERS {
+            return Err(PeerMessageError::SyncPayloadTooLarge);
+        }
+        let mut out = Vec::with_capacity(2 + self.headers.len() * crate::header::BLOCK_HEADER_SIZE);
+        out.extend_from_slice(&(self.headers.len() as u16).to_le_bytes());
+        for header in &self.headers { out.extend_from_slice(&header.serialize()); }
+        Ok(out)
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, PeerMessageError> {
+        if bytes.len() < 2 { return Err(PeerMessageError::InvalidSyncPayload); }
+        let count = u16::from_le_bytes([bytes[0], bytes[1]]) as usize;
+        if count > MAX_WIRE_HEADERS { return Err(PeerMessageError::SyncPayloadTooLarge); }
+        let expected = 2usize.checked_add(count.checked_mul(crate::header::BLOCK_HEADER_SIZE)
+            .ok_or(PeerMessageError::InvalidSyncPayload)?)
+            .ok_or(PeerMessageError::InvalidSyncPayload)?;
+        if bytes.len() != expected { return Err(PeerMessageError::InvalidSyncPayload); }
+        let mut headers = Vec::with_capacity(count);
+        for chunk in bytes[2..].chunks_exact(crate::header::BLOCK_HEADER_SIZE) {
+            headers.push(crate::header::BlockHeader::deserialize(chunk)
+                .map_err(|_| PeerMessageError::InvalidSyncPayload)?);
+        }
+        Ok(Self { headers })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,6 +246,25 @@ mod tests {
             limits.decode(&[1, 0, PeerMessageKind::Ping as u8, 1, 2, 3]),
             Err(PeerMessageError::PayloadTooLarge)
         );
+    }
+
+
+    #[test]
+    fn getheaders_payload_round_trips_and_rejects_invalid_locator() {
+        let payload = GetHeadersPayload { locator: vec![[1; 32], [2; 32]], max_headers: 128 };
+        assert_eq!(GetHeadersPayload::decode(&payload.encode().unwrap()), Ok(payload));
+        assert_eq!(GetHeadersPayload::decode(&[0, 0, 1, 0]), Err(PeerMessageError::InvalidSyncPayload));
+    }
+
+    #[test]
+    fn headers_payload_round_trips_canonical_headers() {
+        let header = crate::header::BlockHeader {
+            version: 1, previous_block_hash: [2; 32], transaction_merkle_root: [3; 32],
+            timestamp: 4, target: [5; 32], nonce: 6,
+        };
+        let payload = HeadersPayload { headers: vec![header] };
+        assert_eq!(HeadersPayload::decode(&payload.encode().unwrap()), Ok(payload));
+        assert_eq!(HeadersPayload::decode(&[1, 0]), Err(PeerMessageError::InvalidSyncPayload));
     }
 
     #[test]
