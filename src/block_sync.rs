@@ -6,6 +6,7 @@
 //! validation by the caller.
 
 use crate::header::BlockHeader;
+use crate::block::Block;
 use crate::pow::Hash256;
 use crate::pow_engine::PowEngine;
 use crate::transaction::Transaction;
@@ -208,6 +209,8 @@ pub enum BlockBatchError {
     EmptyRequest,
     RequestExceedsLimit,
     DuplicateBlockIdentifier,
+    UnrequestedBlock,
+    DuplicateResponseBlock,
 }
 
 impl Default for BlockDownloadLimits {
@@ -223,6 +226,43 @@ impl BlockDownloadLimits {
             return Err(BlockBatchError::ZeroRequestLimit);
         }
         Ok(Self { max_blocks_per_request })
+    }
+
+    /// Validate downloaded bodies against the request, using caller-computed IDs.
+    /// Partial responses are allowed; every returned block must be requested and unique.
+    pub fn validate_response<F>(
+        &self,
+        request: &BlockBatchRequest,
+        blocks: &[Block],
+        block_id: F,
+    ) -> Result<(), BlockBatchError>
+    where
+        F: Fn(&Block) -> Hash256,
+    {
+        if self.max_blocks_per_request == 0 {
+            return Err(BlockBatchError::ZeroRequestLimit);
+        }
+        if request.block_ids.is_empty() {
+            return Err(BlockBatchError::EmptyRequest);
+        }
+        if request.block_ids.len() > self.max_blocks_per_request {
+            return Err(BlockBatchError::RequestExceedsLimit);
+        }
+        for (index, id) in request.block_ids.iter().enumerate() {
+            if request.block_ids[..index].contains(id) {
+                return Err(BlockBatchError::DuplicateBlockIdentifier);
+            }
+        }
+        for (index, block) in blocks.iter().enumerate() {
+            let id = block_id(block);
+            if !request.block_ids.contains(&id) {
+                return Err(BlockBatchError::UnrequestedBlock);
+            }
+            if blocks[..index].iter().any(|prior| block_id(prior) == id) {
+                return Err(BlockBatchError::DuplicateResponseBlock);
+            }
+        }
+        Ok(())
     }
 
     /// Build a request from unique identifiers within the configured bound.
