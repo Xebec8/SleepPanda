@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
+use std::time::{Duration, Instant};
 
 use crate::p2p_peer::{PeerConnection, PeerConnectionState};
 
@@ -31,6 +32,8 @@ struct ManagedPeer {
     connection: PeerConnection,
     direction: PeerDirection,
     address: SocketAddr,
+    connected_at: Instant,
+    last_activity: Instant,
 }
 
 pub struct PeerManager {
@@ -60,6 +63,17 @@ impl PeerManager {
         direction: PeerDirection,
         address: SocketAddr,
     ) -> Result<PeerId, PeerManagerError> {
+        self.add_peer_at(connection, direction, address, Instant::now())
+    }
+
+    /// Admit a peer with an explicit monotonic timestamp for deterministic tests.
+    pub fn add_peer_at(
+        &mut self,
+        connection: PeerConnection,
+        direction: PeerDirection,
+        address: SocketAddr,
+        now: Instant,
+    ) -> Result<PeerId, PeerManagerError> {
         if self.peers.len() >= self.max_peers {
             return Err(PeerManagerError::CapacityReached);
         }
@@ -74,8 +88,43 @@ impl PeerManager {
 
         let id = self.next_id;
         self.next_id = id.checked_add(1).ok_or(PeerManagerError::IdentifierExhausted)?;
-        self.peers.insert(id, ManagedPeer { connection, direction, address });
+        self.peers.insert(id, ManagedPeer {
+            connection, direction, address, connected_at: now, last_activity: now,
+        });
         Ok(id)
+    }
+
+    /// Record successful socket I/O or other meaningful peer activity.
+    pub fn record_activity(&mut self, id: PeerId, now: Instant) -> Result<(), PeerManagerError> {
+        let peer = self.peers.get_mut(&id).ok_or(PeerManagerError::UnknownPeer)?;
+        peer.last_activity = now;
+        Ok(())
+    }
+
+    /// Disconnect peers whose handshake or idle deadline has elapsed.
+    /// Returns removed peer IDs in ascending order.
+    pub fn expire_peers(
+        &mut self,
+        now: Instant,
+        handshake_timeout: Duration,
+        idle_timeout: Duration,
+    ) -> Vec<PeerId> {
+        let expired: Vec<PeerId> = self.peers.iter()
+            .filter_map(|(id, peer)| {
+                let handshake_expired = peer.connection.state() == PeerConnectionState::Handshaking
+                    && now.checked_duration_since(peer.connected_at)
+                        .map(|elapsed| elapsed >= handshake_timeout)
+                        .unwrap_or(false);
+                let idle_expired = now.checked_duration_since(peer.last_activity)
+                    .map(|elapsed| elapsed >= idle_timeout)
+                    .unwrap_or(false);
+                if handshake_expired || idle_expired { Some(*id) } else { None }
+            })
+            .collect();
+        for id in &expired {
+            self.disconnect(*id);
+        }
+        expired
     }
 
     pub fn get(&self, id: PeerId) -> Option<&PeerConnection> {
@@ -241,4 +290,47 @@ mod tests {
         let second = manager.add_peer(connection(12), PeerDirection::Inbound, address(2)).unwrap();
         assert!(second > first);
     }
+    #[test]
+    fn handshake_and_idle_deadlines_expire_peers_and_activity_resets_idle_clock() {
+        let start = Instant::now();
+        let mut manager = PeerManager::new(7, 3).unwrap();
+        let handshaking = manager.add_peer_at(
+            connection(11), PeerDirection::Inbound, address(1), start,
+        ).unwrap();
+        let idle = manager.add_peer_at(
+            connection(12), PeerDirection::Outbound, address(2), start,
+        ).unwrap();
+
+        let after_four = start + Duration::from_secs(4);
+        manager.record_activity(idle, after_four).unwrap();
+        assert_eq!(
+            manager.expire_peers(after_four, Duration::from_secs(10), Duration::from_secs(5)),
+            Vec::<PeerId>::new()
+        );
+
+        let after_six = start + Duration::from_secs(6);
+        assert_eq!(
+            manager.expire_peers(after_six, Duration::from_secs(5), Duration::from_secs(5)),
+            vec![handshaking]
+        );
+        assert!(manager.get(handshaking).is_none());
+        assert!(manager.get(idle).is_some());
+
+        let after_ten = start + Duration::from_secs(10);
+        assert_eq!(
+            manager.expire_peers(after_ten, Duration::from_secs(5), Duration::from_secs(5)),
+            vec![idle]
+        );
+        assert!(manager.is_empty());
+    }
+
+    #[test]
+    fn activity_for_unknown_peer_is_rejected() {
+        let mut manager = PeerManager::new(7, 1).unwrap();
+        assert_eq!(
+            manager.record_activity(99, Instant::now()),
+            Err(PeerManagerError::UnknownPeer)
+        );
+    }
+
 }
