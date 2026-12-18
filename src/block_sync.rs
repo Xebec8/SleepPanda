@@ -186,6 +186,65 @@ impl SyncRetryPolicy {
     }
 }
 
+
+/// Default upper bound for block bodies requested in one batch.
+pub const DEFAULT_MAX_BLOCKS_PER_REQUEST: usize = 128;
+
+/// Bounds and validates transport-neutral block-body request batches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockDownloadLimits {
+    pub max_blocks_per_request: usize,
+}
+
+/// A bounded batch of block identifiers to fetch from a peer adapter.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockBatchRequest {
+    pub block_ids: Vec<Hash256>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockBatchError {
+    ZeroRequestLimit,
+    EmptyRequest,
+    RequestExceedsLimit,
+    DuplicateBlockIdentifier,
+}
+
+impl Default for BlockDownloadLimits {
+    fn default() -> Self {
+        Self { max_blocks_per_request: DEFAULT_MAX_BLOCKS_PER_REQUEST }
+    }
+}
+
+impl BlockDownloadLimits {
+    /// Create limits, rejecting zero because it cannot make progress.
+    pub fn new(max_blocks_per_request: usize) -> Result<Self, BlockBatchError> {
+        if max_blocks_per_request == 0 {
+            return Err(BlockBatchError::ZeroRequestLimit);
+        }
+        Ok(Self { max_blocks_per_request })
+    }
+
+    /// Build a request from unique identifiers within the configured bound.
+    pub fn request(&self, block_ids: &[Hash256]) -> Result<BlockBatchRequest, BlockBatchError> {
+        if self.max_blocks_per_request == 0 {
+            return Err(BlockBatchError::ZeroRequestLimit);
+        }
+        if block_ids.is_empty() {
+            return Err(BlockBatchError::EmptyRequest);
+        }
+        if block_ids.len() > self.max_blocks_per_request {
+            return Err(BlockBatchError::RequestExceedsLimit);
+        }
+        for (index, block_id) in block_ids.iter().enumerate() {
+            if block_ids[..index].contains(block_id) {
+                return Err(BlockBatchError::DuplicateBlockIdentifier);
+            }
+        }
+        Ok(BlockBatchRequest { block_ids: block_ids.to_vec() })
+    }
+}
+
 /// Default upper bound for headers requested in one batch.
 pub const DEFAULT_MAX_HEADERS_PER_REQUEST: usize = 2_000;
 
