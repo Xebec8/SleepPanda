@@ -177,6 +177,24 @@ impl GetHeadersPayload {
 }
 
 impl HeadersPayload {
+    /// Validate a decoded response against the request anchor and sync batch
+    /// rules, returning the next locator on success.
+    ///
+    /// The identifier callback must compute the protocol's canonical block
+    /// identifier. This checks structural linkage only; proof of work,
+    /// difficulty, timestamps, and all other consensus rules remain separate.
+    pub fn validate_against<F>(
+        &self,
+        locator_tip: &[u8; 32],
+        limits: &crate::block_sync::HeaderSyncLimits,
+        header_id: F,
+    ) -> Result<[u8; 32], crate::block_sync::HeaderBatchError>
+    where
+        F: Fn(&crate::header::BlockHeader) -> [u8; 32],
+    {
+        limits.next_locator(locator_tip, &self.headers, header_id)
+    }
+
     pub fn encode(&self) -> Result<Vec<u8>, PeerMessageError> {
         if self.headers.len() > MAX_WIRE_HEADERS {
             return Err(PeerMessageError::SyncPayloadTooLarge);
@@ -265,6 +283,42 @@ mod tests {
         let payload = HeadersPayload { headers: vec![header] };
         assert_eq!(HeadersPayload::decode(&payload.encode().unwrap()), Ok(payload));
         assert_eq!(HeadersPayload::decode(&[1, 0]), Err(PeerMessageError::InvalidSyncPayload));
+    }
+
+    #[test]
+    fn decoded_headers_validate_contiguous_linkage_before_advancing_locator() {
+        let anchor = [1; 32];
+        let first = crate::header::BlockHeader {
+            version: 1, previous_block_hash: anchor, transaction_merkle_root: [3; 32],
+            timestamp: 4, target: [5; 32], nonce: 6,
+        };
+        let first_id = [7; 32];
+        let second = crate::header::BlockHeader {
+            version: 1, previous_block_hash: first_id, transaction_merkle_root: [8; 32],
+            timestamp: 9, target: [5; 32], nonce: 10,
+        };
+        let payload = HeadersPayload { headers: vec![first, second] };
+        let ids = [first_id, [11; 32]];
+        let mut position = 0usize;
+        let next = payload.validate_against(
+            &anchor,
+            &crate::block_sync::HeaderSyncLimits::new(2).unwrap(),
+            |_| { let id = ids[position]; position += 1; id },
+        ).unwrap();
+        assert_eq!(next, ids[1]);
+
+        let mut malformed = payload.clone();
+        malformed.headers[1].previous_block_hash = [99; 32];
+        let ids = [first_id, [11; 32]];
+        let mut position = 0usize;
+        assert_eq!(
+            malformed.validate_against(
+                &anchor,
+                &crate::block_sync::HeaderSyncLimits::new(2).unwrap(),
+                |_| { let id = ids[position]; position += 1; id },
+            ),
+            Err(crate::block_sync::HeaderBatchError::HeadersAreNotContiguous)
+        );
     }
 
     #[test]
