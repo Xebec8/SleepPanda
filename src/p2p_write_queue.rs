@@ -40,20 +40,22 @@ impl PeerWriteQueue {
     where
         I: IntoIterator<Item = Vec<u8>>,
     {
-        let batch: Vec<Vec<u8>> = frames.into_iter().collect();
+        let mut batch = Vec::new();
         let mut additional = 0usize;
-        for frame in &batch {
+        for frame in frames {
             if frame.is_empty() {
                 return Err(PeerWriteQueueError::EmptyFrame);
             }
             additional = additional.checked_add(frame.len())
                 .ok_or(PeerWriteQueueError::CapacityExceeded)?;
+            let new_total = self.queued_bytes.checked_add(additional)
+                .ok_or(PeerWriteQueueError::CapacityExceeded)?;
+            if new_total > self.max_queued_bytes {
+                return Err(PeerWriteQueueError::CapacityExceeded);
+            }
+            batch.push(frame);
         }
-        let new_total = self.queued_bytes.checked_add(additional)
-            .ok_or(PeerWriteQueueError::CapacityExceeded)?;
-        if new_total > self.max_queued_bytes {
-            return Err(PeerWriteQueueError::CapacityExceeded);
-        }
+        let new_total = self.queued_bytes + additional;
 
         for frame in batch {
             self.frames.push_back(frame);
