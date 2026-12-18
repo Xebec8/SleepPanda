@@ -198,6 +198,28 @@ mod tests {
     }
 
     #[test]
+    fn would_block_does_not_disconnect_peer() {
+        let listener = PeerTcpListener::bind(
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), false,
+        ).unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (server, address) = listener.accept().unwrap();
+        server.set_nonblocking(true).unwrap();
+        let mut runtime = PeerTcpRuntime::new(7, 2, 256, 256).unwrap();
+        let id = runtime.add_stream(
+            server, connection(11), PeerDirection::Inbound, address,
+        ).unwrap();
+
+        assert!(matches!(
+            runtime.read_peer_once(id),
+            Err(PeerRuntimeError::Tcp(PeerTcpError::WouldBlock))
+        ));
+        assert_eq!(runtime.len(), 1);
+        assert!(runtime.peer_manager().get(id).is_some());
+        drop(client);
+    }
+
+    #[test]
     fn rejects_zero_io_limits() {
         assert!(PeerTcpRuntime::new(7, 2, 0, 128).is_err());
         assert!(PeerTcpRuntime::new(7, 2, 128, 0).is_err());
