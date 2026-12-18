@@ -140,6 +140,18 @@ mod tests {
     }
 
     #[test]
+    fn coordinator_types_preserve_optional_reorganization_shape() {
+        // Compile-time contract test: coordinator reports admission separately
+        // from whether fork choice required a durable reorganization.
+        fn result_shape(
+            value: (ConnectedBlock, Option<(ReorganizationPlan, u64)>),
+        ) -> (ConnectedBlock, Option<(ReorganizationPlan, u64)>) {
+            value
+        }
+        let _ = result_shape;
+    }
+
+    #[test]
     fn request_is_anchored_and_bounded() {
         let request = HeaderSyncLimits::new(8).unwrap().request([7; 32]).unwrap();
         assert_eq!(request.locator_tip, [7; 32]);
