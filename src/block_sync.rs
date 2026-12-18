@@ -281,6 +281,27 @@ impl BlockDownloadLimits {
         self.request(&block_ids)
     }
 
+    /// Validate a peer response and return its bodies in requested chain order.
+    /// Missing bodies remain omitted, allowing the caller to schedule follow-up requests.
+    pub fn order_response<'a, F>(
+        &self,
+        request: &BlockBatchRequest,
+        blocks: &'a [Block],
+        block_id: F,
+    ) -> Result<Vec<&'a Block>, BlockBatchError>
+    where
+        F: Fn(&Block) -> Hash256,
+    {
+        self.validate_response(request, blocks, &block_id)?;
+        let mut ordered = Vec::with_capacity(blocks.len());
+        for requested_id in &request.block_ids {
+            if let Some(block) = blocks.iter().find(|block| block_id(block) == *requested_id) {
+                ordered.push(block);
+            }
+        }
+        Ok(ordered)
+    }
+
     /// Build a request from unique identifiers within the configured bound.
     pub fn request(&self, block_ids: &[Hash256]) -> Result<BlockBatchRequest, BlockBatchError> {
         if self.max_blocks_per_request == 0 {
