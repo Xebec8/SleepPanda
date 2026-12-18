@@ -434,6 +434,32 @@ mod tests {
         );
     }
 
+    fn sample_block(id: u8) -> Block {
+        Block {
+            header: header([id; 32]),
+            transactions: vec![vec![id]],
+        }
+    }
+
+    #[test]
+    fn validates_block_download_response_membership_and_uniqueness() {
+        let limits = BlockDownloadLimits::new(3).unwrap();
+        let request = limits.request(&[[1; 32], [2; 32]]).unwrap();
+        let id = |block: &Block| block.header.previous_block_hash;
+
+        assert_eq!(limits.validate_response(&request, &[sample_block(1)], id), Ok(()));
+        assert_eq!(
+            limits.validate_response(&request, &[sample_block(3)], id),
+            Err(BlockBatchError::UnrequestedBlock)
+        );
+        assert_eq!(
+            limits.validate_response(&request, &[sample_block(1), sample_block(1)], id),
+            Err(BlockBatchError::DuplicateResponseBlock)
+        );
+        // Partial responses are valid: peers may not have every requested body.
+        assert_eq!(limits.validate_response(&request, &[], id), Ok(()));
+    }
+
     #[test]
     fn failure_classification_retries_only_transient_failures() {
         assert!(SyncFailureKind::Transient.is_retryable());
