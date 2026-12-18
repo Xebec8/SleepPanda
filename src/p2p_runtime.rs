@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use crate::p2p_manager::{PeerDirection, PeerId, PeerManager, PeerManagerError};
 use crate::p2p_message::PeerMessage;
 use crate::p2p_peer::{PeerConnection, PeerConnectionError};
-use crate::p2p_tcp::{PeerTcpError, PeerTcpStream};
+use crate::p2p_tcp::{PeerTcpError, PeerTcpListener, PeerTcpStream};
 
 #[derive(Debug)]
 pub enum PeerRuntimeError {
@@ -77,6 +77,38 @@ impl PeerTcpRuntime {
             return Err(PeerRuntimeError::MissingStream);
         }
         Ok(id)
+    }
+
+    /// Accept at most one inbound socket. Returns None when a nonblocking
+    /// listener has no pending connection; accepted sockets are made
+    /// nonblocking before admission.
+    pub fn accept_one(
+        &mut self,
+        listener: &PeerTcpListener,
+        connection: PeerConnection,
+    ) -> Result<Option<PeerId>, PeerRuntimeError> {
+        let (stream, address) = match listener.accept() {
+            Ok(accepted) => accepted,
+            Err(PeerTcpError::WouldBlock) => return Ok(None),
+            Err(error) => return Err(PeerRuntimeError::Tcp(error)),
+        };
+        stream.set_nonblocking(true)?;
+        self.add_stream(stream, connection, PeerDirection::Inbound, address)
+            .map(Some)
+    }
+
+    /// Establish one outbound TCP connection with a bounded connect timeout,
+    /// switch it to nonblocking I/O, and register its peer protocol state.
+    pub fn connect_outbound(
+        &mut self,
+        address: SocketAddr,
+        timeout: Duration,
+        connection: PeerConnection,
+    ) -> Result<PeerId, PeerRuntimeError> {
+        let stream = PeerTcpStream::connect(address, timeout)?;
+        stream.set_nonblocking(true)?;
+        let remote = stream.peer_addr()?;
+        self.add_stream(stream, connection, PeerDirection::Outbound, remote)
     }
 
     /// Read once from a peer, feed protocol bytes, validate newly learned
