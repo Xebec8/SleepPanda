@@ -365,6 +365,36 @@ mod tests {
     }
 
     #[test]
+    fn block_download_request_enforces_bounds_and_unique_ids() {
+        let limits = BlockDownloadLimits::new(2).unwrap();
+        assert_eq!(limits.request(&[]), Err(BlockBatchError::EmptyRequest));
+        assert_eq!(
+            limits.request(&[[1; 32], [2; 32], [3; 32]]),
+            Err(BlockBatchError::RequestExceedsLimit)
+        );
+        assert_eq!(
+            limits.request(&[[1; 32], [1; 32]]),
+            Err(BlockBatchError::DuplicateBlockIdentifier)
+        );
+        assert_eq!(
+            limits.request(&[[1; 32], [2; 32]]),
+            Ok(BlockBatchRequest { block_ids: vec![[1; 32], [2; 32]] })
+        );
+    }
+
+    #[test]
+    fn block_download_limits_reject_zero_and_default_is_bounded() {
+        assert_eq!(
+            BlockDownloadLimits::new(0),
+            Err(BlockBatchError::ZeroRequestLimit)
+        );
+        assert_eq!(
+            BlockDownloadLimits::default().max_blocks_per_request,
+            DEFAULT_MAX_BLOCKS_PER_REQUEST
+        );
+    }
+
+    #[test]
     fn failure_classification_retries_only_transient_failures() {
         assert!(SyncFailureKind::Transient.is_retryable());
         assert!(!SyncFailureKind::InvalidData.is_retryable());
