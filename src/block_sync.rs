@@ -102,6 +102,19 @@ impl SyncRetryPolicy {
         failure.is_retryable() && self.should_retry(failed_attempt)
     }
 
+    /// Return the backoff delay when this failure is eligible for a retry.
+    ///
+    /// The failed attempt number is also the retry number: after attempt 1
+    /// fails, the first retry waits for the initial delay.
+    pub fn retry_delay_for_failure(
+        &self,
+        failed_attempt: u32,
+        failure: SyncFailureKind,
+    ) -> Option<u64> {
+        self.should_retry_failure(failed_attempt, failure)
+            .then(|| self.delay_before_retry_ms(failed_attempt))
+    }
+
     /// Delay before the next attempt; retry number 1 gets the initial delay.
     pub fn delay_before_retry_ms(&self, retry_number: u32) -> u64 {
         if retry_number == 0 || self.initial_delay_ms == 0 {
@@ -274,6 +287,11 @@ mod tests {
         assert!(!policy.should_retry_failure(3, SyncFailureKind::Transient));
         assert!(!policy.should_retry_failure(1, SyncFailureKind::InvalidData));
         assert!(!policy.should_retry_failure(1, SyncFailureKind::Unavailable));
+        assert_eq!(policy.retry_delay_for_failure(1, SyncFailureKind::Transient), Some(50));
+        assert_eq!(policy.retry_delay_for_failure(2, SyncFailureKind::Transient), Some(100));
+        assert_eq!(policy.retry_delay_for_failure(3, SyncFailureKind::Transient), None);
+        assert_eq!(policy.retry_delay_for_failure(1, SyncFailureKind::InvalidData), None);
+        assert_eq!(policy.retry_delay_for_failure(1, SyncFailureKind::Unavailable), None);
     }
 
     #[test]
