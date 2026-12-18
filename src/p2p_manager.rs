@@ -207,16 +207,30 @@ mod tests {
         assert_eq!(manager.available_slots(), 2);
     }
 
+    fn deliver_remote_version(manager: &mut PeerManager, id: PeerId, remote_nonce: u64) {
+        manager.get_mut(id).unwrap().start().unwrap();
+        let mut remote = connection(remote_nonce);
+        remote.start().unwrap();
+        let version = remote.pending_write(128).unwrap().to_vec();
+        manager.get_mut(id).unwrap().receive(&version).unwrap();
+    }
+
     #[test]
     fn nonce_validation_rejects_self_and_duplicate_connections() {
         let mut manager = PeerManager::new(7, 3).unwrap();
         let first = manager.add_peer(connection(11), PeerDirection::Inbound, address(1)).unwrap();
         let second = manager.add_peer(connection(12), PeerDirection::Outbound, address(2)).unwrap();
+        deliver_remote_version(&mut manager, first, 7);
+        assert_eq!(manager.validate_peer_nonce(first), Err(PeerManagerError::SelfConnection));
+        assert!(manager.get(first).is_none());
 
-        // Simulate handshake nonce discovery through the managed connection.
-        // PeerConnection exposes the nonce received from its session only.
-        assert_eq!(manager.validate_peer_nonce(first), Ok(()));
+        deliver_remote_version(&mut manager, second, 44);
         assert_eq!(manager.validate_peer_nonce(second), Ok(()));
+        let third = manager.add_peer(connection(13), PeerDirection::Inbound, address(3)).unwrap();
+        deliver_remote_version(&mut manager, third, 44);
+        assert_eq!(manager.validate_peer_nonce(third), Err(PeerManagerError::DuplicateNonce));
+        assert!(manager.get(third).is_none());
+        assert!(manager.get(second).is_some());
     }
 
     #[test]
