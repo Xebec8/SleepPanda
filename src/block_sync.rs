@@ -395,6 +395,14 @@ impl BlockDownloadLimits {
     }
 }
 
+/// A bounded response plan for serving a peer from a common ancestor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockServePlan {
+    pub common_block: crate::block_index::IndexedBlock,
+    /// Oldest-first identifiers on the selected local branch.
+    pub block_ids: Vec<Hash256>,
+}
+
 /// Maximum number of block identifiers accepted in a peer locator.
 pub const DEFAULT_MAX_BLOCK_LOCATOR_ENTRIES: usize = 128;
 
@@ -446,6 +454,27 @@ impl BlockLocatorLimits {
             return Err(BlockLocatorError::LocatorExceedsLimit);
         }
         Ok(locator)
+    }
+
+    /// Plan a bounded block response directly from a peer's locator.
+    ///
+    /// Returns None when the peer shares no indexed ancestor with this branch.
+    /// An empty block_ids list means the peer is already at the selected tip.
+    pub fn serve_after_peer_locator(
+        &self,
+        index: &BranchBlockIndex,
+        local_tip: &Hash256,
+        peer_locator: &[Hash256],
+        download_limits: &BlockDownloadLimits,
+    ) -> Result<Option<BlockServePlan>, BlockLocatorError> {
+        let common = match self.find_common_block(index, local_tip, peer_locator)? {
+            Some(common) => common,
+            None => return Ok(None),
+        };
+        let block_ids = index
+            .block_hashes_after(&common.hash, local_tip, download_limits.max_blocks_per_request)
+            .map_err(BlockLocatorError::BlockIndex)?;
+        Ok(Some(BlockServePlan { common_block: common, block_ids }))
     }
 
     /// Find the highest common block on a local branch after bounding and
