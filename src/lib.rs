@@ -33,6 +33,7 @@ pub mod p2p_handshake;
 pub mod p2p_message;
 pub mod p2p_session;
 pub mod p2p_transport;
+pub mod p2p_write_queue;
 pub mod randomx;
 pub mod randomx_config;
 pub mod randomx_schedule;
