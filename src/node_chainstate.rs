@@ -3881,6 +3881,75 @@ mod tests {
     }
 
     #[test]
+    fn block_sync_coordinator_reorganizes_to_greater_work_side_branch() {
+        struct NoncePow;
+        impl crate::pow_engine::PowEngine for NoncePow {
+            type Error = std::convert::Infallible;
+            fn hash(&self, _key: &[u8], input: &[u8]) -> Result<[u8; 32], Self::Error> {
+                let nonce = u64::from_le_bytes(input[108..116].try_into().unwrap());
+                Ok([nonce as u8; 32])
+            }
+        }
+
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let genesis = *node.active_tip();
+        node.block_store.put_block(&genesis.hash, &genesis_block(), limits()).unwrap();
+
+        let coinbase = |lock_time| Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: crate::block_transactions::COINBASE_NULL_OUTPOINT,
+                unlocking_data: vec![],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput { value: 500_000_000, locking_script: vec![0x51] }],
+            lock_time,
+        };
+        let header = |parent, tx: &Transaction, timestamp, nonce| BlockHeader {
+            version: 1,
+            previous_block_hash: parent,
+            transaction_merkle_root: transaction_merkle_root(&[
+                transaction_id(tx, validation().transaction_limits).unwrap()
+            ]).unwrap(),
+            timestamp,
+            target: [0xff; 32],
+            nonce,
+        };
+
+        let active_tx = coinbase(1);
+        let active_header = header(genesis.hash, &active_tx, genesis.timestamp + 1, 1);
+        node.accept_block(&NoncePow, &active_header, &[active_tx], active_header.timestamp).unwrap();
+        let active_tip = node.active_tip().hash;
+
+        let side_tx = coinbase(2);
+        let side_header = header(genesis.hash, &side_tx, genesis.timestamp + 2, 2);
+        let side = node.accept_side_branch_block(
+            &NoncePow, &side_header, &[side_tx], side_header.timestamp
+        ).unwrap();
+
+        let extending_tx = coinbase(3);
+        let extending_header = header(
+            side.block_hash, &extending_tx, side_header.timestamp + 1, 3
+        );
+        let (connected, reorganization) =
+            crate::block_sync::accept_side_branch_and_reorganize(
+                &mut node, &NoncePow, &extending_header, &[extending_tx],
+                extending_header.timestamp,
+            ).unwrap();
+
+        assert_eq!(connected.block_hash, [3; 32]);
+        let (plan, sequence) = reorganization.expect("greater-work branch should reorganize");
+        assert_eq!(plan.common_ancestor, genesis.hash);
+        assert_eq!(plan.disconnect, vec![active_tip]);
+        assert_eq!(plan.connect, vec![side.block_hash, connected.block_hash]);
+        assert_eq!(sequence, 1);
+        assert_eq!(node.active_tip().hash, connected.block_hash);
+        assert_eq!(node.active_tip().height, 2);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn side_branch_admission_reconstructs_parent_state_and_preserves_active_chainstate() {
         struct NoncePow;
         impl crate::pow_engine::PowEngine for NoncePow {
