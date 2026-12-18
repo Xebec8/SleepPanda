@@ -92,6 +92,9 @@ impl PeerConnection {
     }
 
     /// Queue one application message for transmission.
+    ///
+    /// Capacity exhaustion is backpressure, not a protocol failure: the caller
+    /// may drain pending writes and retry this message.
     pub fn send(&mut self, message: &PeerMessage) -> Result<(), PeerConnectionError> {
         self.ensure_started()?;
         if self.state() != PeerConnectionState::Established {
@@ -101,10 +104,8 @@ impl PeerConnection {
             Ok(frame) => frame,
             Err(error) => return self.fail(PeerConnectionError::Session(error)),
         };
-        if let Err(error) = self.writes.enqueue_batch(vec![frame]) {
-            return self.fail(PeerConnectionError::WriteQueue(error));
-        }
-        Ok(())
+        self.writes.enqueue_batch(vec![frame])
+            .map_err(PeerConnectionError::WriteQueue)
     }
 
     /// Borrow the next contiguous bytes to pass to a nonblocking socket write.
@@ -159,10 +160,9 @@ impl PeerConnection {
 mod tests {
     use super::*;
     use crate::p2p_handshake::PeerHandshakeConfig;
-    use crate::p2p_message::{PeerMessageKind};
+    use crate::p2p_message::{PeerMessageKind, PeerMessageLimits};
     use crate::p2p_session::PeerSessionConfig;
     use crate::p2p_transport::FrameLimits;
-    use crate::p2p_message::PeerMessageLimits;
 
     fn config() -> PeerSessionConfig {
         PeerSessionConfig::new(
@@ -225,7 +225,39 @@ mod tests {
     }
 
     #[test]
-    fn bounded_queue_failure_closes_connection() {
+    fn outbound_backpressure_is_retryable_without_closing_peer() {
+        let mut peer = PeerConnection::new(config(), handshake(31), 19).unwrap();
+        peer.start().unwrap();
+        let version = peer.pending_write(128).unwrap().to_vec();
+        peer.record_written(version.len()).unwrap();
+
+        let mut remote = PeerConnection::new(config(), handshake(32), 128).unwrap();
+        remote.start().unwrap();
+        let remote_version = remote.pending_write(128).unwrap().to_vec();
+        remote.record_written(remote_version.len()).unwrap();
+        peer.receive(&remote_version).unwrap();
+        let verack = peer.pending_write(128).unwrap().to_vec();
+        peer.record_written(verack.len()).unwrap();
+        remote.receive(&version).unwrap();
+        let remote_verack = remote.pending_write(128).unwrap().to_vec();
+        remote.record_written(remote_verack.len()).unwrap();
+        peer.receive(&remote_verack).unwrap();
+        remote.receive(&verack).unwrap();
+
+        let ping = PeerMessage { kind: PeerMessageKind::Ping, payload: vec![1] };
+        peer.send(&ping).unwrap();
+        assert_eq!(
+            peer.send(&ping),
+            Err(PeerConnectionError::WriteQueue(PeerWriteQueueError::CapacityExceeded))
+        );
+        assert_eq!(peer.state(), PeerConnectionState::Established);
+        let queued = peer.pending_write(128).unwrap().len();
+        peer.record_written(queued).unwrap();
+        peer.send(&ping).unwrap();
+    }
+
+    #[test]
+    fn bounded_handshake_queue_failure_closes_connection() {
         let mut peer = PeerConnection::new(config(), handshake(1), 1).unwrap();
         assert_eq!(
             peer.start(),
