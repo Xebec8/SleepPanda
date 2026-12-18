@@ -881,3 +881,121 @@ mod tests {
         );
     }
 }
+
+
+/// Stateful, transport-neutral header synchronization cursor.
+///
+/// A peer adapter creates a request from this cursor, downloads a bounded
+/// response, and passes each header through its consensus validator before
+/// committing the new cursor. A failed validation leaves the cursor unchanged,
+/// so malformed peer data cannot move synchronization past an unvalidated
+/// header batch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeaderSyncCursor {
+    locator_tip: Hash256,
+    limits: HeaderSyncLimits,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeaderSyncAcceptError<E> {
+    Batch(HeaderBatchError),
+    Consensus(E),
+}
+
+impl HeaderSyncCursor {
+    pub fn new(locator_tip: Hash256, limits: HeaderSyncLimits) -> Result<Self, HeaderBatchError> {
+        if limits.max_headers_per_request == 0 {
+            return Err(HeaderBatchError::ZeroRequestLimit);
+        }
+        Ok(Self { locator_tip, limits })
+    }
+
+    pub fn locator_tip(&self) -> Hash256 {
+        self.locator_tip
+    }
+
+    pub fn request(&self) -> Result<HeaderBatchRequest, HeaderBatchError> {
+        self.limits.request(self.locator_tip)
+    }
+
+    /// Validate linkage and every header with the caller's consensus validator.
+    ///
+    /// The supplied validator must check proof of work, expected difficulty,
+    /// timestamp rules, and any network-specific header constraints. The cursor
+    /// advances only if the entire batch succeeds. Empty batches are accepted
+    /// without changing the cursor.
+    pub fn accept_batch<E, F, I>(
+        &mut self,
+        headers: &[BlockHeader],
+        header_id: I,
+        mut validate_consensus: F,
+    ) -> Result<Hash256, HeaderSyncAcceptError<E>>
+    where
+        I: Fn(&BlockHeader) -> Hash256,
+        F: FnMut(&BlockHeader) -> Result<(), E>,
+    {
+        self.limits
+            .validate_batch_linkage(&self.locator_tip, headers, &header_id)
+            .map_err(HeaderSyncAcceptError::Batch)?;
+
+        for header in headers {
+            validate_consensus(header).map_err(HeaderSyncAcceptError::Consensus)?;
+        }
+
+        let next = headers.last().map(&header_id).unwrap_or(self.locator_tip);
+        self.locator_tip = next;
+        Ok(next)
+    }
+}
+
+#[cfg(test)]
+mod cursor_tests {
+    use super::*;
+
+    fn header(parent: Hash256, timestamp: u64) -> BlockHeader {
+        BlockHeader {
+            version: 1,
+            previous_block_hash: parent,
+            transaction_merkle_root: [2; 32],
+            timestamp,
+            target: [3; 32],
+            nonce: 0,
+        }
+    }
+
+    #[test]
+    fn cursor_advances_only_after_entire_batch_passes_consensus() {
+        let mut cursor = HeaderSyncCursor::new([9; 32], HeaderSyncLimits::new(4).unwrap()).unwrap();
+        let first = header([9; 32], 1);
+        let second = header([1; 32], 2);
+        let id = |header: &BlockHeader| [header.timestamp as u8; 32];
+
+        assert_eq!(cursor.request().unwrap().locator_tip, [9; 32]);
+        let result = cursor.accept_batch(
+            &[first.clone(), second.clone()],
+            id,
+            |header| if header.timestamp == 2 { Err("invalid second header") } else { Ok(()) },
+        );
+        assert_eq!(result, Err(HeaderSyncAcceptError::Consensus("invalid second header")));
+        assert_eq!(cursor.locator_tip(), [9; 32]);
+
+        assert_eq!(
+            cursor.accept_batch(&[first, second], id, |_| Ok::<(), ()>(())),
+            Ok([2; 32])
+        );
+        assert_eq!(cursor.locator_tip(), [2; 32]);
+        assert_eq!(cursor.request().unwrap().locator_tip, [2; 32]);
+    }
+
+    #[test]
+    fn cursor_keeps_anchor_for_empty_batch_and_rejects_bad_linkage() {
+        let mut cursor = HeaderSyncCursor::new([9; 32], HeaderSyncLimits::new(2).unwrap()).unwrap();
+        let id = |header: &BlockHeader| [header.timestamp as u8; 32];
+        assert_eq!(cursor.accept_batch::<(), _, _>(&[], id, |_| Ok(())), Ok([9; 32]));
+        assert_eq!(
+            cursor.accept_batch(&[header([8; 32], 1)], id, |_| Ok::<(), ()>(())),
+            Err(HeaderSyncAcceptError::Batch(HeaderBatchError::FirstHeaderDoesNotExtendLocator))
+        );
+        assert_eq!(cursor.locator_tip(), [9; 32]);
+    }
+}
