@@ -37,6 +37,24 @@ pub fn accept_side_branch_and_reorganize<E: PowEngine>(
 }
 
 
+/// Failure categories for transport adapters to map their peer errors into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyncFailureKind {
+    /// Peer timeout, temporary disconnect, or transient service failure.
+    Transient,
+    /// Peer supplied malformed or consensus-invalid data.
+    InvalidData,
+    /// Request cannot be fulfilled (unsupported or not found).
+    Unavailable,
+}
+
+impl SyncFailureKind {
+    /// Only transient failures should consume retry budget automatically.
+    pub fn is_retryable(self) -> bool {
+        matches!(self, Self::Transient)
+    }
+}
+
 /// Transport-neutral retry bounds for a peer request.
 ///
 /// `failed_attempt` is one-based (the initial request is attempt 1). The
@@ -208,6 +226,13 @@ mod tests {
             target: [3; 32],
             nonce: 0,
         }
+    }
+
+    #[test]
+    fn failure_classification_retries_only_transient_failures() {
+        assert!(SyncFailureKind::Transient.is_retryable());
+        assert!(!SyncFailureKind::InvalidData.is_retryable());
+        assert!(!SyncFailureKind::Unavailable.is_retryable());
     }
 
     #[test]
