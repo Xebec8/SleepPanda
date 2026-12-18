@@ -38,6 +38,38 @@ pub fn accept_side_branch_and_reorganize<E: PowEngine>(
     Ok((connected, reorganization))
 }
 
+/// Admit an ordered batch of side-branch blocks, then evaluate fork choice once.
+///
+/// The caller must supply blocks in parent-before-child order. Each block still
+/// passes through NodeChainstate's normal consensus and storage path. An empty
+/// batch is a no-op and does not trigger a reorganization check.
+pub fn accept_side_branch_batch_and_reorganize<E: PowEngine>(
+    chainstate: &mut NodeChainstate,
+    engine: &E,
+    blocks: &[(&BlockHeader, &[Transaction])],
+    adjusted_time: u64,
+) -> Result<
+    (Vec<ConnectedBlock>, Option<(ReorganizationPlan, u64)>),
+    NodeChainstateError<Infallible>,
+> {
+    let mut connected = Vec::with_capacity(blocks.len());
+    for (header, transactions) in blocks {
+        connected.push(chainstate.accept_side_branch_block(
+            engine,
+            header,
+            transactions,
+            adjusted_time,
+        )?);
+    }
+
+    let reorganization = if connected.is_empty() {
+        None
+    } else {
+        chainstate.reorganize_to_best_work_tip(engine, adjusted_time)?
+    };
+    Ok((connected, reorganization))
+}
+
 
 /// Failure categories for transport adapters to map their peer errors into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
