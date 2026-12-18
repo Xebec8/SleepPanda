@@ -104,7 +104,8 @@ impl SyncRetryPolicy {
 
     /// Delay before the next attempt; retry number 1 gets the initial delay.
     pub fn delay_before_retry_ms(&self, retry_number: u32) -> u64 {
-        if retry_number == 0 {
+        if retry_number == 0 || self.initial_delay_ms == 0 {
+            // A zero delay never grows; avoid iterating once per retry number.
             return 0;
         }
         let mut delay = self.initial_delay_ms;
@@ -256,6 +257,14 @@ mod tests {
         assert_eq!(policy.delay_before_retry_ms(2), 200);
         assert_eq!(policy.delay_before_retry_ms(3), 350);
         assert_eq!(policy.delay_before_retry_ms(20), 350);
+        assert_eq!(policy.delay_before_retry_ms(u32::MAX), 350);
+    }
+
+    #[test]
+    fn zero_initial_delay_returns_immediately_for_large_retry_numbers() {
+        let policy = SyncRetryPolicy::new(10, 0, 500).unwrap();
+        assert_eq!(policy.delay_before_retry_ms(1), 0);
+        assert_eq!(policy.delay_before_retry_ms(u32::MAX), 0);
     }
 
     #[test]
