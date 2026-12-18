@@ -1,0 +1,199 @@
+//! Synchronous TCP peer runtime glue.
+//!
+//! Owns TCP streams alongside the logical peer manager and provides bounded
+//! read/write driving primitives. Applications still choose their event-loop
+//! cadence and dispatch returned protocol messages to higher layers.
+
+use std::collections::BTreeMap;
+use std::io;
+use std::net::SocketAddr;
+use std::time::{Duration, Instant};
+
+use crate::p2p_manager::{PeerDirection, PeerId, PeerManager, PeerManagerError};
+use crate::p2p_message::PeerMessage;
+use crate::p2p_peer::{PeerConnection, PeerConnectionError};
+use crate::p2p_tcp::{PeerTcpError, PeerTcpStream};
+
+#[derive(Debug)]
+pub enum PeerRuntimeError {
+    Manager(PeerManagerError),
+    Tcp(PeerTcpError),
+    Connection(PeerConnectionError),
+    MissingStream,
+}
+
+impl From<PeerManagerError> for PeerRuntimeError {
+    fn from(error: PeerManagerError) -> Self { Self::Manager(error) }
+}
+impl From<PeerTcpError> for PeerRuntimeError {
+    fn from(error: PeerTcpError) -> Self { Self::Tcp(error) }
+}
+impl From<PeerConnectionError> for PeerRuntimeError {
+    fn from(error: PeerConnectionError) -> Self { Self::Connection(error) }
+}
+
+/// Coordinates socket ownership, peer admission, protocol progress, and
+/// lifecycle expiry. It does not spawn threads or perform consensus work.
+pub struct PeerTcpRuntime {
+    peers: PeerManager,
+    streams: BTreeMap<PeerId, PeerTcpStream>,
+    read_buffer_bytes: usize,
+    write_chunk_bytes: usize,
+}
+
+impl PeerTcpRuntime {
+    pub fn new(
+        local_nonce: u64,
+        max_peers: usize,
+        read_buffer_bytes: usize,
+        write_chunk_bytes: usize,
+    ) -> Result<Self, PeerRuntimeError> {
+        if read_buffer_bytes == 0 || write_chunk_bytes == 0 {
+            return Err(PeerRuntimeError::Tcp(PeerTcpError::Io(
+                io::Error::new(io::ErrorKind::InvalidInput, "peer I/O limits must be nonzero"),
+            )));
+        }
+        Ok(Self {
+            peers: PeerManager::new(local_nonce, max_peers)?,
+            streams: BTreeMap::new(),
+            read_buffer_bytes,
+            write_chunk_bytes,
+        })
+    }
+
+    /// Register an already-connected stream and its configured protocol state.
+    /// The initial Version message is queued before the peer is admitted.
+    pub fn add_stream(
+        &mut self,
+        mut stream: PeerTcpStream,
+        mut connection: PeerConnection,
+        direction: PeerDirection,
+        address: SocketAddr,
+    ) -> Result<PeerId, PeerRuntimeError> {
+        connection.start()?;
+        let id = self.peers.add_peer(connection, direction, address)?;
+        if self.streams.insert(id, stream).is_some() {
+            self.peers.disconnect(id);
+            return Err(PeerRuntimeError::MissingStream);
+        }
+        Ok(id)
+    }
+
+    /// Read once from a peer, feed protocol bytes, validate newly learned
+    /// handshake nonce, and refresh activity after successful socket input.
+    pub fn read_peer_once(&mut self, id: PeerId) -> Result<Vec<PeerMessage>, PeerRuntimeError> {
+        let mut buffer = vec![0u8; self.read_buffer_bytes];
+        let stream = self.streams.get_mut(&id).ok_or(PeerRuntimeError::MissingStream)?;
+        let connection = self.peers.get_mut(id).ok_or(PeerRuntimeError::Manager(PeerManagerError::UnknownPeer))?;
+        let messages = match stream.read_once(connection, &mut buffer) {
+            Ok(messages) => messages,
+            Err(error) => {
+                self.disconnect(id);
+                return Err(PeerRuntimeError::Tcp(error));
+            }
+        };
+        self.peers.validate_peer_nonce(id)?;
+        self.peers.record_activity(id, Instant::now())?;
+        Ok(messages)
+    }
+
+    /// Flush one bounded chunk. A zero return means no queued output or no
+    /// socket write progress; callers should retry on a later writable event.
+    pub fn flush_peer_once(&mut self, id: PeerId) -> Result<usize, PeerRuntimeError> {
+        let stream = self.streams.get_mut(&id).ok_or(PeerRuntimeError::MissingStream)?;
+        let connection = self.peers.get_mut(id).ok_or(PeerRuntimeError::Manager(PeerManagerError::UnknownPeer))?;
+        match stream.flush_writes(connection, self.write_chunk_bytes) {
+            Ok(written) => {
+                if written > 0 {
+                    self.peers.record_activity(id, Instant::now())?;
+                }
+                Ok(written)
+            }
+            Err(error) => {
+                self.disconnect(id);
+                Err(PeerRuntimeError::Tcp(error))
+            }
+        }
+    }
+
+    /// Enforce handshake and idle deadlines and close corresponding sockets.
+    pub fn expire_peers(
+        &mut self,
+        now: Instant,
+        handshake_timeout: Duration,
+        idle_timeout: Duration,
+    ) -> Vec<PeerId> {
+        let expired = self.peers.expire_peers(now, handshake_timeout, idle_timeout);
+        for id in &expired {
+            if let Some(stream) = self.streams.remove(id) {
+                let _ = stream.shutdown();
+            }
+        }
+        expired
+    }
+
+    pub fn disconnect(&mut self, id: PeerId) -> bool {
+        if let Some(stream) = self.streams.remove(&id) {
+            let _ = stream.shutdown();
+        }
+        self.peers.disconnect(id)
+    }
+
+    pub fn peer_manager(&self) -> &PeerManager { &self.peers }
+
+    pub fn len(&self) -> usize { self.peers.len() }
+
+    pub fn is_empty(&self) -> bool { self.peers.is_empty() }
+
+    pub fn stream_ids(&self) -> impl Iterator<Item = PeerId> + '_ {
+        self.streams.keys().copied()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::p2p_handshake::PeerHandshakeConfig;
+    use crate::p2p_message::PeerMessageLimits;
+    use crate::p2p_session::PeerSessionConfig;
+    use crate::p2p_tcp::PeerTcpListener;
+    use crate::p2p_transport::FrameLimits;
+    use std::net::{IpAddr, Ipv4Addr, TcpStream};
+
+    fn connection(nonce: u64) -> PeerConnection {
+        let session = PeerSessionConfig::new(
+            FrameLimits::new(128).unwrap(),
+            PeerMessageLimits::new(1, 125).unwrap(),
+        ).unwrap();
+        PeerConnection::new(
+            session,
+            PeerHandshakeConfig { network_id: *b"SPND", local_nonce: nonce },
+            1024,
+        ).unwrap()
+    }
+
+    #[test]
+    fn registers_tcp_peer_and_flushes_initial_handshake() {
+        let listener = PeerTcpListener::bind(
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), false,
+        ).unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (server, address) = listener.accept().unwrap();
+        let mut runtime = PeerTcpRuntime::new(7, 2, 256, 256).unwrap();
+        let id = runtime.add_stream(
+            server, connection(11), PeerDirection::Inbound, address,
+        ).unwrap();
+
+        assert_eq!(runtime.len(), 1);
+        assert!(runtime.flush_peer_once(id).unwrap() > 0);
+        let _ = client;
+        assert!(runtime.disconnect(id));
+        assert!(runtime.is_empty());
+    }
+
+    #[test]
+    fn rejects_zero_io_limits() {
+        assert!(PeerTcpRuntime::new(7, 2, 0, 128).is_err());
+        assert!(PeerTcpRuntime::new(7, 2, 128, 0).is_err());
+    }
+}
