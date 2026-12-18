@@ -122,6 +122,11 @@ impl SyncRetryPolicy {
             .map(|next_attempt| (next_attempt, self.delay_before_retry_ms(failed_attempt)))
     }
 
+    /// Whether a retry schedule is available for this failure.
+    pub fn has_retry_schedule(&self, failed_attempt: u32, failure: SyncFailureKind) -> bool {
+        self.retry_schedule_for_failure(failed_attempt, failure).is_some()
+    }
+
     /// Return the backoff delay when this failure is eligible for a retry.
     ///
     /// The failed attempt number is also the retry number: after attempt 1
@@ -304,6 +309,11 @@ mod tests {
     fn retry_policy_combines_failure_kind_and_attempt_budget() {
         let policy = SyncRetryPolicy::new(3, 50, 200).unwrap();
         assert!(policy.should_retry_failure(1, SyncFailureKind::Transient));
+        assert!(policy.has_retry_schedule(1, SyncFailureKind::Transient));
+        assert!(!policy.has_retry_schedule(3, SyncFailureKind::Transient));
+        assert!(!policy.has_retry_schedule(1, SyncFailureKind::InvalidData));
+        assert!(!policy.has_retry_schedule(1, SyncFailureKind::Unavailable));
+
         assert!(!policy.should_retry_failure(3, SyncFailureKind::Transient));
         assert!(!policy.should_retry_failure(1, SyncFailureKind::InvalidData));
         assert!(!policy.should_retry_failure(1, SyncFailureKind::Unavailable));
