@@ -67,6 +67,14 @@ pub struct SyncRetryPolicy {
     pub max_delay_ms: u64,
 }
 
+/// Reasons a classified retry request cannot be scheduled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyncRetryRejection {
+    NonRetryableFailure,
+    InvalidAttemptNumber,
+    AttemptBudgetExhausted,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SyncRetryPolicyError {
     ZeroAttempts,
@@ -125,6 +133,27 @@ impl SyncRetryPolicy {
     /// Whether a retry schedule is available for this failure.
     pub fn has_retry_schedule(&self, failed_attempt: u32, failure: SyncFailureKind) -> bool {
         self.retry_schedule_for_failure(failed_attempt, failure).is_some()
+    }
+
+    /// Return the retry schedule or the reason it was rejected.
+    pub fn retry_decision(
+        &self,
+        failed_attempt: u32,
+        failure: SyncFailureKind,
+    ) -> Result<(u32, u64), SyncRetryRejection> {
+        if !failure.is_retryable() {
+            return Err(SyncRetryRejection::NonRetryableFailure);
+        }
+        if failed_attempt == 0 {
+            return Err(SyncRetryRejection::InvalidAttemptNumber);
+        }
+        if failed_attempt >= self.max_attempts {
+            return Err(SyncRetryRejection::AttemptBudgetExhausted);
+        }
+        Ok((
+            failed_attempt.saturating_add(1),
+            self.delay_before_retry_ms(failed_attempt),
+        ))
     }
 
     /// Return the backoff delay when this failure is eligible for a retry.
@@ -309,6 +338,22 @@ mod tests {
     fn retry_policy_combines_failure_kind_and_attempt_budget() {
         let policy = SyncRetryPolicy::new(3, 50, 200).unwrap();
         assert!(policy.should_retry_failure(1, SyncFailureKind::Transient));
+        assert_eq!(
+            policy.retry_decision(1, SyncFailureKind::Transient),
+            Ok((2, 50))
+        );
+        assert_eq!(
+            policy.retry_decision(0, SyncFailureKind::Transient),
+            Err(SyncRetryRejection::InvalidAttemptNumber)
+        );
+        assert_eq!(
+            policy.retry_decision(3, SyncFailureKind::Transient),
+            Err(SyncRetryRejection::AttemptBudgetExhausted)
+        );
+        assert_eq!(
+            policy.retry_decision(1, SyncFailureKind::InvalidData),
+            Err(SyncRetryRejection::NonRetryableFailure)
+        );
         assert!(policy.has_retry_schedule(1, SyncFailureKind::Transient));
         assert!(!policy.has_retry_schedule(3, SyncFailureKind::Transient));
         assert!(!policy.has_retry_schedule(1, SyncFailureKind::InvalidData));
