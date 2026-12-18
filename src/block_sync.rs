@@ -529,6 +529,7 @@ pub enum HeaderBatchError {
     ResponseExceedsLimit,
     FirstHeaderDoesNotExtendLocator,
     HeadersAreNotContiguous,
+    DuplicateHeaderIdentifier,
 }
 
 impl Default for HeaderSyncLimits {
@@ -604,10 +605,22 @@ impl HeaderSyncLimits {
         F: Fn(&BlockHeader) -> Hash256,
     {
         self.validate_batch(locator_tip, headers)?;
-        for pair in headers.windows(2) {
-            if pair[1].previous_block_hash != header_id(&pair[0]) {
+        let mut seen = Vec::with_capacity(headers.len());
+        for (position, header) in headers.iter().enumerate() {
+            let id = header_id(header);
+            // A response must move strictly forward from its anchor. Reject
+            // repeated identifiers (including the anchor) to prevent cycles.
+            if id == *locator_tip || seen.contains(&id) {
+                return Err(HeaderBatchError::DuplicateHeaderIdentifier);
+            }
+            if position == 0 {
+                if header.previous_block_hash != *locator_tip {
+                    return Err(HeaderBatchError::FirstHeaderDoesNotExtendLocator);
+                }
+            } else if header.previous_block_hash != seen[position - 1] {
                 return Err(HeaderBatchError::HeadersAreNotContiguous);
             }
+            seen.push(id);
         }
         Ok(())
     }
@@ -827,6 +840,25 @@ mod tests {
         assert_eq!(
             limits.validate_batch_linkage(&[9; 32], &[first, disconnected], id),
             Err(HeaderBatchError::HeadersAreNotContiguous)
+        );
+    }
+
+    #[test]
+    fn rejects_header_batches_that_repeat_the_anchor_or_an_identifier() {
+        let limits = HeaderSyncLimits::new(4).unwrap();
+        let first = header([9; 32]);
+        let second = header([1; 32]);
+        let id = |h: &BlockHeader| {
+            if h.previous_block_hash == [9; 32] { [1; 32] }
+            else { [9; 32] }
+        };
+        assert_eq!(
+            limits.validate_batch_linkage(&[9; 32], &[first.clone()], id),
+            Err(HeaderBatchError::DuplicateHeaderIdentifier)
+        );
+        assert_eq!(
+            limits.validate_batch_linkage(&[9; 32], &[first, second], id),
+            Err(HeaderBatchError::DuplicateHeaderIdentifier)
         );
     }
 
