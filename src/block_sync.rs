@@ -102,6 +102,16 @@ impl SyncRetryPolicy {
         failure.is_retryable() && self.should_retry(failed_attempt)
     }
 
+    /// Return the one-based attempt number for the next retry, if permitted.
+    pub fn next_attempt_for_failure(
+        &self,
+        failed_attempt: u32,
+        failure: SyncFailureKind,
+    ) -> Option<u32> {
+        self.should_retry_failure(failed_attempt, failure)
+            .then(|| failed_attempt.saturating_add(1))
+    }
+
     /// Return the backoff delay when this failure is eligible for a retry.
     ///
     /// The failed attempt number is also the retry number: after attempt 1
@@ -111,8 +121,8 @@ impl SyncRetryPolicy {
         failed_attempt: u32,
         failure: SyncFailureKind,
     ) -> Option<u64> {
-        self.should_retry_failure(failed_attempt, failure)
-            .then(|| self.delay_before_retry_ms(failed_attempt))
+        self.next_attempt_for_failure(failed_attempt, failure)
+            .map(|_| self.delay_before_retry_ms(failed_attempt))
     }
 
     /// Delay before the next attempt; retry number 1 gets the initial delay.
@@ -287,6 +297,11 @@ mod tests {
         assert!(!policy.should_retry_failure(3, SyncFailureKind::Transient));
         assert!(!policy.should_retry_failure(1, SyncFailureKind::InvalidData));
         assert!(!policy.should_retry_failure(1, SyncFailureKind::Unavailable));
+        assert_eq!(policy.next_attempt_for_failure(1, SyncFailureKind::Transient), Some(2));
+        assert_eq!(policy.next_attempt_for_failure(2, SyncFailureKind::Transient), Some(3));
+        assert_eq!(policy.next_attempt_for_failure(3, SyncFailureKind::Transient), None);
+        assert_eq!(policy.next_attempt_for_failure(1, SyncFailureKind::InvalidData), None);
+        assert_eq!(policy.next_attempt_for_failure(1, SyncFailureKind::Unavailable), None);
         assert_eq!(policy.retry_delay_for_failure(1, SyncFailureKind::Transient), Some(50));
         assert_eq!(policy.retry_delay_for_failure(2, SyncFailureKind::Transient), Some(100));
         assert_eq!(policy.retry_delay_for_failure(3, SyncFailureKind::Transient), None);
