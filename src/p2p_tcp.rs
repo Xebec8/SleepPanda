@@ -15,6 +15,8 @@ pub enum PeerTcpError {
     Io(io::Error),
     Connection(PeerConnectionError),
     Disconnected,
+    /// Nonblocking socket has no data or capacity available yet.
+    WouldBlock,
 }
 
 impl From<io::Error> for PeerTcpError {
@@ -119,6 +121,9 @@ impl PeerTcpStream {
                 Ok(0) => return Err(PeerTcpError::Disconnected),
                 Ok(count) => return Ok(connection.receive(&buffer[..count])?),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    return Err(PeerTcpError::WouldBlock);
+                }
                 Err(error) => return Err(PeerTcpError::Io(error)),
             }
         }
@@ -144,6 +149,9 @@ impl PeerTcpStream {
                     return Ok(written);
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    return Err(PeerTcpError::WouldBlock);
+                }
                 Err(error) => return Err(PeerTcpError::Io(error)),
             }
         }
