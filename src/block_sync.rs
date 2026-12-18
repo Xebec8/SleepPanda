@@ -7,6 +7,7 @@
 
 use crate::header::BlockHeader;
 use crate::block::Block;
+use crate::block_index::{BlockIndexError, BranchBlockIndex};
 use crate::pow::Hash256;
 use crate::pow_engine::PowEngine;
 use crate::transaction::Transaction;
@@ -211,6 +212,7 @@ pub enum BlockBatchError {
     DuplicateBlockIdentifier,
     UnrequestedBlock,
     DuplicateResponseBlock,
+    BlockIndex(BlockIndexError),
 }
 
 impl Default for BlockDownloadLimits {
@@ -263,6 +265,20 @@ impl BlockDownloadLimits {
             }
         }
         Ok(())
+    }
+
+    /// Plan a bounded body request for the exact indexed branch after a common block.
+    /// Hashes are returned oldest-first so the caller can process bodies in chain order.
+    pub fn request_after_common_block(
+        &self,
+        index: &BranchBlockIndex,
+        common_hash: &[u8; 32],
+        branch_tip_hash: &[u8; 32],
+    ) -> Result<BlockBatchRequest, BlockBatchError> {
+        let block_ids = index
+            .block_hashes_after(common_hash, branch_tip_hash, self.max_blocks_per_request)
+            .map_err(BlockBatchError::BlockIndex)?;
+        self.request(&block_ids)
     }
 
     /// Build a request from unique identifiers within the configured bound.
