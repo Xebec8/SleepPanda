@@ -112,6 +112,16 @@ impl SyncRetryPolicy {
             .then(|| failed_attempt.saturating_add(1))
     }
 
+    /// Return the next retry's attempt number and backoff delay together.
+    pub fn retry_schedule_for_failure(
+        &self,
+        failed_attempt: u32,
+        failure: SyncFailureKind,
+    ) -> Option<(u32, u64)> {
+        self.next_attempt_for_failure(failed_attempt, failure)
+            .map(|next_attempt| (next_attempt, self.delay_before_retry_ms(failed_attempt)))
+    }
+
     /// Return the backoff delay when this failure is eligible for a retry.
     ///
     /// The failed attempt number is also the retry number: after attempt 1
@@ -297,6 +307,19 @@ mod tests {
         assert!(!policy.should_retry_failure(3, SyncFailureKind::Transient));
         assert!(!policy.should_retry_failure(1, SyncFailureKind::InvalidData));
         assert!(!policy.should_retry_failure(1, SyncFailureKind::Unavailable));
+        assert_eq!(
+            policy.retry_schedule_for_failure(1, SyncFailureKind::Transient),
+            Some((2, 50))
+        );
+        assert_eq!(
+            policy.retry_schedule_for_failure(2, SyncFailureKind::Transient),
+            Some((3, 100))
+        );
+        assert_eq!(policy.retry_schedule_for_failure(3, SyncFailureKind::Transient), None);
+        assert_eq!(
+            policy.retry_schedule_for_failure(1, SyncFailureKind::InvalidData),
+            None
+        );
         assert_eq!(policy.next_attempt_for_failure(1, SyncFailureKind::Transient), Some(2));
         assert_eq!(policy.next_attempt_for_failure(2, SyncFailureKind::Transient), Some(3));
         assert_eq!(policy.next_attempt_for_failure(3, SyncFailureKind::Transient), None);
