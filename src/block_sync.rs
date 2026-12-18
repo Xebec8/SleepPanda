@@ -93,6 +93,15 @@ impl SyncRetryPolicy {
         failed_attempt > 0 && failed_attempt < self.max_attempts
     }
 
+    /// Retry only when the failure is transient and budget remains.
+    pub fn should_retry_failure(
+        &self,
+        failed_attempt: u32,
+        failure: SyncFailureKind,
+    ) -> bool {
+        failure.is_retryable() && self.should_retry(failed_attempt)
+    }
+
     /// Delay before the next attempt; retry number 1 gets the initial delay.
     pub fn delay_before_retry_ms(&self, retry_number: u32) -> u64 {
         if retry_number == 0 {
@@ -247,6 +256,15 @@ mod tests {
         assert_eq!(policy.delay_before_retry_ms(2), 200);
         assert_eq!(policy.delay_before_retry_ms(3), 350);
         assert_eq!(policy.delay_before_retry_ms(20), 350);
+    }
+
+    #[test]
+    fn retry_policy_combines_failure_kind_and_attempt_budget() {
+        let policy = SyncRetryPolicy::new(3, 50, 200).unwrap();
+        assert!(policy.should_retry_failure(1, SyncFailureKind::Transient));
+        assert!(!policy.should_retry_failure(3, SyncFailureKind::Transient));
+        assert!(!policy.should_retry_failure(1, SyncFailureKind::InvalidData));
+        assert!(!policy.should_retry_failure(1, SyncFailureKind::Unavailable));
     }
 
     #[test]
