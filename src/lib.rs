@@ -29,6 +29,7 @@ pub mod mining_template;
 pub mod node_chainstate;
 pub mod pow;
 pub mod pow_engine;
+pub mod p2p_message;
 pub mod p2p_transport;
 pub mod randomx;
 pub mod randomx_config;
