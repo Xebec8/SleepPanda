@@ -106,8 +106,8 @@ impl PeerTcpStream {
 
     /// Read at most buffer.len() bytes and feed them to the peer connection.
     /// Returns application messages. A zero-byte read means orderly EOF and
-    /// is reported as Disconnected; WouldBlock remains an I/O error so callers
-    /// can distinguish it from a successful read with no data.
+    /// is reported as Disconnected; WouldBlock is reported distinctly so callers
+    /// can retry without treating the peer as disconnected.
     pub fn read_once(
         &mut self,
         connection: &mut PeerConnection,
