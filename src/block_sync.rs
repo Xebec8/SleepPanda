@@ -36,6 +36,61 @@ pub fn accept_side_branch_and_reorganize<E: PowEngine>(
     Ok((connected, reorganization))
 }
 
+
+/// Transport-neutral retry bounds for a peer request.
+///
+/// `failed_attempt` is one-based (the initial request is attempt 1). The
+/// policy caps both the number of attempts and the exponential delay so a
+/// peer adapter cannot retry indefinitely or overflow its delay calculation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SyncRetryPolicy {
+    pub max_attempts: u32,
+    pub initial_delay_ms: u64,
+    pub max_delay_ms: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyncRetryPolicyError {
+    ZeroAttempts,
+    MaxDelayBelowInitialDelay,
+}
+
+impl SyncRetryPolicy {
+    pub fn new(
+        max_attempts: u32,
+        initial_delay_ms: u64,
+        max_delay_ms: u64,
+    ) -> Result<Self, SyncRetryPolicyError> {
+        if max_attempts == 0 {
+            return Err(SyncRetryPolicyError::ZeroAttempts);
+        }
+        if max_delay_ms < initial_delay_ms {
+            return Err(SyncRetryPolicyError::MaxDelayBelowInitialDelay);
+        }
+        Ok(Self { max_attempts, initial_delay_ms, max_delay_ms })
+    }
+
+    /// Whether another request attempt is permitted after this failure.
+    pub fn should_retry(&self, failed_attempt: u32) -> bool {
+        failed_attempt > 0 && failed_attempt < self.max_attempts
+    }
+
+    /// Delay before the next attempt; retry number 1 gets the initial delay.
+    pub fn delay_before_retry_ms(&self, retry_number: u32) -> u64 {
+        if retry_number == 0 {
+            return 0;
+        }
+        let mut delay = self.initial_delay_ms;
+        for _ in 1..retry_number {
+            delay = delay.saturating_mul(2).min(self.max_delay_ms);
+            if delay == self.max_delay_ms {
+                break;
+            }
+        }
+        delay.min(self.max_delay_ms)
+    }
+}
+
 /// Default upper bound for headers requested in one batch.
 pub const DEFAULT_MAX_HEADERS_PER_REQUEST: usize = 2_000;
 
@@ -137,6 +192,29 @@ mod tests {
             target: [3; 32],
             nonce: 0,
         }
+    }
+
+    #[test]
+    fn retry_policy_bounds_attempts_and_exponential_delay() {
+        let policy = SyncRetryPolicy::new(4, 100, 350).unwrap();
+        assert!(policy.should_retry(1));
+        assert!(policy.should_retry(3));
+        assert!(!policy.should_retry(4));
+        assert!(!policy.should_retry(0));
+        assert_eq!(policy.delay_before_retry_ms(0), 0);
+        assert_eq!(policy.delay_before_retry_ms(1), 100);
+        assert_eq!(policy.delay_before_retry_ms(2), 200);
+        assert_eq!(policy.delay_before_retry_ms(3), 350);
+        assert_eq!(policy.delay_before_retry_ms(20), 350);
+    }
+
+    #[test]
+    fn retry_policy_rejects_invalid_bounds() {
+        assert_eq!(SyncRetryPolicy::new(0, 100, 200), Err(SyncRetryPolicyError::ZeroAttempts));
+        assert_eq!(
+            SyncRetryPolicy::new(2, 200, 100),
+            Err(SyncRetryPolicyError::MaxDelayBelowInitialDelay)
+        );
     }
 
     #[test]
