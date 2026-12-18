@@ -3950,6 +3950,54 @@ mod tests {
     }
 
     #[test]
+    fn block_sync_coordinator_rejects_invalid_side_branch_without_reorganizing() {
+        struct NoncePow;
+        impl crate::pow_engine::PowEngine for NoncePow {
+            type Error = std::convert::Infallible;
+            fn hash(&self, _key: &[u8], input: &[u8]) -> Result<[u8; 32], Self::Error> {
+                let nonce = u64::from_le_bytes(input[108..116].try_into().unwrap());
+                Ok([nonce as u8; 32])
+            }
+        }
+
+        let root = root();
+        let mut node = mempool_test_node(&root);
+        let genesis = *node.active_tip();
+        node.block_store.put_block(&genesis.hash, &genesis_block(), limits()).unwrap();
+
+        let invalid_tx = Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: crate::block_transactions::COINBASE_NULL_OUTPOINT,
+                unlocking_data: vec![],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput { value: 500_000_000, locking_script: vec![0x51] }],
+            lock_time: 9,
+        };
+        let invalid_header = BlockHeader {
+            version: 1,
+            previous_block_hash: genesis.hash,
+            // Deliberately mismatch the transaction merkle root.
+            transaction_merkle_root: [0x55; 32],
+            timestamp: genesis.timestamp + 1,
+            target: [0xff; 32],
+            nonce: 2,
+        };
+        let initial_tip = *node.active_tip();
+        let result = crate::block_sync::accept_side_branch_and_reorganize(
+            &mut node, &NoncePow, &invalid_header, &[invalid_tx], invalid_header.timestamp,
+        );
+
+        assert!(result.is_err(), "malformed side-branch block must be rejected");
+        assert_eq!(*node.active_tip(), initial_tip);
+        assert!(node.index().get(&[2; 32]).is_none());
+        assert!(node.block_store.get_block(&[2; 32], limits()).is_err());
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn side_branch_admission_reconstructs_parent_state_and_preserves_active_chainstate() {
         struct NoncePow;
         impl crate::pow_engine::PowEngine for NoncePow {
