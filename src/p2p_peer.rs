@@ -1,0 +1,248 @@
+//! Socket-adapter-facing peer connection lifecycle.
+//!
+//! Combines a protocol session with bounded ordered output. The networking
+//! runtime remains responsible for accepting sockets, reads, writes, and
+//! readiness notifications; this type owns protocol and queue state.
+
+use crate::p2p_handshake::{HandshakeState, PeerHandshakeConfig};
+use crate::p2p_message::PeerMessage;
+use crate::p2p_session::{PeerSession, PeerSessionConfig, PeerSessionError};
+use crate::p2p_write_queue::{PeerWriteQueue, PeerWriteQueueError};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeerConnectionState {
+    Handshaking,
+    Established,
+    Closed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeerConnectionError {
+    Session(PeerSessionError),
+    WriteQueue(PeerWriteQueueError),
+    NotStarted,
+    AlreadyStarted,
+    NotEstablished,
+    Closed,
+}
+
+pub struct PeerConnection {
+    session: PeerSession,
+    writes: PeerWriteQueue,
+    started: bool,
+    closed: bool,
+}
+
+impl PeerConnection {
+    pub fn new(
+        session_config: PeerSessionConfig,
+        handshake_config: PeerHandshakeConfig,
+        max_queued_bytes: usize,
+    ) -> Result<Self, PeerConnectionError> {
+        let session = PeerSession::new(session_config, handshake_config)
+            .map_err(PeerConnectionError::Session)?;
+        let writes = PeerWriteQueue::new(max_queued_bytes)
+            .map_err(PeerConnectionError::WriteQueue)?;
+        Ok(Self { session, writes, started: false, closed: false })
+    }
+
+    pub fn state(&self) -> PeerConnectionState {
+        if self.closed || self.session.state() == HandshakeState::Failed {
+            PeerConnectionState::Closed
+        } else if self.session.state() == HandshakeState::Established {
+            PeerConnectionState::Established
+        } else {
+            PeerConnectionState::Handshaking
+        }
+    }
+
+    pub fn peer_nonce(&self) -> Option<u64> {
+        self.session.peer_nonce()
+    }
+
+    /// Start the protocol and queue the initial Version frame.
+    pub fn start(&mut self) -> Result<(), PeerConnectionError> {
+        self.ensure_open()?;
+        if self.started {
+            return Err(PeerConnectionError::AlreadyStarted);
+        }
+        let frame = match self.session.start() {
+            Ok(frame) => frame,
+            Err(error) => return self.fail(PeerConnectionError::Session(error)),
+        };
+        if let Err(error) = self.writes.enqueue_batch(vec![frame]) {
+            return self.fail(PeerConnectionError::WriteQueue(error));
+        }
+        self.started = true;
+        Ok(())
+    }
+
+    /// Process received stream bytes and queue any handshake responses.
+    /// Application messages are returned to the caller for dispatch.
+    pub fn receive(&mut self, bytes: &[u8]) -> Result<Vec<PeerMessage>, PeerConnectionError> {
+        self.ensure_started()?;
+        let output = match self.session.feed(bytes) {
+            Ok(output) => output,
+            Err(error) => return self.fail(PeerConnectionError::Session(error)),
+        };
+        if let Err(error) = self.writes.enqueue_batch(output.outbound_frames) {
+            return self.fail(PeerConnectionError::WriteQueue(error));
+        }
+        Ok(output.application_messages)
+    }
+
+    /// Queue one application message for transmission.
+    pub fn send(&mut self, message: &PeerMessage) -> Result<(), PeerConnectionError> {
+        self.ensure_started()?;
+        if self.state() != PeerConnectionState::Established {
+            return Err(PeerConnectionError::NotEstablished);
+        }
+        let frame = match self.session.send(message) {
+            Ok(frame) => frame,
+            Err(error) => return self.fail(PeerConnectionError::Session(error)),
+        };
+        if let Err(error) = self.writes.enqueue_batch(vec![frame]) {
+            return self.fail(PeerConnectionError::WriteQueue(error));
+        }
+        Ok(())
+    }
+
+    /// Borrow the next contiguous bytes to pass to a nonblocking socket write.
+    pub fn pending_write(&self, max_bytes: usize) -> Option<&[u8]> {
+        if self.closed { None } else { self.writes.pending_chunk(max_bytes) }
+    }
+
+    /// Account for bytes successfully accepted by the socket.
+    pub fn record_written(&mut self, written: usize) -> Result<(), PeerConnectionError> {
+        self.ensure_open()?;
+        if let Err(error) = self.writes.advance_written(written) {
+            return self.fail(PeerConnectionError::WriteQueue(error));
+        }
+        Ok(())
+    }
+
+    /// Close the logical connection and discard unsent output.
+    pub fn close(&mut self) {
+        self.closed = true;
+        self.writes.clear();
+    }
+
+    pub fn queued_bytes(&self) -> usize {
+        self.writes.queued_bytes()
+    }
+
+    pub fn remaining_write_capacity(&self) -> usize {
+        self.writes.remaining_capacity()
+    }
+
+    fn ensure_open(&self) -> Result<(), PeerConnectionError> {
+        if self.closed || self.session.state() == HandshakeState::Failed {
+            Err(PeerConnectionError::Closed)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn ensure_started(&self) -> Result<(), PeerConnectionError> {
+        self.ensure_open()?;
+        if !self.started { Err(PeerConnectionError::NotStarted) } else { Ok(()) }
+    }
+
+    fn fail<T>(&mut self, error: PeerConnectionError) -> Result<T, PeerConnectionError> {
+        self.closed = true;
+        self.writes.clear();
+        Err(error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::p2p_handshake::PeerHandshakeConfig;
+    use crate::p2p_message::{PeerMessageKind};
+    use crate::p2p_session::PeerSessionConfig;
+    use crate::p2p_transport::FrameLimits;
+    use crate::p2p_message::PeerMessageLimits;
+
+    fn config() -> PeerSessionConfig {
+        PeerSessionConfig::new(
+            FrameLimits::new(128).unwrap(),
+            PeerMessageLimits::new(1, 125).unwrap(),
+        ).unwrap()
+    }
+
+    fn handshake(nonce: u64) -> PeerHandshakeConfig {
+        PeerHandshakeConfig { network_id: *b"SPND", local_nonce: nonce }
+    }
+
+    fn establish_pair() -> (PeerConnection, PeerConnection) {
+        let mut left = PeerConnection::new(config(), handshake(11), 1024).unwrap();
+        let mut right = PeerConnection::new(config(), handshake(22), 1024).unwrap();
+        left.start().unwrap();
+        right.start().unwrap();
+
+        let left_version = left.pending_write(1024).unwrap().to_vec();
+        let right_version = right.pending_write(1024).unwrap().to_vec();
+        left.record_written(left_version.len()).unwrap();
+        right.record_written(right_version.len()).unwrap();
+
+        left.receive(&right_version).unwrap();
+        right.receive(&left_version).unwrap();
+
+        let left_verack = left.pending_write(1024).unwrap().to_vec();
+        let right_verack = right.pending_write(1024).unwrap().to_vec();
+        left.record_written(left_verack.len()).unwrap();
+        right.record_written(right_verack.len()).unwrap();
+        left.receive(&right_verack).unwrap();
+        right.receive(&left_verack).unwrap();
+        (left, right)
+    }
+
+    #[test]
+    fn connection_queues_handshake_and_dispatches_application_messages() {
+        let (mut left, mut right) = establish_pair();
+        assert_eq!(left.state(), PeerConnectionState::Established);
+        assert_eq!(right.state(), PeerConnectionState::Established);
+
+        left.send(&PeerMessage { kind: PeerMessageKind::Ping, payload: b"hi".to_vec() }).unwrap();
+        let frame = left.pending_write(1024).unwrap().to_vec();
+        left.record_written(frame.len()).unwrap();
+        let received = right.receive(&frame).unwrap();
+        assert_eq!(received.len(), 1);
+        assert_eq!(received[0].kind, PeerMessageKind::Ping);
+        assert_eq!(received[0].payload, b"hi");
+    }
+
+    #[test]
+    fn partial_writes_preserve_frame_order() {
+        let (mut left, _) = establish_pair();
+        left.send(&PeerMessage { kind: PeerMessageKind::Ping, payload: vec![1] }).unwrap();
+        left.send(&PeerMessage { kind: PeerMessageKind::Pong, payload: vec![2] }).unwrap();
+
+        let first_chunk = left.pending_write(2).unwrap().to_vec();
+        left.record_written(first_chunk.len()).unwrap();
+        assert!(!left.pending_write(1024).unwrap().is_empty());
+    }
+
+    #[test]
+    fn bounded_queue_failure_closes_connection() {
+        let mut peer = PeerConnection::new(config(), handshake(1), 1).unwrap();
+        assert_eq!(
+            peer.start(),
+            Err(PeerConnectionError::WriteQueue(PeerWriteQueueError::CapacityExceeded))
+        );
+        assert_eq!(peer.state(), PeerConnectionState::Closed);
+        assert_eq!(peer.pending_write(8), None);
+    }
+
+    #[test]
+    fn rejects_receive_before_start_and_clears_on_close() {
+        let mut peer = PeerConnection::new(config(), handshake(1), 1024).unwrap();
+        assert_eq!(peer.receive(&[]), Err(PeerConnectionError::NotStarted));
+        peer.start().unwrap();
+        peer.close();
+        assert_eq!(peer.state(), PeerConnectionState::Closed);
+        assert_eq!(peer.pending_write(16), None);
+        assert_eq!(peer.record_written(1), Err(PeerConnectionError::Closed));
+    }
+}
