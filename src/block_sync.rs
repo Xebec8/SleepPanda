@@ -395,6 +395,66 @@ impl BlockDownloadLimits {
     }
 }
 
+/// Maximum number of block identifiers accepted in a peer locator.
+pub const DEFAULT_MAX_BLOCK_LOCATOR_ENTRIES: usize = 128;
+
+/// Bounds an untrusted peer's common-ancestor locator before index traversal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockLocatorLimits {
+    pub max_entries: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockLocatorError {
+    ZeroEntryLimit,
+    EmptyLocator,
+    LocatorExceedsLimit,
+    DuplicateLocatorEntry,
+    BlockIndex(BlockIndexError),
+}
+
+impl Default for BlockLocatorLimits {
+    fn default() -> Self {
+        Self { max_entries: DEFAULT_MAX_BLOCK_LOCATOR_ENTRIES }
+    }
+}
+
+impl BlockLocatorLimits {
+    pub fn new(max_entries: usize) -> Result<Self, BlockLocatorError> {
+        if max_entries == 0 {
+            return Err(BlockLocatorError::ZeroEntryLimit);
+        }
+        Ok(Self { max_entries })
+    }
+
+    /// Find the highest common block on a local branch after bounding and
+    /// validating the peer-provided locator. Locator order is not trusted.
+    pub fn find_common_block(
+        &self,
+        index: &BranchBlockIndex,
+        local_tip: &Hash256,
+        peer_locator: &[Hash256],
+    ) -> Result<Option<crate::block_index::IndexedBlock>, BlockLocatorError> {
+        if self.max_entries == 0 {
+            return Err(BlockLocatorError::ZeroEntryLimit);
+        }
+        if peer_locator.is_empty() {
+            return Err(BlockLocatorError::EmptyLocator);
+        }
+        if peer_locator.len() > self.max_entries {
+            return Err(BlockLocatorError::LocatorExceedsLimit);
+        }
+        for (position, hash) in peer_locator.iter().enumerate() {
+            if peer_locator[..position].contains(hash) {
+                return Err(BlockLocatorError::DuplicateLocatorEntry);
+            }
+        }
+        index
+            .find_common_block(local_tip, peer_locator)
+            .map_err(BlockLocatorError::BlockIndex)
+    }
+}
+
 /// Default upper bound for headers requested in one batch.
 pub const DEFAULT_MAX_HEADERS_PER_REQUEST: usize = 2_000;
 
