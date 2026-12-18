@@ -334,6 +334,30 @@ impl BlockDownloadLimits {
         Ok(ordered)
     }
 
+    /// Return requested identifiers omitted from a valid partial response.
+    ///
+    /// The result preserves request order, so callers can directly construct a
+    /// follow-up batch without changing the original branch processing order.
+    pub fn missing_response_ids<F>(
+        &self,
+        request: &BlockBatchRequest,
+        blocks: &[Block],
+        block_id: F,
+    ) -> Result<Vec<Hash256>, BlockBatchError>
+    where
+        F: Fn(&Block) -> Hash256,
+    {
+        self.validate_response(request, blocks, &block_id)?;
+        Ok(request
+            .block_ids
+            .iter()
+            .filter(|requested_id| {
+                !blocks.iter().any(|block| block_id(block) == **requested_id)
+            })
+            .copied()
+            .collect())
+    }
+
     /// Build a request from unique identifiers within the configured bound.
     pub fn request(&self, block_ids: &[Hash256]) -> Result<BlockBatchRequest, BlockBatchError> {
         if self.max_blocks_per_request == 0 {
