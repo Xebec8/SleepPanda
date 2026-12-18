@@ -427,6 +427,27 @@ impl BlockLocatorLimits {
         Ok(Self { max_entries })
     }
 
+    /// Build a bounded locator for a locally indexed tip.
+    ///
+    /// The index supplies the compact newest-first ancestry walk; this limit
+    /// also constrains what a peer adapter emits on the wire.
+    pub fn local_locator(
+        &self,
+        index: &BranchBlockIndex,
+        local_tip: &Hash256,
+    ) -> Result<Vec<Hash256>, BlockLocatorError> {
+        if self.max_entries == 0 {
+            return Err(BlockLocatorError::ZeroEntryLimit);
+        }
+        let locator = index
+            .block_locator(local_tip)
+            .map_err(BlockLocatorError::BlockIndex)?;
+        if locator.len() > self.max_entries {
+            return Err(BlockLocatorError::LocatorExceedsLimit);
+        }
+        Ok(locator)
+    }
+
     /// Find the highest common block on a local branch after bounding and
     /// validating the peer-provided locator. Locator order is not trusted.
     pub fn find_common_block(
