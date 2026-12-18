@@ -230,6 +230,40 @@ mod tests {
     }
 
     #[test]
+    fn nonblocking_accept_pump_handles_empty_and_pending_listener() {
+        let listener = PeerTcpListener::bind(
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), true,
+        ).unwrap();
+        let mut runtime = PeerTcpRuntime::new(7, 2, 256, 256).unwrap();
+        assert_eq!(runtime.accept_one(&listener, connection(11)).unwrap(), None);
+
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let id = runtime.accept_one(&listener, connection(12)).unwrap().unwrap();
+        assert_eq!(runtime.len(), 1);
+        assert_eq!(runtime.peer_manager().direction(id), Some(PeerDirection::Inbound));
+        assert!(runtime.flush_peer_once(id).unwrap() > 0);
+        drop(client);
+        runtime.disconnect(id);
+    }
+
+    #[test]
+    fn outbound_connect_registers_nonblocking_peer() {
+        let listener = PeerTcpListener::bind(
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), false,
+        ).unwrap();
+        let mut runtime = PeerTcpRuntime::new(7, 2, 256, 256).unwrap();
+        let id = runtime.connect_outbound(
+            listener.local_addr().unwrap(),
+            Duration::from_secs(1),
+            connection(13),
+        ).unwrap();
+        let (_accepted, _) = listener.accept().unwrap();
+        assert_eq!(runtime.peer_manager().direction(id), Some(PeerDirection::Outbound));
+        assert!(runtime.flush_peer_once(id).unwrap() > 0);
+        runtime.disconnect(id);
+    }
+
+    #[test]
     fn would_block_does_not_disconnect_peer() {
         let listener = PeerTcpListener::bind(
             SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), false,
