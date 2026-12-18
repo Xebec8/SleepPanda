@@ -158,6 +158,22 @@ impl HeaderSyncLimits {
         Ok(())
     }
 
+    /// Return the locator for the next request after validating the response.
+    /// Empty batches keep the locator unchanged; non-empty batches advance it
+    /// to the final header ID. Header IDs and consensus checks are caller-owned.
+    pub fn next_locator<F>(
+        &self,
+        locator_tip: &Hash256,
+        headers: &[BlockHeader],
+        header_id: F,
+    ) -> Result<Hash256, HeaderBatchError>
+    where
+        F: Fn(&BlockHeader) -> Hash256,
+    {
+        self.validate_batch_linkage(locator_tip, headers, &header_id)?;
+        Ok(headers.last().map(header_id).unwrap_or(*locator_tip))
+    }
+
     /// Validate parent linkage throughout a batch using caller-computed header IDs.
     /// Consensus rules (proof of work, difficulty, timestamps) remain caller-owned.
     pub fn validate_batch_linkage<F>(
@@ -270,6 +286,16 @@ mod tests {
             limits.validate_batch_linkage(&[9; 32], &[first, disconnected], id),
             Err(HeaderBatchError::HeadersAreNotContiguous)
         );
+    }
+
+    #[test]
+    fn next_locator_advances_to_last_header_and_stays_put_on_empty_batch() {
+        let limits = HeaderSyncLimits::new(3).unwrap();
+        let first = header([9; 32]);
+        let second = header([1; 32]);
+        let id = |h: &BlockHeader| if h.previous_block_hash == [9; 32] { [1; 32] } else { [2; 32] };
+        assert_eq!(limits.next_locator(&[9; 32], &[], id), Ok([9; 32]));
+        assert_eq!(limits.next_locator(&[9; 32], &[first, second], id), Ok([2; 32]));
     }
 
     #[test]
