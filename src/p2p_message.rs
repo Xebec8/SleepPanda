@@ -289,33 +289,29 @@ mod tests {
     fn decoded_headers_validate_contiguous_linkage_before_advancing_locator() {
         let anchor = [1; 32];
         let first = crate::header::BlockHeader {
-            version: 1, previous_block_hash: anchor, transaction_merkle_root: [3; 32],
+            version: 1, previous_block_hash: anchor, transaction_merkle_root: [7; 32],
             timestamp: 4, target: [5; 32], nonce: 6,
         };
         let first_id = [7; 32];
         let second = crate::header::BlockHeader {
-            version: 1, previous_block_hash: first_id, transaction_merkle_root: [8; 32],
+            version: 1, previous_block_hash: first_id, transaction_merkle_root: [11; 32],
             timestamp: 9, target: [5; 32], nonce: 10,
         };
         let payload = HeadersPayload { headers: vec![first, second] };
-        let ids = [first_id, [11; 32]];
-        let mut position = 0usize;
         let next = payload.validate_against(
             &anchor,
             &crate::block_sync::HeaderSyncLimits::new(2).unwrap(),
-            |_| { let id = ids[position]; position += 1; id },
+            |header| header.transaction_merkle_root,
         ).unwrap();
-        assert_eq!(next, ids[1]);
+        assert_eq!(next, [11; 32]);
 
         let mut malformed = payload.clone();
         malformed.headers[1].previous_block_hash = [99; 32];
-        let ids = [first_id, [11; 32]];
-        let mut position = 0usize;
         assert_eq!(
             malformed.validate_against(
                 &anchor,
                 &crate::block_sync::HeaderSyncLimits::new(2).unwrap(),
-                |_| { let id = ids[position]; position += 1; id },
+                |header| header.transaction_merkle_root,
             ),
             Err(crate::block_sync::HeaderBatchError::HeadersAreNotContiguous)
         );
