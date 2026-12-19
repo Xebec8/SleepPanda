@@ -142,5 +142,12 @@ mod tests {
                 transaction_batch_count: 2,
             })
         ));
+        assert!(matches!(
+            validate_batch_cardinality(usize::MAX, 0),
+            Err(NodeChainstateError::DecodedBatchLengthMismatch {
+                block_count: usize::MAX,
+                transaction_batch_count: 0,
+            })
+        ));
     }
 }
