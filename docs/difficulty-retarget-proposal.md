@@ -1,8 +1,12 @@
 # Difficulty retarget boundary proposal
 
-**Status: discussion proposal only; not an approved consensus rule.** This document makes the unresolved Section 11.2 choice concrete. It does not change consensus behavior or authorize a network profile.
+**Status: Option A and its arithmetic package approved by the project owner on 2026-12-19.** This record preserves the decision and implementation mapping. It does not by itself authorize a complete network profile or public network launch.
 
-## Decision required
+## Approved decision
+
+The project owner approved **Option A** and the complete arithmetic package below, including the requirement that timestamps be nondecreasing across every adjacent pair in the sampled branch span. Option B is rejected for v1. The selected rules are normative in Section 11.2 of `consensus-v1-spec.md`.
+
+## Decision record
 
 Choose one complete retarget-boundary convention. The existing prototype implements Option A. Option B is an alternative with exactly one full interval of timestamp gaps before each adjustment.
 
@@ -17,7 +21,7 @@ Choose one complete retarget-boundary convention. The existing prototype impleme
 
 Both options use the candidate's exact parent branch. Neither is implied by median-time-past.
 
-## Proposed arithmetic package (requires separate approval)
+## Approved arithmetic package
 
 For either boundary convention, the following choices must be approved together or replaced explicitly:
 
@@ -31,7 +35,7 @@ For either boundary convention, the following choices must be approved together 
 8. **Timestamp ordering:** sampled timestamps must be nondecreasing along the selected branch. The existing helper checks every adjacent timestamp between the sampled endpoints, not only the endpoints.
 9. **Fork behavior:** sample only ancestors of the candidate's exact parent; never use timestamps from the active tip or another branch.
 
-This package describes the current arithmetic implementation except for the choice between A and B and the explicit consensus decision on nondecreasing timestamps throughout the sampled span. It is a proposal, not a statement that these parameters are frozen. In particular, the current source uses a floor-divided lower clamp bound and floor division for the calculated target.
+This package matches the approved v1 arithmetic implementation. Option A and the nondecreasing timestamp requirement are now frozen v1 consensus rules. In particular, the current source uses a floor-divided lower clamp bound and floor division for the calculated target.
 
 ## Implementation audit (current `main`)
 
@@ -45,29 +49,27 @@ The current implementation was checked against the proposal without selecting ei
 - Before the first boundary, the expected target is inherited unchanged from the parent. At a boundary, absent ancestry or nonmonotonic sampled timestamps fail validation; there is no shortened-window fallback.
 - The v1 header stores a full-width 32-byte target. Compact-target encoding is not part of the approved 116-byte header format; it should not be listed as a missing v1 wire feature.
 
-### Consensus point requiring explicit owner decision
+### Approved timestamp rule
 
-The nondecreasing-timestamp check across *every adjacent block in the retarget sample* is observable consensus behavior in the current code. The approved v1 timestamp rule defines median-time-past and a future-time bound, but does not separately state that each block timestamp must be greater than or equal to its immediate parent's timestamp. Decide whether to retain this additional retarget-window restriction, remove it, or define a different deterministic sampling rule. Do not silently treat the helper's implementation detail as approved consensus.
+The nondecreasing-timestamp check across *every adjacent block in the retarget sample* is observable consensus behavior in the current code. The approved v1 timestamp rule defines median-time-past and a future-time bound, but does not separately state that each block timestamp must be greater than or equal to its immediate parent's timestamp. The project owner explicitly approved retaining this additional retarget-window restriction on 2026-12-19. It is normative for v1; it is not merely an implementation detail.
 
-The current prototype also does not encode Option B. Selecting Option B requires changing the boundary selection and adding independent tests before any network profile can depend on it.
+Option B is rejected for v1; no implementation of it is required.
 
-## Recommendation for review
+## Rejected alternative
 
-Option A is the least disruptive choice because it matches the existing branch-aware prototype and its boundary regression tests. Its trade-off is explicit: the measured timestamp difference spans 2,015 gaps while the denominator represents 2,016 target gaps. This is the established boundary convention used by Bitcoin-style retargeting, but it should be selected only if that one-gap distinction is intentional.
+Option B is not selected for v1. It would move each retarget boundary one candidate block later and would be consensus-incompatible with the approved profile.
 
-Option B makes the measured gap count match the interval, but moves every retarget boundary one candidate block later and changes consensus compatibility. It is not a harmless arithmetic cleanup.
+## Implementation and verification still required
 
-## Required approval
+- [x] Option A; Option B rejected for v1.
+- [x] 60-second spacing and 2,016-block interval.
+- [x] 120,960-second denominator.
+- [x] One-quarter/four-times clamp.
+- [x] Floor division and zero-result rejection.
+- [x] No early retarget; missing sampled history is invalid.
+- [x] Nondecreasing timestamps throughout the sampled branch span.
+- [x] Exact-parent-branch sampling.
+- [ ] Ensure regression tests pin the first two boundaries and a fork-specific boundary.
+- [ ] Publish independent difficulty vectors.
 
-Before implementation is treated as normative, approve or amend each item:
-
-- [ ] Option A or Option B.
-- [ ] 60-second spacing and 2,016-block interval.
-- [ ] 120,960-second denominator.
-- [ ] One-quarter/four-times clamp.
-- [ ] Floor division and zero-result rejection.
-- [ ] No early retarget; missing sampled history is invalid.
-- [ ] Nondecreasing timestamps throughout the sampled branch span.
-- [ ] Exact-parent-branch sampling.
-
-After approval, update the normative specification, encode the selected boundary heights and arithmetic in consensus tests (including the first two boundaries and a fork-specific boundary), and only then mark the difficulty decision resolved. Compact-target encoding and the final network proof-of-work limit remain separate launch gates.
+The normative specification has been updated. The existing prototype already implements Option A and the approved timestamp restriction. The final network proof-of-work limit and RandomX profile remain separate launch gates.
