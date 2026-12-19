@@ -58,6 +58,11 @@ impl TransactionRelayCache {
             peers.remove(&peer_id);
             !peers.is_empty()
         });
+        // Keep the eviction order in sync with the map. If an entry is
+        // re-announced after its last peer disconnects, a stale queue entry
+        // must not evict the newer delivery record prematurely.
+        self.transaction_order
+            .retain(|transaction_id| self.peers_by_transaction.contains_key(transaction_id));
     }
 }
 
@@ -98,6 +103,25 @@ mod relay_cache_tests {
 
         assert!(!cache.contains_peer(&transaction_id, 1));
         assert!(cache.contains_peer(&transaction_id, 2));
+    }
+
+    #[test]
+    fn stale_eviction_order_does_not_drop_reannounced_transaction() {
+        let mut cache = TransactionRelayCache::default();
+        let transaction_id = [9; 32];
+        cache.mark_queued(transaction_id, 1);
+        cache.remove_peer(1);
+        cache.mark_queued(transaction_id, 2);
+
+        for value in 0..SEEN_TRANSACTION_CACHE_CAPACITY {
+            let mut other_id = [0; 32];
+            other_id[..8].copy_from_slice(&(value as u64 + 100).to_le_bytes());
+            cache.mark_queued(other_id, 3);
+        }
+
+        // The re-announced entry is the oldest live transaction and should
+        // be evicted only after exactly one full cache of newer entries.
+        assert!(!cache.contains_peer(&transaction_id, 2));
     }
 
     #[test]
