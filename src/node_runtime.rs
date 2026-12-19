@@ -308,6 +308,8 @@ pub struct TransactionRequestRetryReport {
     pub retried: Vec<(ExpiredTransactionRequest, u64)>,
     /// Expired requests for which no eligible alternate or tracker capacity was available.
     pub unassigned: Vec<ExpiredTransactionRequest>,
+    /// Message-encoding failures that could not be queued.
+    pub encoding_failures: Vec<(ExpiredTransactionRequest, crate::p2p_message::PeerMessageError)>,
     /// Queue failures, paired with the peer that was selected.
     pub failed: Vec<(ExpiredTransactionRequest, u64, PeerRuntimeError)>,
 }
@@ -1268,10 +1270,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             }) {
                 Ok(message) => message,
                 Err(error) => {
-                    // A one-entry inventory is always within the wire count limit.
-                    // Retain the request for caller-managed recovery if encoding fails.
-                    report.unassigned.push(request);
-                    let _ = error;
+                    report.encoding_failures.push((request, error));
                     continue;
                 }
             };
