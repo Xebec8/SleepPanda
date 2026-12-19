@@ -24,6 +24,7 @@ pub enum PeerRuntimeError {
     BlockService(crate::p2p_block_service::GetBlocksServeError),
     BlockEncoding(crate::block::BlockEncodingError),
     BlockBatch(crate::block_sync::BlockBatchError),
+    TransactionDecode(crate::transaction::TransactionError),
 }
 
 impl From<PeerManagerError> for PeerRuntimeError {
@@ -211,6 +212,29 @@ impl PeerTcpRuntime {
         let ordered = download_limits.order_response(request, &blocks, &block_id)
             .map_err(PeerRuntimeError::BlockBatch)?;
         Ok(ordered.into_iter().cloned().collect())
+    }
+
+    /// Decode each transaction payload in an already request-validated block batch,
+    /// enforcing the caller's transaction encoding budgets before consensus checks.
+    pub fn decode_block_transactions(
+        &self,
+        id: PeerId,
+        blocks: &[crate::block::Block],
+        limits: crate::transaction_hash::TransactionEncodingLimits,
+    ) -> Result<Vec<Vec<crate::transaction::Transaction>>, PeerRuntimeError> {
+        if self.peers.get(id).is_none() {
+            return Err(PeerRuntimeError::Manager(PeerManagerError::UnknownPeer));
+        }
+        let mut decoded = Vec::with_capacity(blocks.len());
+        for block in blocks {
+            let mut transactions = Vec::with_capacity(block.transactions.len());
+            for payload in &block.transactions {
+                transactions.push(crate::transaction::Transaction::deserialize(payload, limits)
+                    .map_err(PeerRuntimeError::TransactionDecode)?);
+            }
+            decoded.push(transactions);
+        }
+        Ok(decoded)
     }
 
     /// Enforce handshake and idle deadlines and close corresponding sockets.
