@@ -79,13 +79,16 @@ impl PendingTransactionRequests {
 
     /// Return and remove requests whose age is at least the supplied timeout.
     pub fn expire(&mut self, now: Instant, timeout: Duration) -> Vec<ExpiredTransactionRequest> {
-        let expired_keys: Vec<(u64, [u8; 32])> = self
+        let mut expired_keys: Vec<(u64, [u8; 32])> = self
             .requested_at
             .iter()
             .filter_map(|(key, requested_at)| {
                 (now.saturating_duration_since(*requested_at) >= timeout).then_some(*key)
             })
             .collect();
+        // HashMap iteration is nondeterministic; stable retry scheduling and
+        // reproducible callers benefit from a canonical peer/transaction order.
+        expired_keys.sort_unstable();
         for key in &expired_keys {
             self.requested_at.remove(key);
         }
@@ -173,6 +176,26 @@ mod tests {
         assert_eq!(
             tracker.record_queued(8, &[txid], now + Duration::from_secs(10)),
             vec![txid]
+        );
+    }
+
+    #[test]
+    fn expires_multiple_requests_in_deterministic_peer_and_id_order() {
+        let now = Instant::now();
+        let mut tracker = PendingTransactionRequests::new(4);
+        let low_id = [1; 32];
+        let high_id = [9; 32];
+        tracker.record_queued(2, &[high_id, low_id], now);
+        tracker.record_queued(1, &[high_id, low_id], now);
+
+        assert_eq!(
+            tracker.expire(now + Duration::from_secs(1), Duration::from_secs(1)),
+            vec![
+                ExpiredTransactionRequest { peer_id: 1, transaction_id: low_id },
+                ExpiredTransactionRequest { peer_id: 1, transaction_id: high_id },
+                ExpiredTransactionRequest { peer_id: 2, transaction_id: low_id },
+                ExpiredTransactionRequest { peer_id: 2, transaction_id: high_id },
+            ]
         );
     }
 
