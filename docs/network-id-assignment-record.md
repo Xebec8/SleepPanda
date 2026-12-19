@@ -1,6 +1,6 @@
 # Network identifier assignment decision record
 
-**Status: width approved by the v1 design baseline; identifier values remain unassigned.** The signing preimage implementation uses a fixed 16-byte field, as required by `docs/consensus-v1-spec.md` §10. This record does not invent or assign mainnet, testnet, or regtest identifiers.
+**Status: signing IDs and P2P magic values approved by the project owner on 2026-12-19; genesis/profile bindings and independent vectors remain outstanding.** The signing preimage implementation uses a fixed 16-byte field, as required by `docs/consensus-v1-spec.md` §10. This record does not invent or assign mainnet, testnet, or regtest identifiers.
 
 ## Requirements already fixed
 
@@ -36,7 +36,7 @@ Also publish profile-level vectors binding each identifier to its genesis identi
 
 `src/signing.rs` defines `NETWORK_ID_LENGTH = 16` and accepts the identifier from its caller. The signing code deliberately does not define production network constants. The current published Ed25519 vector uses sixteen `99` bytes strictly as a test fixture. A future profile constructor must reject missing or duplicate IDs rather than fall back to test values.
 
-## Proposed deterministic identifiers (pending owner approval)
+## Approved deterministic identifiers
 
 To avoid hand-picked values and keep the three networks reproducible, the following proposal derives each identifier from a fixed, domain-separated label:
 
@@ -51,8 +51,8 @@ To avoid hand-picked values and keep the three networks reproducible, the follow
 | testnet | `bdbe803bd825db694a5bdd494d44214a` | `7c1b532a` |
 | regtest | `c03507aefea229ae79184803d24ad8fa` | `ac1771d3` |
 
-The values are deterministic proposal outputs, not approved production constants. They do not establish genesis identifiers or profile activation. Approval must cover the complete table and the exact derivation byte strings above. After approval, publish the literal values in the canonical profile and add cross-network handshake and signing vectors.
+The project owner approved the complete table and derivation byte strings on 2026-12-19. These are fixed v1 network constants. The one-time derivation procedure is SHA-256 over the exact domain tag bytes (including the NUL byte) followed by the lowercase ASCII network name; take the first 16 bytes for signing ID and first 4 bytes for P2P magic. Implementations MUST embed/use these literal values, not derive them dynamically. Genesis identifiers, profile-version mappings, and independent cross-network handshake/signing vectors remain outstanding.
 
-## Owner decision still required
+## Remaining owner and verification work
 
-The owner must select and approve three concrete 16-byte values and their corresponding canonical genesis/profile mappings. Until then, network identity is structurally specified but no production network profile can be frozen.
+The values are fixed, but each network still needs its canonical genesis identifier, profile version, activation rule, and compatibility mapping. Publish positive and negative cross-network signing and handshake vectors, then independently verify them. No complete production network profile is frozen yet.
