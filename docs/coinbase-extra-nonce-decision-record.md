@@ -18,6 +18,10 @@ The approved spec states that changing only coinbase unlocking data cannot alter
 
 No such committed format is currently defined by the spec or implemented by the coinbase builder. Empty unlocking data is a construction default, not an approved final coinbase wire format.
 
+## Proposed v1 format
+
+A concrete owner-approval proposal is documented in [`v1-coinbase-extra-nonce-approval-proposal.md`](v1-coinbase-extra-nonce-approval-proposal.md). It uses a dedicated second zero-value OP_RETURN output to commit a node-owned 64-bit extra nonce into the unsigned TxId/Merkle path. This remains a proposal, not an approved consensus rule.
+
 ## Decisions required before freezing the profile
 
 1. **Commitment location:** choose the exact coinbase field that carries the extra nonce. The commitment must affect the unsigned transaction encoding and therefore TxId/Merkle root, or use another explicitly specified committed field. Merely changing unlocking data is invalid.
