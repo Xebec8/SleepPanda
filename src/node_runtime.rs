@@ -294,7 +294,7 @@ impl<E: PowEngine> NodeRuntime<E> {
                 response_byte_limit,
                 block_limits,
                 download_limits,
-                block_id,
+                &block_id,
             )
             .map_err(NodeRuntimeError::Peer)?;
         let decoded = self
@@ -302,7 +302,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             .decode_block_transactions(peer_id, &blocks, transaction_limits)
             .map_err(NodeRuntimeError::Peer)?;
 
-        crate::p2p_sync_admission::admit_decoded_batch_with_mempool(
+        let admitted = crate::p2p_sync_admission::admit_decoded_batch_with_mempool(
             &mut self.chainstate,
             &self.engine,
             &blocks,
@@ -310,7 +310,10 @@ impl<E: PowEngine> NodeRuntime<E> {
             adjusted_time,
             &mut self.mempool,
         )
-        .map_err(NodeRuntimeError::Admission)
+        .map_err(NodeRuntimeError::Admission)?;
+        let received_ids: Vec<[u8; 32]> = blocks.iter().map(&block_id).collect();
+        self.pending_block_requests.complete_blocks(peer_id, &received_ids);
+        Ok(admitted)
     }
 
     /// Queue a bounded GetBlocks request and track it only after queue success.
@@ -895,6 +898,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             .expire_peers(now, handshake_timeout, idle_timeout);
         for peer_id in &expired {
             self.pending_requests.remove_peer(*peer_id);
+            self.pending_block_requests.remove_peer(*peer_id);
             self.relay_cache.remove_peer(*peer_id);
         }
         expired
@@ -921,6 +925,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         let disconnected = self.peers.disconnect(peer_id);
         if disconnected {
             self.pending_requests.remove_peer(peer_id);
+            self.pending_block_requests.remove_peer(peer_id);
             self.relay_cache.remove_peer(peer_id);
         }
         disconnected
