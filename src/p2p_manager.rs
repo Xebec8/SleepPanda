@@ -81,22 +81,38 @@ impl PeerManager {
             return Err(PeerManagerError::SelfConnection);
         }
         if let Some(nonce) = connection.peer_nonce() {
-            if self.peers.values().any(|peer| peer.connection.peer_nonce() == Some(nonce)) {
+            if self
+                .peers
+                .values()
+                .any(|peer| peer.connection.peer_nonce() == Some(nonce))
+            {
                 return Err(PeerManagerError::DuplicateNonce);
             }
         }
 
         let id = self.next_id;
-        self.next_id = id.checked_add(1).ok_or(PeerManagerError::IdentifierExhausted)?;
-        self.peers.insert(id, ManagedPeer {
-            connection, direction, address, connected_at: now, last_activity: now,
-        });
+        self.next_id = id
+            .checked_add(1)
+            .ok_or(PeerManagerError::IdentifierExhausted)?;
+        self.peers.insert(
+            id,
+            ManagedPeer {
+                connection,
+                direction,
+                address,
+                connected_at: now,
+                last_activity: now,
+            },
+        );
         Ok(id)
     }
 
     /// Record successful socket I/O or other meaningful peer activity.
     pub fn record_activity(&mut self, id: PeerId, now: Instant) -> Result<(), PeerManagerError> {
-        let peer = self.peers.get_mut(&id).ok_or(PeerManagerError::UnknownPeer)?;
+        let peer = self
+            .peers
+            .get_mut(&id)
+            .ok_or(PeerManagerError::UnknownPeer)?;
         peer.last_activity = now;
         Ok(())
     }
@@ -109,20 +125,28 @@ impl PeerManager {
         handshake_timeout: Duration,
         idle_timeout: Duration,
     ) -> Vec<PeerId> {
-        let expired: Vec<PeerId> = self.peers.iter()
+        let expired: Vec<PeerId> = self
+            .peers
+            .iter()
             .filter_map(|(id, peer)| {
                 let handshake_expired = peer.connection.state() == PeerConnectionState::Handshaking
-                    && now.checked_duration_since(peer.connected_at)
+                    && now
+                        .checked_duration_since(peer.connected_at)
                         .map(|elapsed| elapsed >= handshake_timeout)
                         .unwrap_or(false);
                 // Idle timeout applies only after the handshake completes.
                 // Handshaking peers are governed exclusively by handshake_timeout;
                 // otherwise a shorter idle timeout can mask the handshake deadline.
                 let idle_expired = peer.connection.state() == PeerConnectionState::Established
-                    && now.checked_duration_since(peer.last_activity)
+                    && now
+                        .checked_duration_since(peer.last_activity)
                         .map(|elapsed| elapsed >= idle_timeout)
                         .unwrap_or(false);
-                if handshake_expired || idle_expired { Some(*id) } else { None }
+                if handshake_expired || idle_expired {
+                    Some(*id)
+                } else {
+                    None
+                }
             })
             .collect();
         for id in &expired {
@@ -152,9 +176,12 @@ impl PeerManager {
     ///
     /// A duplicate is disconnected and removed before the error is returned.
     pub fn validate_peer_nonce(&mut self, id: PeerId) -> Result<(), PeerManagerError> {
-        let nonce = self.peers.get(&id)
+        let nonce = self
+            .peers
+            .get(&id)
             .ok_or(PeerManagerError::UnknownPeer)?
-            .connection.peer_nonce();
+            .connection
+            .peer_nonce();
 
         let Some(nonce) = nonce else {
             return Ok(());
@@ -163,7 +190,9 @@ impl PeerManager {
             self.disconnect(id);
             return Err(PeerManagerError::SelfConnection);
         }
-        let duplicate = self.peers.iter()
+        let duplicate = self
+            .peers
+            .iter()
             .any(|(other_id, peer)| *other_id != id && peer.connection.peer_nonce() == Some(nonce));
         if duplicate {
             self.disconnect(id);
@@ -184,7 +213,8 @@ impl PeerManager {
     /// Remove connections that have failed or were explicitly closed.
     pub fn prune_closed(&mut self) -> usize {
         let before = self.peers.len();
-        self.peers.retain(|_, peer| peer.connection.state() != PeerConnectionState::Closed);
+        self.peers
+            .retain(|_, peer| peer.connection.state() != PeerConnectionState::Closed);
         before - self.peers.len()
     }
 
@@ -217,12 +247,17 @@ mod tests {
         let session = PeerSessionConfig::new(
             FrameLimits::new(128).unwrap(),
             PeerMessageLimits::new(1, 125).unwrap(),
-        ).unwrap();
+        )
+        .unwrap();
         PeerConnection::new(
             session,
-            PeerHandshakeConfig { network_id: *b"SPND", local_nonce },
+            PeerHandshakeConfig {
+                network_id: *b"SPND",
+                local_nonce,
+            },
             1024,
-        ).unwrap()
+        )
+        .unwrap()
     }
 
     fn address(port: u16) -> SocketAddr {
@@ -232,7 +267,9 @@ mod tests {
     #[test]
     fn enforces_capacity_and_tracks_peer_metadata() {
         let mut manager = PeerManager::new(7, 1).unwrap();
-        let id = manager.add_peer(connection(11), PeerDirection::Outbound, address(1001)).unwrap();
+        let id = manager
+            .add_peer(connection(11), PeerDirection::Outbound, address(1001))
+            .unwrap();
         assert_eq!(manager.direction(id), Some(PeerDirection::Outbound));
         assert_eq!(manager.address(id), Some(address(1001)));
         assert_eq!(manager.available_slots(), 0);
@@ -244,14 +281,21 @@ mod tests {
 
     #[test]
     fn rejects_zero_capacity() {
-        assert_eq!(PeerManager::new(1, 0).err(), Some(PeerManagerError::CapacityReached));
+        assert_eq!(
+            PeerManager::new(1, 0).err(),
+            Some(PeerManagerError::CapacityReached)
+        );
     }
 
     #[test]
     fn disconnect_and_prune_release_peer_slots() {
         let mut manager = PeerManager::new(7, 2).unwrap();
-        let first = manager.add_peer(connection(11), PeerDirection::Inbound, address(1)).unwrap();
-        let second = manager.add_peer(connection(12), PeerDirection::Outbound, address(2)).unwrap();
+        let first = manager
+            .add_peer(connection(11), PeerDirection::Inbound, address(1))
+            .unwrap();
+        let second = manager
+            .add_peer(connection(12), PeerDirection::Outbound, address(2))
+            .unwrap();
         assert!(manager.disconnect(first));
         assert!(!manager.disconnect(first));
         manager.get_mut(second).unwrap().close();
@@ -284,17 +328,29 @@ mod tests {
     #[test]
     fn nonce_validation_rejects_self_and_duplicate_connections() {
         let mut manager = PeerManager::new(7, 3).unwrap();
-        let first = manager.add_peer(connection(11), PeerDirection::Inbound, address(1)).unwrap();
-        let second = manager.add_peer(connection(12), PeerDirection::Outbound, address(2)).unwrap();
+        let first = manager
+            .add_peer(connection(11), PeerDirection::Inbound, address(1))
+            .unwrap();
+        let second = manager
+            .add_peer(connection(12), PeerDirection::Outbound, address(2))
+            .unwrap();
         deliver_remote_version(&mut manager, first, 7);
-        assert_eq!(manager.validate_peer_nonce(first), Err(PeerManagerError::SelfConnection));
+        assert_eq!(
+            manager.validate_peer_nonce(first),
+            Err(PeerManagerError::SelfConnection)
+        );
         assert!(manager.get(first).is_none());
 
         deliver_remote_version(&mut manager, second, 44);
         assert_eq!(manager.validate_peer_nonce(second), Ok(()));
-        let third = manager.add_peer(connection(13), PeerDirection::Inbound, address(3)).unwrap();
+        let third = manager
+            .add_peer(connection(13), PeerDirection::Inbound, address(3))
+            .unwrap();
         deliver_remote_version(&mut manager, third, 44);
-        assert_eq!(manager.validate_peer_nonce(third), Err(PeerManagerError::DuplicateNonce));
+        assert_eq!(
+            manager.validate_peer_nonce(third),
+            Err(PeerManagerError::DuplicateNonce)
+        );
         assert!(manager.get(third).is_none());
         assert!(manager.get(second).is_some());
     }
@@ -302,21 +358,25 @@ mod tests {
     #[test]
     fn assigns_stable_monotonic_ids_after_removal() {
         let mut manager = PeerManager::new(7, 2).unwrap();
-        let first = manager.add_peer(connection(11), PeerDirection::Inbound, address(1)).unwrap();
+        let first = manager
+            .add_peer(connection(11), PeerDirection::Inbound, address(1))
+            .unwrap();
         manager.disconnect(first);
-        let second = manager.add_peer(connection(12), PeerDirection::Inbound, address(2)).unwrap();
+        let second = manager
+            .add_peer(connection(12), PeerDirection::Inbound, address(2))
+            .unwrap();
         assert!(second > first);
     }
     #[test]
     fn handshake_and_idle_deadlines_expire_peers_and_activity_resets_idle_clock() {
         let start = Instant::now();
         let mut manager = PeerManager::new(7, 3).unwrap();
-        let handshaking = manager.add_peer_at(
-            connection(11), PeerDirection::Inbound, address(1), start,
-        ).unwrap();
-        let idle = manager.add_peer_at(
-            connection(12), PeerDirection::Outbound, address(2), start,
-        ).unwrap();
+        let handshaking = manager
+            .add_peer_at(connection(11), PeerDirection::Inbound, address(1), start)
+            .unwrap();
+        let idle = manager
+            .add_peer_at(connection(12), PeerDirection::Outbound, address(2), start)
+            .unwrap();
         deliver_remote_version(&mut manager, idle, 44);
 
         let after_four = start + Duration::from_secs(4);
@@ -350,5 +410,4 @@ mod tests {
             Err(PeerManagerError::UnknownPeer)
         );
     }
-
 }
