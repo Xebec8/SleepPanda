@@ -178,6 +178,59 @@ pub fn reconcile_mempool_for_reorganization(
     Ok(dropped)
 }
 
+
+/// Errors from admitting a decoded batch while keeping the mempool synchronized.
+#[derive(Debug)]
+pub enum BatchAdmissionError {
+    Admission(NodeChainstateError<Infallible>),
+    Reconciliation(MempoolReconciliationError),
+}
+
+/// Admit decoded blocks in order and reconcile the mempool after every durable
+/// active-chain change. A side-branch block leaves the pool untouched; a block
+/// that triggers a reorganization reconciles against the exact committed plan.
+///
+/// As with `admit_decoded_batch`, earlier blocks may already be committed if a
+/// later block fails. The mempool is reconciled immediately after each successful
+/// admission, so it remains bound to the latest committed active tip on return.
+pub fn admit_decoded_batch_with_mempool<E: PowEngine>(
+    chainstate: &mut NodeChainstate,
+    engine: &E,
+    blocks: &[Block],
+    decoded_transactions: &[Vec<Transaction>],
+    adjusted_time: u64,
+    mempool: &mut Mempool,
+) -> Result<(Vec<BlockAdmission>, Vec<[u8; 32]>), BatchAdmissionError> {
+    validate_batch_cardinality(blocks.len(), decoded_transactions.len())
+        .map_err(BatchAdmissionError::Admission)?;
+
+    let mut outcomes = Vec::with_capacity(blocks.len());
+    let mut dropped = Vec::new();
+    for (block, transactions) in blocks.iter().zip(decoded_transactions) {
+        let admission = admit_decoded_block(
+            chainstate,
+            engine,
+            block,
+            transactions,
+            adjusted_time,
+        )
+        .map_err(BatchAdmissionError::Admission)?;
+        let newly_dropped = reconcile_mempool_for_admission(
+            chainstate,
+            mempool,
+            &admission,
+            transactions,
+        )
+        .map_err(BatchAdmissionError::Reconciliation)?;
+        dropped.extend(newly_dropped);
+        outcomes.push(admission);
+    }
+
+    dropped.sort();
+    dropped.dedup();
+    Ok((outcomes, dropped))
+}
+
 fn validate_batch_cardinality(
     block_count: usize,
     transaction_batch_count: usize,
