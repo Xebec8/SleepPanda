@@ -180,6 +180,29 @@ mod tests {
     }
 
     #[test]
+    fn expired_request_can_be_retried_through_an_alternate_peer() {
+        let now = Instant::now();
+        let mut tracker = PendingTransactionRequests::new(1);
+        let txid = [4; 32];
+        tracker.record_queued(8, &[txid], now);
+
+        let expired = tracker.expire(now + Duration::from_secs(10), Duration::from_secs(10));
+        assert_eq!(
+            expired,
+            vec![ExpiredTransactionRequest {
+                peer_id: 8,
+                transaction_id: txid,
+            }]
+        );
+        assert_eq!(
+            tracker.record_queued(9, &[txid], now + Duration::from_secs(10)),
+            vec![txid]
+        );
+        assert!(!tracker.contains(8, &txid));
+        assert!(tracker.contains(9, &txid));
+    }
+
+    #[test]
     fn expires_multiple_requests_in_deterministic_peer_and_id_order() {
         let now = Instant::now();
         let mut tracker = PendingTransactionRequests::new(4);
