@@ -229,7 +229,9 @@ fn classify_inventory_requests(
         if is_present(&transaction_id) {
             report.already_present_transaction_ids.push(transaction_id);
         } else if is_requested(&transaction_id) || !seen_transaction_ids.insert(transaction_id) {
-            report.already_requested_transaction_ids.push(transaction_id);
+            report
+                .already_requested_transaction_ids
+                .push(transaction_id);
         } else if report.requested_transaction_ids.len() < request_limit {
             report.requested_transaction_ids.push(transaction_id);
         }
@@ -253,7 +255,10 @@ mod inventory_request_tests {
             |_| false,
         );
         assert_eq!(report.requested_transaction_ids, vec![duplicate, other]);
-        assert_eq!(report.already_requested_transaction_ids, vec![duplicate, duplicate]);
+        assert_eq!(
+            report.already_requested_transaction_ids,
+            vec![duplicate, duplicate]
+        );
     }
 
     #[test]
