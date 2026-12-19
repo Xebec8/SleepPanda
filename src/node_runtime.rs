@@ -14,7 +14,10 @@ use crate::p2p_runtime::{PeerRuntimeError, PeerTcpRuntime};
 use crate::pow_engine::PowEngine;
 use crate::transaction::Transaction;
 use crate::transaction_hash::TransactionEncodingLimits;
+use std::collections::{HashSet, VecDeque};
 use std::time::Instant;
+
+const SEEN_TRANSACTION_CACHE_CAPACITY: usize = 10_000;
 
 /// Failures while dispatching a peer's block response into node services.
 #[derive(Debug)]
@@ -56,6 +59,8 @@ pub struct NodeRuntime<E: PowEngine> {
     chainstate: NodeChainstate,
     mempool: Mempool,
     peers: PeerTcpRuntime,
+    seen_transaction_ids: HashSet<[u8; 32]>,
+    seen_transaction_order: VecDeque<[u8; 32]>,
 }
 
 impl<E: PowEngine> NodeRuntime<E> {
@@ -70,6 +75,8 @@ impl<E: PowEngine> NodeRuntime<E> {
             chainstate,
             mempool,
             peers,
+            seen_transaction_ids: HashSet::new(),
+            seen_transaction_order: VecDeque::new(),
         }
     }
 
@@ -193,6 +200,13 @@ impl<E: PowEngine> NodeRuntime<E> {
             .mempool
             .admit(&self.chainstate, transaction)
             .map_err(NodeRuntimeError::TransactionAdmission)?;
+        if self.seen_transaction_ids.contains(&transaction_id) {
+            return Ok(TransactionAdmissionRelayOutcome {
+                transaction_id,
+                relay: TransactionRelayReport::default(),
+            });
+        }
+        self.remember_transaction_id(transaction_id);
         let (queued_peers, failed_peers) =
             self.peers.broadcast_message(&message, Some(origin_peer));
 
@@ -203,6 +217,18 @@ impl<E: PowEngine> NodeRuntime<E> {
                 failed_peers,
             },
         })
+    }
+
+    fn remember_transaction_id(&mut self, transaction_id: [u8; 32]) {
+        if !self.seen_transaction_ids.insert(transaction_id) {
+            return;
+        }
+        self.seen_transaction_order.push_back(transaction_id);
+        while self.seen_transaction_order.len() > SEEN_TRANSACTION_CACHE_CAPACITY {
+            if let Some(expired) = self.seen_transaction_order.pop_front() {
+                self.seen_transaction_ids.remove(&expired);
+            }
+        }
     }
 
     /// Relay a transaction announcement to established peers other than
