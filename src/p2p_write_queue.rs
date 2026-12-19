@@ -46,9 +46,12 @@ impl PeerWriteQueue {
             if frame.is_empty() {
                 return Err(PeerWriteQueueError::EmptyFrame);
             }
-            additional = additional.checked_add(frame.len())
+            additional = additional
+                .checked_add(frame.len())
                 .ok_or(PeerWriteQueueError::CapacityExceeded)?;
-            let new_total = self.queued_bytes.checked_add(additional)
+            let new_total = self
+                .queued_bytes
+                .checked_add(additional)
                 .ok_or(PeerWriteQueueError::CapacityExceeded)?;
             if new_total > self.max_queued_bytes {
                 return Err(PeerWriteQueueError::CapacityExceeded);
@@ -88,7 +91,9 @@ impl PeerWriteQueue {
 
         let mut remaining = written;
         while remaining > 0 {
-            let front = self.frames.front()
+            let front = self
+                .frames
+                .front()
                 .expect("queued byte count implies a pending frame");
             let frame_remaining = front.len() - self.front_offset;
             if remaining < frame_remaining {
@@ -131,7 +136,9 @@ mod tests {
     #[test]
     fn handles_partial_writes_without_reordering_bytes() {
         let mut queue = PeerWriteQueue::new(32).unwrap();
-        queue.enqueue_batch(vec![b"first".to_vec(), b"second".to_vec()]).unwrap();
+        queue
+            .enqueue_batch(vec![b"first".to_vec(), b"second".to_vec()])
+            .unwrap();
 
         assert_eq!(queue.pending_chunk(3), Some(&b"fir"[..]));
         queue.advance_written(2).unwrap();
@@ -159,7 +166,10 @@ mod tests {
 
     #[test]
     fn validates_capacity_empty_frames_and_write_accounting() {
-        assert_eq!(PeerWriteQueue::new(0).err(), Some(PeerWriteQueueError::ZeroCapacity));
+        assert_eq!(
+            PeerWriteQueue::new(0).err(),
+            Some(PeerWriteQueueError::ZeroCapacity)
+        );
 
         let mut queue = PeerWriteQueue::new(8).unwrap();
         assert_eq!(
@@ -179,7 +189,9 @@ mod tests {
     #[test]
     fn clear_discards_partial_and_queued_frames() {
         let mut queue = PeerWriteQueue::new(16).unwrap();
-        queue.enqueue_batch(vec![b"one".to_vec(), b"two".to_vec()]).unwrap();
+        queue
+            .enqueue_batch(vec![b"one".to_vec(), b"two".to_vec()])
+            .unwrap();
         queue.advance_written(1).unwrap();
         queue.clear();
 
