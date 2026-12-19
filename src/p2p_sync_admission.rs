@@ -87,7 +87,10 @@ pub fn admit_decoded_batch<E: PowEngine>(
     adjusted_time: u64,
 ) -> Result<Vec<BlockAdmission>, NodeChainstateError<Infallible>> {
     if blocks.len() != decoded_transactions.len() {
-        return Err(NodeChainstateError::CandidateDoesNotExtendActiveTip);
+        return Err(NodeChainstateError::DecodedBatchLengthMismatch {
+            block_count: blocks.len(),
+            transaction_batch_count: decoded_transactions.len(),
+        });
     }
     let mut outcomes = Vec::with_capacity(blocks.len());
     for (block, transactions) in blocks.iter().zip(decoded_transactions) {
