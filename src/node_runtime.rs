@@ -68,7 +68,7 @@ impl TransactionRelayCache {
 
 #[cfg(test)]
 mod relay_cache_tests {
-    use super::TransactionRelayCache;
+    use super::{TransactionRelayCache, SEEN_TRANSACTION_CACHE_CAPACITY};
 
     #[test]
     fn relay_cache_tracks_delivery_per_peer_and_allows_retry() {
