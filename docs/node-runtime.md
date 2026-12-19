@@ -67,9 +67,10 @@ and already-requested IDs and confirms whether the request was queued.
 entry point for the three transaction-sync message kinds: Transaction is
 decoded, admitted, and relayed; Inventory is compared with the local mempool
 and answered with GetData; GetData is decoded and served from the mempool.
-Its outcome enum preserves the distinct report for each path. Other message
-kinds return an unsupported-application-message error and must be routed to
-their own handlers. The caller still owns outer frame limits, rate limiting,
+Its outcome enum preserves the distinct report for each path. Empty Ping
+messages are answered with an empty Pong queued to the peer; empty Pong
+messages are acknowledged as received. Non-empty control payloads are rejected.
+Handshake and block-sync messages remain routed to their dedicated handlers. The caller still owns outer frame limits, rate limiting,
 and driving queued socket writes.
 
 `NodeRuntime::serve_get_data` handles a decoded request by queuing matching
