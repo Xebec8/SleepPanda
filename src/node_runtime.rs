@@ -246,7 +246,7 @@ mod inventory_request_tests {
     fn duplicate_inventory_ids_are_requested_only_once() {
         let duplicate = [7; 32];
         let other = [8; 32];
-        let report = classify_inventory_requests(
+        let mut report = classify_inventory_requests(
             vec![duplicate, duplicate, other, duplicate],
             10,
             |_| false,
