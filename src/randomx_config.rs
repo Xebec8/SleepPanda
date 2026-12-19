@@ -1,15 +1,14 @@
-//! Consensus-facing configuration for evaluating RandomX v2.
+//! Consensus-facing configuration for the approved SleepPanda v1 RandomX profile.
 //!
-//! These constants pin the current *candidate* implementation and input
-//! contract. The native RandomX library is linked by the build script, but
-//! this candidate profile is not yet a frozen network-consensus parameter set.
+//! These constants pin the owner-approved v1 algorithm revision and input
+//! contract. Independent cross-platform vectors and review remain launch gates.
 //! Changing the profile after launch would require a consensus upgrade.
 
 use crate::pow::Hash256;
 
-/// Upstream RandomX candidate release.
+/// Approved v1 upstream RandomX release.
 pub const RANDOMX_CANDIDATE_VERSION: &str = "v2.0.1";
-/// Exact upstream source commit for the candidate release.
+/// Exact upstream source commit for the approved v1 release.
 pub const RANDOMX_CANDIDATE_COMMIT: &str = "aaafe71322df6602c21a5c72937ac284724ae561";
 /// RandomX accepts keys of at most 60 bytes.
 pub const RANDOMX_MAX_KEY_BYTES: usize = 60;
@@ -49,7 +48,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn candidate_revision_is_pinned_to_full_commit() {
+    fn approved_revision_is_pinned_to_full_commit() {
         assert_eq!(RANDOMX_CANDIDATE_VERSION, "v2.0.1");
         assert_eq!(RANDOMX_CANDIDATE_COMMIT.len(), 40);
     }
