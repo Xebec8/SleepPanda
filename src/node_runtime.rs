@@ -745,10 +745,12 @@ impl<E: PowEngine> NodeRuntime<E> {
                     &block_id,
                 ) {
                     Ok((admissions, dropped_transaction_ids)) => {
-                        report.outcomes.push(PeerApplicationMessageOutcome::BlocksAdmitted {
-                            admissions,
-                            dropped_transaction_ids,
-                        });
+                        report
+                            .outcomes
+                            .push(PeerApplicationMessageOutcome::BlocksAdmitted {
+                                admissions,
+                                dropped_transaction_ids,
+                            });
                     }
                     Err(error) => report.unhandled_messages.push((message, error)),
                 }
