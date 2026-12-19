@@ -17,11 +17,11 @@ Decision records: `network-id-assignment-record.md`, `genesis-profile-decision-r
 ## B. Proof of work and difficulty
 
 - [ ] Approve the exact RandomX upstream revision, build/flag policy, light/full validation behavior, 32-byte key derivation, epoch length, activation lag, and failure semantics.
-- [ ] Approve the difficulty boundary convention, first retarget height, sampled endpoints, denominator, early-history rule, clamp and rounding.
-- [ ] Explicitly approve or remove the implementation's nondecreasing timestamp requirement across the retarget sample.
+- [x] Difficulty: Option A approved on 2026-12-19; 2,016-block boundaries, 60-second spacing, 120,960-second denominator, [30,240, 483,840] clamp, floor division, zero-result rejection, no early retarget, missing-history rejection, exact-parent-branch sampling, and nondecreasing timestamps across every adjacent sampled block are normative v1 rules.
+- [ ] Add/confirm regression tests for the first two retarget boundaries and a fork-specific boundary; publish independent difficulty vectors.
 - [ ] Publish independent header-hash, RandomX, key-epoch-boundary, and retarget-boundary vectors across supported platforms.
 
-Decision records: `randomx-profile-decision-record.md`, `difficulty-retarget-proposal.md`.
+Decision records: `randomx-profile-decision-record.md`, `difficulty-retarget-proposal.md` (Option A approved; independent vectors remain outstanding).
 
 ## C. Transaction validity and mining
 
