@@ -2,11 +2,11 @@
 
 **Status: procedure proposal; no numeric consensus limits selected and no benchmark claimed.**
 
-This protocol turns the seven required v1 consensus limits into one reproducible benchmark and review package. Consensus validity limits are distinct from transport framing caps, storage recovery safeguards, and operator-configured process budgets.
+This protocol turns the eight required v1 consensus limits into one reproducible benchmark and review package. Consensus validity limits are distinct from transport framing caps, storage recovery safeguards, and operator-configured process budgets.
 
 ## 1. Limits to calibrate
 
-The profile must select exactly these seven limits:
+The profile must select exactly these eight limits:
 
 1. Maximum serialized block bytes.
 2. Maximum serialized transaction bytes.
@@ -17,7 +17,7 @@ The profile must select exactly these seven limits:
 7. Maximum unlocking-data bytes.
 8. Maximum coinbase data bytes.
 
-The existing Section 9 list has eight entries when inputs and outputs are counted separately; both are independently enforced. The calibration report must therefore publish eight numeric values, not combine input/output counts into one ambiguous limit.
+The calibration report must publish eight numeric values, with input and output counts reported separately.
 
 ## 2. Required reference environment
 
@@ -41,8 +41,8 @@ For each case, report throughput, p50/p95/p99 latency, peak resident memory, all
 - Choose limits as explicit integers with units and exact inclusive/exclusive semantics.
 - Every accepted maximum-size object must fit the declared memory/CPU budget on the named reference machine under the documented worst-case workload.
 - Reject over-limit inputs before large allocation or expensive cryptographic work wherever structurally possible.
-- The fixed v1 Ed25519 locking script is 48 bytes and unlocking signature is 64 bytes. The profile may set these maxima exactly to the fixed template sizes; it must not enlarge them in a way that implies support for other templates.
-- Coinbase data budget must include the approved 26-byte extra-nonce commitment output and all canonical coinbase fields; genesis has its separately fixed encoding.
+- V1 ordinary Ed25519 locking scripts are exactly 48 bytes and unlocking signatures exactly 64 bytes; therefore the corresponding maximums are fixed at 48 and 64, not benchmark-selected. The genesis-only OP_RETURN script is 1 byte. Coinbase unlocking data is empty, so its maximum is fixed at 0. These fixed values do not authorize additional script templates.
+- Define maximum coinbase bytes as the maximum serialized coinbase transaction length, inclusive of version, input count and fields, output count and fields, scripts, and lock time. It must accommodate the approved 26-byte extra-nonce commitment output and payout output; genesis has its separately fixed one-output encoding. This value remains benchmark-selected.
 - Maximum transaction bytes cannot exceed maximum block bytes. Aggregate transaction count and per-transaction maxima must be jointly feasible within the block byte cap.
 - Publish cross-limit consistency checks; do not choose each number independently.
 - Consensus limits must be identical across validation, relay acceptance, wallet construction, and mining-template construction for a given network profile. Local policy may be stricter for mempool admission, but may never make an invalid block valid or a valid block invalid.
