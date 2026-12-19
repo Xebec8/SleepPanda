@@ -218,7 +218,9 @@ impl PeerTcpRuntime {
             .peers
             .get_mut(id)
             .ok_or(PeerRuntimeError::Manager(PeerManagerError::UnknownPeer))?;
-        connection.send(message).map_err(PeerRuntimeError::Connection)
+        connection
+            .send(message)
+            .map_err(PeerRuntimeError::Connection)
     }
 
     /// Queue a message for every established peer except the optional origin.
@@ -474,7 +476,7 @@ mod tests {
         assert!(runtime.peer_manager().get(id).is_some());
         drop(client);
     }
-
+    
     #[test]
     fn rejects_zero_io_limits() {
         assert!(PeerTcpRuntime::new(7, 2, 0, 128).is_err());
