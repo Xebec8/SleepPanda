@@ -36,6 +36,23 @@ Also publish profile-level vectors binding each identifier to its genesis identi
 
 `src/signing.rs` defines `NETWORK_ID_LENGTH = 16` and accepts the identifier from its caller. The signing code deliberately does not define production network constants. The current published Ed25519 vector uses sixteen `99` bytes strictly as a test fixture. A future profile constructor must reject missing or duplicate IDs rather than fall back to test values.
 
+## Proposed deterministic identifiers (pending owner approval)
+
+To avoid hand-picked values and keep the three networks reproducible, the following proposal derives each identifier from a fixed, domain-separated label:
+
+- Transaction-signature network ID = the first 16 bytes of SHA-256(UTF-8("SleepPanda/network-id/v1\\0" || network-name)).
+- P2P handshake magic = the first 4 bytes of SHA-256(UTF-8("SleepPanda/p2p-magic/v1\\0" || network-name)).
+- `network-name` is exactly the lowercase ASCII string `mainnet`, `testnet`, or `regtest`, with no terminator or additional whitespace.
+- These are one-time derivation rules for assigning fixed constants. Nodes MUST use the resulting literal constants; they MUST NOT derive them dynamically from configuration at runtime.
+
+| Network | Proposed 16-byte signing ID | Proposed 4-byte P2P magic |
+|---|---|---|
+| mainnet | `1f05f4b25881dd13b269b674da8e3296` | `2fe36333` |
+| testnet | `bdbe803bd825db694a5bdd494d44214a` | `7c1b532a` |
+| regtest | `c03507aefea229ae79184803d24ad8fa` | `ac1771d3` |
+
+The values are deterministic proposal outputs, not approved production constants. They do not establish genesis identifiers or profile activation. Approval must cover the complete table and the exact derivation byte strings above. After approval, publish the literal values in the canonical profile and add cross-network handshake and signing vectors.
+
 ## Owner decision still required
 
 The owner must select and approve three concrete 16-byte values and their corresponding canonical genesis/profile mappings. Until then, network identity is structurally specified but no production network profile can be frozen.
