@@ -91,6 +91,43 @@ impl NodeConfig {
         Ok(config)
     }
 
+    /// Parse process arguments, supporting an optional --config PATH.
+    /// Remaining operational options override values loaded from that file.
+    pub fn from_process_args<I, S>(args: I) -> Result<Self, NodeConfigError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        let mut args = args.into_iter().map(Into::into).peekable();
+        let mut config_path = None;
+        let mut operational = Vec::new();
+
+        while let Some(option) = args.next() {
+            if option == "--config" {
+                config_path = Some(args.next().ok_or(
+                    NodeConfigError::MissingArgumentValue("--config"),
+                )?);
+            } else if matches!(option.as_str(), "--listen" | "--max-peers" | "--poll-ms" | "--max-outbound") {
+                operational.push(option.clone());
+                operational.push(args.next().ok_or_else(|| {
+                    NodeConfigError::MissingArgumentValue(match option.as_str() {
+                        "--listen" => "--listen",
+                        "--max-peers" => "--max-peers",
+                        "--poll-ms" => "--poll-ms",
+                        _ => "--max-outbound",
+                    })
+                })?);
+            } else {
+                operational.push(option);
+            }
+        }
+
+        match config_path {
+            Some(path) => Self::from_config_path_and_args(path, operational),
+            None => Self::from_args(operational),
+        }
+    }
+
     /// Parse a simple key=value configuration file, starting from defaults.
     /// Blank lines and lines beginning with # are ignored.
     pub fn from_config_str(input: &str) -> Result<Self, NodeConfigError> {
