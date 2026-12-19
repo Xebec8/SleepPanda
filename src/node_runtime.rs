@@ -15,6 +15,8 @@ use crate::p2p_message::{
 use crate::p2p_peer::PeerConnectionState;
 use crate::p2p_runtime::{PeerRuntimeError, PeerTcpRuntime};
 use crate::p2p_tx_requests::{ExpiredTransactionRequest, PendingTransactionRequests};
+use crate::p2p_block_requests::{ExpiredBlockRequest, PendingBlockRequests};
+use std::time::Duration;
 use crate::pow_engine::PowEngine;
 use crate::transaction::Transaction;
 use crate::transaction_hash::{transaction_id, TransactionEncodingLimits};
@@ -211,6 +213,7 @@ pub struct NodeRuntime<E: PowEngine> {
     peers: PeerTcpRuntime,
     relay_cache: TransactionRelayCache,
     pending_requests: PendingTransactionRequests,
+    pending_block_requests: PendingBlockRequests,
 }
 
 /// Results from reading and dispatching one peer socket read.
@@ -239,6 +242,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             peers,
             relay_cache: TransactionRelayCache::default(),
             pending_requests: PendingTransactionRequests::new(PENDING_TRANSACTION_REQUEST_CAPACITY),
+            pending_block_requests: PendingBlockRequests::new(128),
         }
     }
 
@@ -307,6 +311,34 @@ impl<E: PowEngine> NodeRuntime<E> {
             &mut self.mempool,
         )
         .map_err(NodeRuntimeError::Admission)
+    }
+
+    /// Queue a bounded GetBlocks request and track it only after queue success.
+    pub fn request_peer_blocks(
+        &mut self,
+        peer_id: u64,
+        request: &BlockBatchRequest,
+    ) -> Result<(), NodeRuntimeError> {
+        let peer = self.peers.peer_manager().get(peer_id).ok_or(NodeRuntimeError::UnknownPeer)?;
+        if peer.state() != PeerConnectionState::Established { return Err(NodeRuntimeError::PeerNotEstablished); }
+        if self.pending_block_requests.get(peer_id).is_some() { return Err(NodeRuntimeError::BlocksRequireRequestContext); }
+        let message = PeerMessage::get_blocks(&crate::p2p_getblocks::GetBlocksPayload { block_ids: request.block_ids.clone() })
+            .map_err(NodeRuntimeError::TransactionMessage)?;
+        self.peers.queue_message(peer_id, &message).map_err(NodeRuntimeError::Peer)?;
+        if !self.pending_block_requests.record_queued(peer_id, &request.block_ids, Instant::now()) {
+            return Err(NodeRuntimeError::BlocksRequireRequestContext);
+        }
+        Ok(())
+    }
+
+    /// Inspect the outstanding block IDs for a peer without consuming them.
+    pub fn pending_peer_block_ids(&self, peer_id: u64) -> Option<&[[u8; 32]]> {
+        self.pending_block_requests.get(peer_id)
+    }
+
+    /// Expire outstanding block requests so the caller can retry them elsewhere.
+    pub fn expire_block_requests(&mut self, now: Instant, timeout: Duration) -> Vec<ExpiredBlockRequest> {
+        self.pending_block_requests.expire(now, timeout)
     }
 
     /// Serve a peer's GetBlocks request from the durable block store.
