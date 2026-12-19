@@ -211,7 +211,7 @@ pub struct PeerFlushReport {
     /// Bytes accepted by the operating system, keyed by peer ID.
     pub bytes_written: Vec<(u64, usize)>,
     /// Per-peer write errors. WouldBlock is retryable and does not imply disconnect.
-    pub failed_peers: Vec<(u64, PeerRuntimeError)>,
+    pub failed_peers: Vec<(u64, NodeRuntimeError)>,
 }
 
 /// One bounded node event-loop pass across currently registered peers.
@@ -1084,7 +1084,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         for peer_id in peer_ids {
             match self.peers.flush_peer_once(peer_id) {
                 Ok(bytes_written) => report.bytes_written.push((peer_id, bytes_written)),
-                Err(error) => report.failed_peers.push((peer_id, NodeRuntimeError::Peer(error))),
+                Err(error) => report.failed_peers.push((peer_id, error)),
             }
         }
         report
@@ -1140,7 +1140,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         self.pending_requests.remove_peer(peer_id)
     }
 
-    pub fn chainstate(&self) -> &NodeChainstate {
+    /// Close every registered peer and release all peer-scoped request/relay state.\n    /// Returns the IDs that were connected at shutdown initiation. This is a\n    /// transport shutdown primitive; durable chainstate remains owned by its store.\n    pub fn shutdown_peers(&mut self) -> Vec<u64> {\n        let peer_ids: Vec<u64> = self.peers.peer_manager().peer_ids().collect();\n        for peer_id in &peer_ids {\n            self.disconnect_peer(*peer_id);\n        }\n        peer_ids\n    }\n\n    pub fn chainstate(&self) -> &NodeChainstate {
         &self.chainstate
     }
 
