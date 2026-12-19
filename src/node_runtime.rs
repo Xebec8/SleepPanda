@@ -258,9 +258,8 @@ mod transaction_retry_selection_tests {
     #[test]
     fn selects_lowest_established_peer_other_than_request_source() {
         let peer_ids = [9, 3, 7, 2];
-        let selected = select_alternate_transaction_peer(&peer_ids, 2, |peer_id| {
-            peer_id == 3 || peer_id == 7
-        });
+        let selected =
+            select_alternate_transaction_peer(&peer_ids, 2, |peer_id| peer_id == 3 || peer_id == 7);
         assert_eq!(selected, Some(3));
     }
 
