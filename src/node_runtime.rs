@@ -8,7 +8,7 @@ use crate::block::BlockEncodingLimits;
 use crate::block_sync::{BlockBatchRequest, BlockDownloadLimits};
 use crate::mempool::{Mempool, MempoolError};
 use crate::node_chainstate::NodeChainstate;
-use crate::p2p_message::PeerMessage;
+use crate::p2p_message::{PeerMessage, TransactionInventoryPayload, MAX_WIRE_TRANSACTION_INVENTORY_ENTRIES};
 use crate::p2p_peer::PeerConnectionState;
 use crate::p2p_runtime::{PeerRuntimeError, PeerTcpRuntime};
 use crate::pow_engine::PowEngine;
@@ -256,6 +256,48 @@ impl<E: PowEngine> NodeRuntime<E> {
             queued_peers,
             failed_peers,
         })
+    }
+
+    /// Queue a bounded inventory of the highest-priority mempool package
+    /// selection to one established peer. Returns false when there is nothing
+    /// eligible to advertise or the requested inventory count is zero.
+    ///
+    /// This advertises transaction IDs only; the peer must request missing
+    /// bodies with GetData and the application must serve those requests.
+    pub fn advertise_mempool(
+        &mut self,
+        peer_id: u64,
+        max_mempool_bytes: usize,
+        max_inventory_entries: usize,
+    ) -> Result<bool, NodeRuntimeError> {
+        let peer = self
+            .peers
+            .peer_manager()
+            .get(peer_id)
+            .ok_or(NodeRuntimeError::UnknownPeer)?;
+        if peer.state() != PeerConnectionState::Established {
+            return Err(NodeRuntimeError::PeerNotEstablished);
+        }
+        let count_limit = max_inventory_entries.min(MAX_WIRE_TRANSACTION_INVENTORY_ENTRIES);
+        if count_limit == 0 {
+            return Ok(false);
+        }
+        let transaction_ids: Vec<[u8; 32]> = self
+            .mempool
+            .select(max_mempool_bytes)
+            .into_iter()
+            .take(count_limit)
+            .map(|entry| entry.transaction_id())
+            .collect();
+        if transaction_ids.is_empty() {
+            return Ok(false);
+        }
+        let message = PeerMessage::inventory(&TransactionInventoryPayload { transaction_ids })
+            .map_err(NodeRuntimeError::TransactionMessage)?;
+        self.peers
+            .queue_message(peer_id, &message)
+            .map_err(NodeRuntimeError::Peer)?;
+        Ok(true)
     }
 
     /// Expire stale peers and close their underlying sockets.
