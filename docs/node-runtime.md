@@ -21,6 +21,15 @@ to the peer runtime, then invokes
 mempool is reconciled after each successful active-chain change. A later
 failure does not undo earlier durable block commits.
 
+## Serving block synchronization requests
+
+Use `NodeRuntime::handle_peer_getblocks_message` to serve a peer's
+GetBlocks request from the durable `BlockStore`. The method requires an
+established peer, decodes the bounded request, builds a response within the
+caller-supplied block and aggregate byte limits, and queues the Blocks message
+on that peer's write queue. The application still drives socket flushing and
+must use its configured storage and wire-size budgets.
+
 ## Transaction admission and relay
 
 `admit_peer_transaction` accepts a transaction that has already been decoded
