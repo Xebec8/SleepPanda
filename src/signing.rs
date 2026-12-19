@@ -11,7 +11,7 @@ pub const TRANSACTION_SIGNATURE_DOMAIN: &[u8] = b"SleepPanda/TxSig/v1\0";
 /// Sighash mode committing to every input and every output.
 pub const SIGHASH_ALL: u8 = 0x01;
 /// Network identifier length in bytes.
-pub const NETWORK_ID_LENGTH: usize = 32;
+pub const NETWORK_ID_LENGTH: usize = 16;
 
 /// Errors while constructing a signing preimage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
