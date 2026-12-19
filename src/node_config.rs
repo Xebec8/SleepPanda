@@ -228,6 +228,20 @@ impl NodeConfig {
         Self::from_config_and_args(&input, args)
     }
 
+    /// Bind the configured inbound TCP address and make the listener nonblocking.
+    ///
+    /// The caller owns the returned listener and should pass accepted sockets
+    /// into the node runtime. Configuration validation is repeated because the
+    /// fields are public and may have been modified after parsing.
+    pub fn bind_listener(&self) -> std::io::Result<std::net::TcpListener> {
+        self.validate().map_err(|error| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("{error:?}"))
+        })?;
+        let listener = std::net::TcpListener::bind(self.listen_addr)?;
+        listener.set_nonblocking(true)?;
+        Ok(listener)
+    }
+
     pub fn validate(&self) -> Result<(), NodeConfigError> {
         if self.max_peers == 0 {
             return Err(NodeConfigError::ZeroMaxPeers);
@@ -256,6 +270,17 @@ mod tests {
         assert!(c.listen_addr.ip().is_loopback());
         assert_eq!(c.max_peers, 32);
         assert_eq!(c.max_outbound_attempts, 8);
+    }
+
+    #[test]
+    fn binds_configured_listener_as_nonblocking() {
+        let config = NodeConfig {
+            listen_addr: "127.0.0.1:0".parse().unwrap(),
+            ..NodeConfig::default()
+        };
+        let listener = config.bind_listener().unwrap();
+        assert!(listener.local_addr().unwrap().port() != 0);
+        assert!(listener.accept().is_err());
     }
 
     #[test]
