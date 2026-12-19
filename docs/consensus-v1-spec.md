@@ -47,6 +47,10 @@ A header target MUST be nonzero, MUST NOT exceed the network proof-of-work limit
 
 The owner-approved target-selection policy is: mainnet and testnet initial targets/network PoW limits MUST be calibrated from documented RandomX hashrate benchmarks on named reference hardware to target the 60-second block interval, then independently reviewed before activation. No numeric mainnet/testnet target or PoW limit is approved yet. Regtest uses the maximum unsigned 256-bit target, encoded as 32 bytes of `0xff` (`2^256 - 1`), for easy local mining only. At this value every possible 256-bit RandomX digest satisfies `digest <= target`; it MUST NOT be used for mainnet or testnet. Genesis target fields MUST equal their respective network's approved initial target/limit. The numeric mainnet/testnet values remain launch gates; retarget-boundary semantics are specified normatively in Section 11.2.
 
+### 2.4 Genesis nonce selection
+
+For each network's genesis header, nonce search MUST start at unsigned 64-bit value zero and test successive nonce values in ascending order, using the network's approved genesis target and the approved RandomX genesis-key procedure. The selected nonce is the first value whose RandomX digest, interpreted as an unsigned big-endian integer, is less than or equal to that target. Search MUST NOT wrap after `2^64 - 1`. If no nonce satisfies the target, genesis generation MUST fail; implementations MUST NOT silently alter the timestamp, transaction set, Merkle root, target, or any other header field to obtain a match. The complete resulting header and digest MUST be independently reproduced before the genesis identifier is made authoritative.
+
 ## 3. Transaction identifiers and Merkle commitment
 
 ### 3.1 Transaction identifiers
