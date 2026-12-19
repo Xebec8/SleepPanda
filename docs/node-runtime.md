@@ -47,7 +47,8 @@ that the source is established, decodes the Transaction payload with caller
 limits, then uses the combined admission-and-relay path. The caller remains
 responsible for bounding the outer frame and enforcing peer-level rate limits.
 The lower-level `relay_transaction` method remains available when a caller
-needs to relay a transaction already admitted by another path.
+needs to relay a transaction already admitted by another path; it uses the
+same per-transaction, per-destination-peer suppression cache and retry behavior.
 `PeerMessage::transaction` provides a bounded canonical transaction codec.
 The protocol codec now also defines bounded `Inventory` and `GetData`
 messages. Both carry a canonical non-empty list of unique 32-byte transaction
