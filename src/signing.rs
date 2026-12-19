@@ -24,7 +24,7 @@ pub enum SigningMessageError {
 
 /// Construct the exact signing preimage for one transaction input.
 ///
-/// The 32-byte network identifier must be a stable, protocol-assigned value.
+/// The 16-byte network identifier must be a stable, protocol-assigned value.
 /// `previous_output` must be looked up from validated chainstate using the
 /// outpoint at `input_index`; it must not be trusted from transaction data.
 ///
@@ -138,8 +138,8 @@ mod tests {
 
         assert!(bytes.starts_with(TRANSACTION_SIGNATURE_DOMAIN));
         let mut cursor = TRANSACTION_SIGNATURE_DOMAIN.len();
-        assert_eq!(&bytes[cursor..cursor + 32], &network);
-        cursor += 32;
+        assert_eq!(&bytes[cursor..cursor + NETWORK_ID_LENGTH], &network);
+        cursor += NETWORK_ID_LENGTH;
         assert_eq!(&bytes[cursor..cursor + 4], &2u32.to_le_bytes());
         cursor += 4;
         assert_eq!(&bytes[cursor..cursor + 4], &2u32.to_le_bytes());
@@ -206,12 +206,12 @@ mod tests {
             bytes.iter().map(|byte| format!("{byte:02x}")).collect()
         }
 
-        assert_eq!(hex(&preimage), "536c65657050616e64612f54785369672f76310099999999999999999999999999999999999999999999999999999999999999990200000002000000111111111111111111111111111111111111111111111111111111111111111103000000feffffff222222222222222222222222222222222222222222222222222222222222222207000000fdffffff02000000e8030000000000000100000051d0070000000000000200000052532a00000001000000881300000000000003000000a1a2a301");
+        assert_eq!(hex(&preimage), "536c65657050616e64612f54785369672f763100999999999999999999999999999999990200000002000000111111111111111111111111111111111111111111111111111111111111111103000000feffffff222222222222222222222222222222222222222222222222222222222222222207000000fdffffff02000000e8030000000000000100000051d0070000000000000200000052532a00000001000000881300000000000003000000a1a2a301");
         assert_eq!(
             hex(&public_key),
             "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
         );
-        assert_eq!(hex(&signature.to_bytes()), "6754987c8684f96d5cc00ceb3b4102ed33229418832183e9054c410d64e335c84ad7af2a925033ec9dff8bf664e139345925141bd211adfffc3b8fe3139cbd0e");
+        assert_eq!(hex(&signature.to_bytes()), "927282640f37d5867d574a78b590dec8f1a51e8daaced55b188a14e9d331a0936d7754d3d26931d8ecf8cfb59ffeef12250301cf52d0438d4edabe9101701106");
     }
 
     #[test]
@@ -234,8 +234,8 @@ mod tests {
     fn network_and_previous_output_context_are_committed() {
         let tx = sample_transaction(vec![]);
         let previous = previous_output();
-        let base = build_signing_preimage(&tx, 0, &previous, &[0x01; 32]).unwrap();
-        let other_network = build_signing_preimage(&tx, 0, &previous, &[0x02; 32]).unwrap();
+        let base = build_signing_preimage(&tx, 0, &previous, &[0x01; NETWORK_ID_LENGTH]).unwrap();
+        let other_network = build_signing_preimage(&tx, 0, &previous, &[0x02; NETWORK_ID_LENGTH]).unwrap();
         let other_value = build_signing_preimage(
             &tx,
             0,
@@ -264,7 +264,7 @@ mod tests {
     #[test]
     fn rejects_input_index_out_of_range() {
         assert_eq!(
-            build_signing_preimage(&sample_transaction(vec![]), 2, &previous_output(), &[0; 32]),
+            build_signing_preimage(&sample_transaction(vec![]), 2, &previous_output(), &[0; NETWORK_ID_LENGTH]),
             Err(SigningMessageError::InputIndexOutOfRange)
         );
     }
@@ -273,7 +273,7 @@ mod tests {
     fn commits_to_transaction_effect_fields() {
         let base_tx = sample_transaction(vec![]);
         let previous = previous_output();
-        let network = [0x77; 32];
+        let network = [0x77; NETWORK_ID_LENGTH];
         let base = build_signing_preimage(&base_tx, 0, &previous, &network).unwrap();
 
         let mut changed = base_tx.clone();
