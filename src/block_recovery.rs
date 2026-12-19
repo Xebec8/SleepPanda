@@ -837,8 +837,14 @@ where
     ) -> Result<(IndexedBlock, BlockUndo), E>,
 {
     recover_validated_chainstate_with_recovery_limits(
-        store, genesis_id, limits, BlockStoreRecoveryLimits::default(),
-        transaction_limits, initial_utxos, checkpoint, validate_and_apply,
+        store,
+        genesis_id,
+        limits,
+        BlockStoreRecoveryLimits::default(),
+        transaction_limits,
+        initial_utxos,
+        checkpoint,
+        validate_and_apply,
     )
 }
 
@@ -878,7 +884,8 @@ where
         Exit(BlockUndo),
     }
 
-    let ordered = store.load_linked_blocks_from_genesis_with_limits(genesis_id, limits, recovery_limits)?;
+    let ordered =
+        store.load_linked_blocks_from_genesis_with_limits(genesis_id, limits, recovery_limits)?;
     let mut blocks = BTreeMap::new();
     let mut children: BTreeMap<[u8; 32], Vec<[u8; 32]>> = BTreeMap::new();
     for (id, block) in ordered {
@@ -1013,8 +1020,14 @@ where
     ) -> Result<(IndexedBlock, BlockUndo), E>,
 {
     recover_validated_chainstate_from_journal_with_recovery_limits(
-        store, journal_path, genesis_id, limits, BlockStoreRecoveryLimits::default(),
-        transaction_limits, initial_utxos, validate_and_apply,
+        store,
+        journal_path,
+        genesis_id,
+        limits,
+        BlockStoreRecoveryLimits::default(),
+        transaction_limits,
+        initial_utxos,
+        validate_and_apply,
     )
 }
 
