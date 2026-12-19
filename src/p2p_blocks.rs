@@ -39,7 +39,9 @@ impl BlocksPayload {
                 return Err(BlocksPayloadError::EmptyBlock);
             }
             let len = u32::try_from(body.len()).map_err(|_| BlocksPayloadError::LengthOverflow)?;
-            let next = out.len().checked_add(ENTRY_PREFIX_BYTES)
+            let next = out
+                .len()
+                .checked_add(ENTRY_PREFIX_BYTES)
                 .and_then(|n| n.checked_add(body.len()))
                 .ok_or(BlocksPayloadError::LengthOverflow)?;
             if next > max_response_bytes {
@@ -56,9 +58,11 @@ impl BlocksPayload {
     }
 
     /// Decode exactly one response and reject trailing bytes or oversized bodies.
-    pub fn decode(bytes: &[u8], max_response_bytes: usize, max_block_bytes: usize)
-        -> Result<Self, BlocksPayloadError>
-    {
+    pub fn decode(
+        bytes: &[u8],
+        max_response_bytes: usize,
+        max_block_bytes: usize,
+    ) -> Result<Self, BlocksPayloadError> {
         if bytes.len() > max_response_bytes {
             return Err(BlocksPayloadError::PayloadTooLarge);
         }
@@ -78,15 +82,22 @@ impl BlocksPayload {
         let mut cursor = 2usize;
         let mut blocks = Vec::with_capacity(count);
         for _ in 0..count {
-            let id_end = cursor.checked_add(32).ok_or(BlocksPayloadError::LengthOverflow)?;
-            let len_end = id_end.checked_add(4).ok_or(BlocksPayloadError::LengthOverflow)?;
+            let id_end = cursor
+                .checked_add(32)
+                .ok_or(BlocksPayloadError::LengthOverflow)?;
+            let len_end = id_end
+                .checked_add(4)
+                .ok_or(BlocksPayloadError::LengthOverflow)?;
             if len_end > bytes.len() {
                 return Err(BlocksPayloadError::InvalidPayload);
             }
             let mut id = [0u8; 32];
             id.copy_from_slice(&bytes[cursor..id_end]);
-            let body_len = u32::from_le_bytes(bytes[id_end..len_end].try_into()
-                .expect("fixed block-length slice")) as usize;
+            let body_len = u32::from_le_bytes(
+                bytes[id_end..len_end]
+                    .try_into()
+                    .expect("fixed block-length slice"),
+            ) as usize;
             if body_len == 0 {
                 return Err(BlocksPayloadError::EmptyBlock);
             }
@@ -94,7 +105,9 @@ impl BlocksPayload {
                 return Err(BlocksPayloadError::PayloadTooLarge);
             }
             cursor = len_end;
-            let end = cursor.checked_add(body_len).ok_or(BlocksPayloadError::LengthOverflow)?;
+            let end = cursor
+                .checked_add(body_len)
+                .ok_or(BlocksPayloadError::LengthOverflow)?;
             if end > bytes.len() {
                 return Err(BlocksPayloadError::InvalidPayload);
             }
@@ -114,29 +127,50 @@ mod tests {
 
     #[test]
     fn response_round_trips_with_ids_and_body_order_preserved() {
-        let payload = BlocksPayload { blocks: vec![([1; 32], vec![4, 5]), ([2; 32], vec![6])] };
+        let payload = BlocksPayload {
+            blocks: vec![([1; 32], vec![4, 5]), ([2; 32], vec![6])],
+        };
         let bytes = payload.encode(128).unwrap();
         assert_eq!(BlocksPayload::decode(&bytes, 128, 16), Ok(payload));
     }
 
     #[test]
     fn rejects_empty_oversized_and_trailing_payloads() {
-        assert_eq!(BlocksPayload { blocks: vec![] }.encode(128), Err(BlocksPayloadError::InvalidPayload));
-        let payload = BlocksPayload { blocks: vec![([1; 32], vec![1, 2, 3])] };
+        assert_eq!(
+            BlocksPayload { blocks: vec![] }.encode(128),
+            Err(BlocksPayloadError::InvalidPayload)
+        );
+        let payload = BlocksPayload {
+            blocks: vec![([1; 32], vec![1, 2, 3])],
+        };
         assert_eq!(payload.encode(36), Err(BlocksPayloadError::PayloadTooLarge));
         let mut bytes = payload.encode(128).unwrap();
         bytes.push(0);
-        assert_eq!(BlocksPayload::decode(&bytes, 128, 16), Err(BlocksPayloadError::InvalidPayload));
+        assert_eq!(
+            BlocksPayload::decode(&bytes, 128, 16),
+            Err(BlocksPayloadError::InvalidPayload)
+        );
         let bytes = payload.encode(128).unwrap();
-        assert_eq!(BlocksPayload::decode(&bytes, 128, 2), Err(BlocksPayloadError::PayloadTooLarge));
+        assert_eq!(
+            BlocksPayload::decode(&bytes, 128, 2),
+            Err(BlocksPayloadError::PayloadTooLarge)
+        );
     }
 
     #[test]
     fn rejects_truncated_body_and_excessive_count() {
-        let payload = BlocksPayload { blocks: vec![([1; 32], vec![7, 8])] };
+        let payload = BlocksPayload {
+            blocks: vec![([1; 32], vec![7, 8])],
+        };
         let mut bytes = payload.encode(128).unwrap();
         bytes.pop();
-        assert_eq!(BlocksPayload::decode(&bytes, 128, 16), Err(BlocksPayloadError::InvalidPayload));
-        assert_eq!(BlocksPayload::decode(&129u16.to_le_bytes(), 128, 16), Err(BlocksPayloadError::TooManyBlocks));
+        assert_eq!(
+            BlocksPayload::decode(&bytes, 128, 16),
+            Err(BlocksPayloadError::InvalidPayload)
+        );
+        assert_eq!(
+            BlocksPayload::decode(&129u16.to_le_bytes(), 128, 16),
+            Err(BlocksPayloadError::TooManyBlocks)
+        );
     }
 }
