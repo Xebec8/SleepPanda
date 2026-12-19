@@ -115,9 +115,13 @@ impl PeerManager {
                     && now.checked_duration_since(peer.connected_at)
                         .map(|elapsed| elapsed >= handshake_timeout)
                         .unwrap_or(false);
-                let idle_expired = now.checked_duration_since(peer.last_activity)
-                    .map(|elapsed| elapsed >= idle_timeout)
-                    .unwrap_or(false);
+                // Idle timeout applies only after the handshake completes.
+                // Handshaking peers are governed exclusively by handshake_timeout;
+                // otherwise a shorter idle timeout can mask the handshake deadline.
+                let idle_expired = peer.connection.state() == PeerConnectionState::Established
+                    && now.checked_duration_since(peer.last_activity)
+                        .map(|elapsed| elapsed >= idle_timeout)
+                        .unwrap_or(false);
                 if handshake_expired || idle_expired { Some(*id) } else { None }
             })
             .collect();
