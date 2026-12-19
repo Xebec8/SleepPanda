@@ -50,13 +50,16 @@ impl PeerTcpListener {
     /// Accept one connection. WouldBlock is returned as the underlying I/O
     /// error when the listener is nonblocking and no peer is waiting.
     pub fn accept(&self) -> Result<(PeerTcpStream, SocketAddr), PeerTcpError> {
-        match self.listener.accept() {
-            Ok((stream, address)) => Ok((PeerTcpStream::new(stream), address)),
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                Err(PeerTcpError::WouldBlock)
+        loop {
+            match self.listener.accept() {
+                Ok((stream, address)) => return Ok((PeerTcpStream::new(stream), address)),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    return Err(PeerTcpError::WouldBlock);
+                }
+                // Retry interrupted syscalls without recursive stack growth.
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(PeerTcpError::Io(error)),
             }
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => self.accept(),
-            Err(error) => Err(PeerTcpError::Io(error)),
         }
     }
 
