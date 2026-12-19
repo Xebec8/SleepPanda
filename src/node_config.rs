@@ -1,30 +1,207 @@
 //! Validated operational settings for a future node process.
+
 use std::net::SocketAddr;
 use std::time::Duration;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NodeConfig { pub listen_addr: SocketAddr, pub max_peers: usize, pub poll_interval: Duration, pub max_outbound_attempts: usize }
-impl Default for NodeConfig { fn default() -> Self { Self { listen_addr: "127.0.0.1:18444".parse().expect("valid default"), max_peers: 32, poll_interval: Duration::from_millis(10), max_outbound_attempts: 8 } } }
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum NodeConfigError { ZeroMaxPeers, ZeroPollInterval, ZeroOutboundAttempts, OutboundAttemptsExceedPeerLimit, MissingArgumentValue(&'static str), InvalidListenAddress, InvalidNumber(&'static str), UnknownArgument(String), HelpRequested }
-impl NodeConfig {
- pub fn from_args<I,S>(args:I)->Result<Self,NodeConfigError> where I:IntoIterator<Item=S>,S:Into<String> {
-  let mut config=Self::default(); let mut args=args.into_iter().map(Into::into);
-  while let Some(option)=args.next() {
-   if option=="--help"||option=="-h" { return Err(NodeConfigError::HelpRequested); }
-   let value=args.next().ok_or_else(|| match option.as_str() { "--listen"=>NodeConfigError::MissingArgumentValue("--listen"), "--max-peers"=>NodeConfigError::MissingArgumentValue("--max-peers"), "--poll-ms"=>NodeConfigError::MissingArgumentValue("--poll-ms"), "--max-outbound"=>NodeConfigError::MissingArgumentValue("--max-outbound"), _=>NodeConfigError::UnknownArgument(option.clone()) })?;
-   match option.as_str() { "--listen"=>config.listen_addr=value.parse().map_err(|_|NodeConfigError::InvalidListenAddress)?, "--max-peers"=>config.max_peers=value.parse().map_err(|_|NodeConfigError::InvalidNumber("--max-peers"))?, "--poll-ms"=>config.poll_interval=Duration::from_millis(value.parse().map_err(|_|NodeConfigError::InvalidNumber("--poll-ms"))?), "--max-outbound"=>config.max_outbound_attempts=value.parse().map_err(|_|NodeConfigError::InvalidNumber("--max-outbound"))?, _=>return Err(NodeConfigError::UnknownArgument(option)) }
-  }
-  config.validate()?; Ok(config)
- }
- pub fn validate(&self)->Result<(),NodeConfigError> { if self.max_peers==0{return Err(NodeConfigError::ZeroMaxPeers)} if self.poll_interval.is_zero(){return Err(NodeConfigError::ZeroPollInterval)} if self.max_outbound_attempts==0{return Err(NodeConfigError::ZeroOutboundAttempts)} if self.max_outbound_attempts>self.max_peers{return Err(NodeConfigError::OutboundAttemptsExceedPeerLimit)} Ok(()) }
+pub struct NodeConfig {
+    pub listen_addr: SocketAddr,
+    pub max_peers: usize,
+    pub poll_interval: Duration,
+    pub max_outbound_attempts: usize,
 }
-#[cfg(test)] mod tests { use super::*;
- #[test] fn defaults_are_valid_and_loopback_only(){let c=NodeConfig::default();assert_eq!(c.validate(),Ok(()));assert!(c.listen_addr.ip().is_loopback());assert_eq!(c.max_peers,32);assert_eq!(c.max_outbound_attempts,8);}
- #[test] fn parses_options(){let c=NodeConfig::from_args(["--listen","0.0.0.0:19000","--max-peers","12","--poll-ms","25","--max-outbound","4"]).unwrap();assert_eq!(c.listen_addr,"0.0.0.0:19000".parse().unwrap());assert_eq!(c.max_peers,12);assert_eq!(c.poll_interval,Duration::from_millis(25));assert_eq!(c.max_outbound_attempts,4);}
- #[test] fn rejects_bad_values(){assert_eq!(NodeConfig::from_args(["--listen"]),Err(NodeConfigError::MissingArgumentValue("--listen")));assert_eq!(NodeConfig::from_args(["--max-peers","nope"]),Err(NodeConfigError::InvalidNumber("--max-peers")));assert_eq!(NodeConfig::from_args(["--listen","bad"]),Err(NodeConfigError::InvalidListenAddress));}
- #[test] fn rejects_unknown_and_help(){assert_eq!(NodeConfig::from_args(["--mystery","x"]),Err(NodeConfigError::UnknownArgument("--mystery".into())));assert_eq!(NodeConfig::from_args(["--help"]),Err(NodeConfigError::HelpRequested));}
- #[test] fn rejects_zero_peer_limit(){let c=NodeConfig{max_peers:0,..NodeConfig::default()};assert_eq!(c.validate(),Err(NodeConfigError::ZeroMaxPeers));}
- #[test] fn rejects_zero_poll_interval(){let c=NodeConfig{poll_interval:Duration::ZERO,..NodeConfig::default()};assert_eq!(c.validate(),Err(NodeConfigError::ZeroPollInterval));}
- #[test] fn rejects_zero_outbound_attempts(){let c=NodeConfig{max_outbound_attempts:0,..NodeConfig::default()};assert_eq!(c.validate(),Err(NodeConfigError::ZeroOutboundAttempts));}
- #[test] fn outbound_limit_cannot_exceed_peer_limit(){let c=NodeConfig{max_peers:4,max_outbound_attempts:5,..NodeConfig::default()};assert_eq!(c.validate(),Err(NodeConfigError::OutboundAttemptsExceedPeerLimit));}
+
+impl Default for NodeConfig {
+    fn default() -> Self {
+        Self {
+            listen_addr: "127.0.0.1:18444".parse().expect("valid default"),
+            max_peers: 32,
+            poll_interval: Duration::from_millis(10),
+            max_outbound_attempts: 8,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NodeConfigError {
+    ZeroMaxPeers,
+    ZeroPollInterval,
+    ZeroOutboundAttempts,
+    OutboundAttemptsExceedPeerLimit,
+    MissingArgumentValue(&'static str),
+    InvalidListenAddress,
+    InvalidNumber(&'static str),
+    UnknownArgument(String),
+    HelpRequested,
+}
+
+impl NodeConfig {
+    pub fn from_args<I, S>(args: I) -> Result<Self, NodeConfigError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        let mut config = Self::default();
+        let mut args = args.into_iter().map(Into::into);
+
+        while let Some(option) = args.next() {
+            if option == "--help" || option == "-h" {
+                return Err(NodeConfigError::HelpRequested);
+            }
+
+            let value = args.next().ok_or_else(|| match option.as_str() {
+                "--listen" => NodeConfigError::MissingArgumentValue("--listen"),
+                "--max-peers" => NodeConfigError::MissingArgumentValue("--max-peers"),
+                "--poll-ms" => NodeConfigError::MissingArgumentValue("--poll-ms"),
+                "--max-outbound" => NodeConfigError::MissingArgumentValue("--max-outbound"),
+                _ => NodeConfigError::UnknownArgument(option.clone()),
+            })?;
+
+            match option.as_str() {
+                "--listen" => {
+                    config.listen_addr = value
+                        .parse()
+                        .map_err(|_| NodeConfigError::InvalidListenAddress)?;
+                }
+                "--max-peers" => {
+                    config.max_peers = value
+                        .parse()
+                        .map_err(|_| NodeConfigError::InvalidNumber("--max-peers"))?;
+                }
+                "--poll-ms" => {
+                    config.poll_interval = Duration::from_millis(
+                        value
+                            .parse()
+                            .map_err(|_| NodeConfigError::InvalidNumber("--poll-ms"))?,
+                    );
+                }
+                "--max-outbound" => {
+                    config.max_outbound_attempts = value
+                        .parse()
+                        .map_err(|_| NodeConfigError::InvalidNumber("--max-outbound"))?;
+                }
+                _ => return Err(NodeConfigError::UnknownArgument(option)),
+            }
+        }
+
+        config.validate()?;
+        Ok(config)
+    }
+
+    pub fn validate(&self) -> Result<(), NodeConfigError> {
+        if self.max_peers == 0 {
+            return Err(NodeConfigError::ZeroMaxPeers);
+        }
+        if self.poll_interval.is_zero() {
+            return Err(NodeConfigError::ZeroPollInterval);
+        }
+        if self.max_outbound_attempts == 0 {
+            return Err(NodeConfigError::ZeroOutboundAttempts);
+        }
+        if self.max_outbound_attempts > self.max_peers {
+            return Err(NodeConfigError::OutboundAttemptsExceedPeerLimit);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_valid_and_loopback_only() {
+        let c = NodeConfig::default();
+        assert_eq!(c.validate(), Ok(()));
+        assert!(c.listen_addr.ip().is_loopback());
+        assert_eq!(c.max_peers, 32);
+        assert_eq!(c.max_outbound_attempts, 8);
+    }
+
+    #[test]
+    fn parses_options() {
+        let c = NodeConfig::from_args([
+            "--listen",
+            "0.0.0.0:19000",
+            "--max-peers",
+            "12",
+            "--poll-ms",
+            "25",
+            "--max-outbound",
+            "4",
+        ])
+        .unwrap();
+        assert_eq!(c.listen_addr, "0.0.0.0:19000".parse().unwrap());
+        assert_eq!(c.max_peers, 12);
+        assert_eq!(c.poll_interval, Duration::from_millis(25));
+        assert_eq!(c.max_outbound_attempts, 4);
+    }
+
+    #[test]
+    fn rejects_bad_values() {
+        assert_eq!(
+            NodeConfig::from_args(["--listen"]),
+            Err(NodeConfigError::MissingArgumentValue("--listen"))
+        );
+        assert_eq!(
+            NodeConfig::from_args(["--max-peers", "nope"]),
+            Err(NodeConfigError::InvalidNumber("--max-peers"))
+        );
+        assert_eq!(
+            NodeConfig::from_args(["--listen", "bad"]),
+            Err(NodeConfigError::InvalidListenAddress)
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_and_help() {
+        assert_eq!(
+            NodeConfig::from_args(["--mystery", "x"]),
+            Err(NodeConfigError::UnknownArgument("--mystery".into()))
+        );
+        assert_eq!(
+            NodeConfig::from_args(["--help"]),
+            Err(NodeConfigError::HelpRequested)
+        );
+    }
+
+    #[test]
+    fn rejects_zero_peer_limit() {
+        let c = NodeConfig {
+            max_peers: 0,
+            ..NodeConfig::default()
+        };
+        assert_eq!(c.validate(), Err(NodeConfigError::ZeroMaxPeers));
+    }
+
+    #[test]
+    fn rejects_zero_poll_interval() {
+        let c = NodeConfig {
+            poll_interval: Duration::ZERO,
+            ..NodeConfig::default()
+        };
+        assert_eq!(c.validate(), Err(NodeConfigError::ZeroPollInterval));
+    }
+
+    #[test]
+    fn rejects_zero_outbound_attempts() {
+        let c = NodeConfig {
+            max_outbound_attempts: 0,
+            ..NodeConfig::default()
+        };
+        assert_eq!(c.validate(), Err(NodeConfigError::ZeroOutboundAttempts));
+    }
+
+    #[test]
+    fn outbound_limit_cannot_exceed_peer_limit() {
+        let c = NodeConfig {
+            max_peers: 4,
+            max_outbound_attempts: 5,
+            ..NodeConfig::default()
+        };
+        assert_eq!(
+            c.validate(),
+            Err(NodeConfigError::OutboundAttemptsExceedPeerLimit)
+        );
+    }
 }
