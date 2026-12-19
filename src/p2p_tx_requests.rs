@@ -61,6 +61,22 @@ impl PendingTransactionRequests {
             .is_some()
     }
 
+    /// Complete a transaction request regardless of which peer supplied it.
+    ///
+    /// Receiving the body from any peer makes outstanding duplicate requests
+    /// unnecessary, so all peer entries for this transaction ID are removed.
+    pub fn complete_transaction(&mut self, transaction_id: &[u8; 32]) -> usize {
+        let before = self.requested_at.len();
+        self.requested_at
+            .retain(|(_, requested_id), _| requested_id != transaction_id);
+        before - self.requested_at.len()
+    }
+
+    /// Number of additional peer/transaction request pairs that can be tracked.
+    pub fn available_capacity(&self) -> usize {
+        self.capacity.saturating_sub(self.requested_at.len())
+    }
+
     /// Return and remove requests whose age is at least the supplied timeout.
     pub fn expire(&mut self, now: Instant, timeout: Duration) -> Vec<ExpiredTransactionRequest> {
         let expired_keys: Vec<(u64, [u8; 32])> = self
