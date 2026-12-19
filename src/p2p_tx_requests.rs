@@ -23,7 +23,10 @@ pub struct PendingTransactionRequests {
 impl PendingTransactionRequests {
     /// Create a tracker with a hard upper bound on outstanding peer/ID pairs.
     pub fn new(capacity: usize) -> Self {
-        Self { capacity, requested_at: HashMap::new() }
+        Self {
+            capacity,
+            requested_at: HashMap::new(),
+        }
     }
 
     /// Record IDs after their GetData message has been successfully queued.
@@ -53,12 +56,16 @@ impl PendingTransactionRequests {
 
     /// Mark a transaction response complete for the peer that supplied it.
     pub fn complete(&mut self, peer_id: u64, transaction_id: &[u8; 32]) -> bool {
-        self.requested_at.remove(&(peer_id, *transaction_id)).is_some()
+        self.requested_at
+            .remove(&(peer_id, *transaction_id))
+            .is_some()
     }
 
     /// Return and remove requests whose age is at least the supplied timeout.
     pub fn expire(&mut self, now: Instant, timeout: Duration) -> Vec<ExpiredTransactionRequest> {
-        let expired_keys: Vec<(u64, [u8; 32])> = self.requested_at.iter()
+        let expired_keys: Vec<(u64, [u8; 32])> = self
+            .requested_at
+            .iter()
             .filter_map(|(key, requested_at)| {
                 (now.saturating_duration_since(*requested_at) >= timeout).then_some(*key)
             })
@@ -66,15 +73,20 @@ impl PendingTransactionRequests {
         for key in &expired_keys {
             self.requested_at.remove(key);
         }
-        expired_keys.into_iter().map(|(peer_id, transaction_id)| {
-            ExpiredTransactionRequest { peer_id, transaction_id }
-        }).collect()
+        expired_keys
+            .into_iter()
+            .map(|(peer_id, transaction_id)| ExpiredTransactionRequest {
+                peer_id,
+                transaction_id,
+            })
+            .collect()
     }
 
     /// Remove every outstanding request associated with a disconnected peer.
     pub fn remove_peer(&mut self, peer_id: u64) -> usize {
         let before = self.requested_at.len();
-        self.requested_at.retain(|(requested_peer, _), _| *requested_peer != peer_id);
+        self.requested_at
+            .retain(|(requested_peer, _), _| *requested_peer != peer_id);
         before - self.requested_at.len()
     }
 
@@ -82,9 +94,13 @@ impl PendingTransactionRequests {
         self.requested_at.contains_key(&(peer_id, *transaction_id))
     }
 
-    pub fn len(&self) -> usize { self.requested_at.len() }
+    pub fn len(&self) -> usize {
+        self.requested_at.len()
+    }
 
-    pub fn is_empty(&self) -> bool { self.requested_at.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.requested_at.is_empty()
+    }
 }
 
 #[cfg(test)]
@@ -112,8 +128,13 @@ mod tests {
         let second = [2; 32];
         let third = [3; 32];
         assert_eq!(tracker.record_queued(4, &[first], now), vec![first]);
-        assert!(tracker.record_queued(4, &[first], now + Duration::from_secs(5)).is_empty());
-        assert_eq!(tracker.record_queued(4, &[second, third], now), vec![second]);
+        assert!(tracker
+            .record_queued(4, &[first], now + Duration::from_secs(5))
+            .is_empty());
+        assert_eq!(
+            tracker.record_queued(4, &[second, third], now),
+            vec![second]
+        );
         assert_eq!(tracker.len(), 2);
     }
 
@@ -123,12 +144,20 @@ mod tests {
         let mut tracker = PendingTransactionRequests::new(2);
         let txid = [9; 32];
         tracker.record_queued(8, &[txid], now);
-        assert!(tracker.expire(now + Duration::from_secs(9), Duration::from_secs(10)).is_empty());
+        assert!(tracker
+            .expire(now + Duration::from_secs(9), Duration::from_secs(10))
+            .is_empty());
         assert_eq!(
             tracker.expire(now + Duration::from_secs(10), Duration::from_secs(10)),
-            vec![ExpiredTransactionRequest { peer_id: 8, transaction_id: txid }]
+            vec![ExpiredTransactionRequest {
+                peer_id: 8,
+                transaction_id: txid
+            }]
         );
-        assert_eq!(tracker.record_queued(8, &[txid], now + Duration::from_secs(10)), vec![txid]);
+        assert_eq!(
+            tracker.record_queued(8, &[txid], now + Duration::from_secs(10)),
+            vec![txid]
+        );
     }
 
     #[test]
