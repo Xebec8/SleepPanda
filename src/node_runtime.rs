@@ -327,13 +327,29 @@ impl<E: PowEngine> NodeRuntime<E> {
         peer_id: u64,
         request: &BlockBatchRequest,
     ) -> Result<(), NodeRuntimeError> {
-        let peer = self.peers.peer_manager().get(peer_id).ok_or(NodeRuntimeError::UnknownPeer)?;
-        if peer.state() != PeerConnectionState::Established { return Err(NodeRuntimeError::PeerNotEstablished); }
-        if !self.pending_block_requests.can_record(peer_id) { return Err(NodeRuntimeError::BlocksRequireRequestContext); }
-        let message = PeerMessage::get_blocks(&crate::p2p_getblocks::GetBlocksPayload { block_ids: request.block_ids.clone() })
-            .map_err(NodeRuntimeError::TransactionMessage)?;
-        self.peers.queue_message(peer_id, &message).map_err(NodeRuntimeError::Peer)?;
-        if !self.pending_block_requests.record_queued(peer_id, &request.block_ids, Instant::now()) {
+        let peer = self
+            .peers
+            .peer_manager()
+            .get(peer_id)
+            .ok_or(NodeRuntimeError::UnknownPeer)?;
+        if peer.state() != PeerConnectionState::Established {
+            return Err(NodeRuntimeError::PeerNotEstablished);
+        }
+        if !self.pending_block_requests.can_record(peer_id) {
+            return Err(NodeRuntimeError::BlocksRequireRequestContext);
+        }
+        let message = PeerMessage::get_blocks(&crate::p2p_getblocks::GetBlocksPayload {
+            block_ids: request.block_ids.clone(),
+        })
+        .map_err(NodeRuntimeError::TransactionMessage)?;
+        self.peers
+            .queue_message(peer_id, &message)
+            .map_err(NodeRuntimeError::Peer)?;
+        if !self.pending_block_requests.record_queued(
+            peer_id,
+            &request.block_ids,
+            Instant::now(),
+        ) {
             return Err(NodeRuntimeError::BlocksRequireRequestContext);
         }
         Ok(())
@@ -359,13 +375,22 @@ impl<E: PowEngine> NodeRuntime<E> {
     where
         F: Fn(&crate::block::Block) -> crate::pow::Hash256,
     {
-        let block_ids = self.pending_block_requests.get(peer_id)
+        let block_ids = self
+            .pending_block_requests
+            .get(peer_id)
             .ok_or(NodeRuntimeError::BlocksRequireRequestContext)?
             .to_vec();
         let request = BlockBatchRequest { block_ids };
         self.admit_peer_blocks(
-            peer_id, &request, message, response_byte_limit, block_limits,
-            download_limits, transaction_limits, adjusted_time, block_id,
+            peer_id,
+            &request,
+            message,
+            response_byte_limit,
+            block_limits,
+            download_limits,
+            transaction_limits,
+            adjusted_time,
+            block_id,
         )
     }
 
@@ -375,7 +400,11 @@ impl<E: PowEngine> NodeRuntime<E> {
     }
 
     /// Expire outstanding block requests so the caller can retry them elsewhere.
-    pub fn expire_block_requests(&mut self, now: Instant, timeout: Duration) -> Vec<ExpiredBlockRequest> {
+    pub fn expire_block_requests(
+        &mut self,
+        now: Instant,
+        timeout: Duration,
+    ) -> Vec<ExpiredBlockRequest> {
         self.pending_block_requests.expire(now, timeout)
     }
 
