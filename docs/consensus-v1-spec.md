@@ -250,3 +250,16 @@ Each stage needs positive and negative tests, malformed-input/resource-exhaustio
 ## 13. Genesis issuance and allocation
 
 The project owner approved zero spendable genesis allocation for mainnet, testnet, and regtest on 2026-12-19. A genesis block MUST NOT create spendable SPND value, and genesis contributes zero to cumulative subsidy issuance. The normal subsidy schedule applies beginning with the first ordinary block at height 1; that block is eligible for the 50 SPND initial subsidy, subject to the cumulative issuance cap and the ordinary coinbase reward rules. This decision does not prescribe the genesis coinbase's structural encoding, output count, zero-value output script, or any unspendable-output convention. Those details remain a separate consensus decision and MUST be fixed before canonical genesis bytes are generated.
+
+
+## 14. Fixed genesis timestamps
+
+The project owner approved these immutable v1 genesis timestamp constants on 2026-12-19:
+
+| Network | UTC timestamp | Unix seconds |
+|---|---|---:|
+| mainnet | 2027-01-01 00:00:00 UTC | `1798761600` |
+| testnet | 2027-01-01 00:00:01 UTC | `1798761601` |
+| regtest | 2027-01-01 00:00:02 UTC | `1798761602` |
+
+These values MUST be embedded as fixed network-profile constants and serialized as unsigned 64-bit little-endian Unix seconds. They MUST NOT be generated from wall-clock time at startup. The genesis header version is 1 and its previous-block identifier is 32 zero bytes. Network-specific target and nonce values remain unresolved; no genesis hash or profile may be treated as final until those fields and the remaining coinbase encoding are fixed and independently reproduced.
