@@ -217,6 +217,64 @@ pub struct GetDataServeReport {
     pub queue_error: Option<PeerRuntimeError>,
 }
 
+fn classify_inventory_requests(
+    transaction_ids: Vec<[u8; 32]>,
+    request_limit: usize,
+    mut is_present: impl FnMut(&[u8; 32]) -> bool,
+    mut is_requested: impl FnMut(&[u8; 32]) -> bool,
+) -> InventoryRequestReport {
+    let mut report = InventoryRequestReport::default();
+    let mut seen_transaction_ids = HashSet::new();
+    for transaction_id in transaction_ids {
+        if is_present(&transaction_id) {
+            report.already_present_transaction_ids.push(transaction_id);
+        } else if is_requested(&transaction_id) || !seen_transaction_ids.insert(transaction_id) {
+            report.already_requested_transaction_ids.push(transaction_id);
+        } else if report.requested_transaction_ids.len() < request_limit {
+            report.requested_transaction_ids.push(transaction_id);
+        }
+    }
+    report
+}
+
+#[cfg(test)]
+mod inventory_request_tests {
+    use super::classify_inventory_requests;
+    use std::collections::HashSet;
+
+    #[test]
+    fn duplicate_inventory_ids_are_requested_only_once() {
+        let duplicate = [7; 32];
+        let other = [8; 32];
+        let report = classify_inventory_requests(
+            vec![duplicate, duplicate, other, duplicate],
+            10,
+            |_| false,
+            |_| false,
+        );
+        assert_eq!(report.requested_transaction_ids, vec![duplicate, other]);
+        assert_eq!(report.already_requested_transaction_ids, vec![duplicate, duplicate]);
+    }
+
+    #[test]
+    fn inventory_classification_respects_presence_pending_and_request_limit() {
+        let present = [1; 32];
+        let pending = [2; 32];
+        let first = [3; 32];
+        let over_limit = [4; 32];
+        let pending_ids = HashSet::from([pending]);
+        let report = classify_inventory_requests(
+            vec![present, pending, first, over_limit],
+            1,
+            |id| *id == present,
+            |id| pending_ids.contains(id),
+        );
+        assert_eq!(report.already_present_transaction_ids, vec![present]);
+        assert_eq!(report.already_requested_transaction_ids, vec![pending]);
+        assert_eq!(report.requested_transaction_ids, vec![first]);
+    }
+}
+
 /// Result of dispatching a supported transaction-sync application message.
 #[derive(Debug)]
 pub enum PeerApplicationMessageOutcome {
@@ -918,26 +976,15 @@ impl<E: PowEngine> NodeRuntime<E> {
         let inventory = inventory
             .decode_inventory()
             .map_err(NodeRuntimeError::TransactionMessage)?;
-        let mut report = InventoryRequestReport::default();
-        let mut seen_transaction_ids = HashSet::new();
         let request_limit = max_request_entries
             .min(MAX_WIRE_TRANSACTION_INVENTORY_ENTRIES)
             .min(self.pending_requests.available_capacity());
-        for transaction_id in inventory.transaction_ids {
-            if self.mempool.contains_transaction_id(&transaction_id) {
-                report.already_present_transaction_ids.push(transaction_id);
-            } else if self.pending_requests.contains(peer_id, &transaction_id)
-                || !seen_transaction_ids.insert(transaction_id)
-            {
-                // An inventory can repeat an ID. Do not queue duplicate
-                // GetData entries before the pending tracker is updated.
-                report
-                    .already_requested_transaction_ids
-                    .push(transaction_id);
-            } else if report.requested_transaction_ids.len() < request_limit {
-                report.requested_transaction_ids.push(transaction_id);
-            }
-        }
+        let report = classify_inventory_requests(
+            inventory.transaction_ids,
+            request_limit,
+            |transaction_id| self.mempool.contains_transaction_id(transaction_id),
+            |transaction_id| self.pending_requests.contains(peer_id, transaction_id),
+        );
         if report.requested_transaction_ids.is_empty() {
             return Ok(report);
         }
