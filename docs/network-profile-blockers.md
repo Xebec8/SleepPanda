@@ -23,6 +23,12 @@
 
 The owner-approved v1 rule is documented in [`v1-coinbase-extra-nonce-approval-proposal.md`](v1-coinbase-extra-nonce-approval-proposal.md): output 1 is a zero-value 26-byte OP_RETURN commitment (`6a18` + `SPND/CBExtra/v1\0` + little-endian u64); node-owned checked counter and immutable jobs; checked rollover after header nonce exhaustion; no wrap; restart invalidates prior jobs. Implementation, independent vectors, and resource-limit calibration remain open.
 
+
+
+## Owner approval proposal
+
+See [`v1-activation-compatibility-approval-proposal.md`](v1-activation-compatibility-approval-proposal.md) for the recommended v1-from-genesis policy, fixed-height future deployments, fail-closed unknown-version handling, peer downgrade rules, and profile-bound storage refusal. This is a proposal only; owner approval is pending.
+
 ## Transaction spend-template decision
 
 The recommended minimal v1 spend-language decision is documented in [`v1-spend-template-approval-proposal.md`](v1-spend-template-approval-proposal.md). Owner approval is still required before treating the prototype single-key Ed25519 template as normative consensus.
