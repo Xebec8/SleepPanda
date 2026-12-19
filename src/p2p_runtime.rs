@@ -502,6 +502,7 @@ mod tests {
         let (server, server_address) = listener.accept().unwrap();
         client.set_nonblocking(true).unwrap();
         server.set_nonblocking(true).unwrap();
+        let remote_address = client.peer_addr().unwrap();
 
         // The inbound node advertises nonce 7 and rejects a remote peer that
         // advertises the same nonce as a self-connection.
@@ -520,11 +521,7 @@ mod tests {
                 client,
                 connection(7),
                 PeerDirection::Outbound,
-                outbound
-                    .streams
-                    .get(&1)
-                    .and_then(|stream| stream.peer_addr().ok())
-                    .unwrap_or_else(|| listener.local_addr().unwrap()),
+                remote_address,
             )
             .unwrap();
 
