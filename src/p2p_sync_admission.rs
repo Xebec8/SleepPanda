@@ -117,10 +117,10 @@ pub fn reconcile_mempool_after_admission(
 }
 
 /// Reconcile the pool directly from a block-admission result.
-////
-//// A reorganization uses the exact plan retained by admission, loading both
-//// branches' transactions from durable block storage. Normal extensions use
-//// the just-admitted block's decoded transactions; side branches do nothing.
+///
+/// A reorganization uses the exact plan retained by admission, loading both
+/// branches' transactions from durable block storage. Normal extensions use
+/// the just-admitted block's decoded transactions; side branches do nothing.
 pub fn reconcile_mempool_for_admission(
     chainstate: &NodeChainstate,
     mempool: &mut Mempool,
@@ -206,11 +206,16 @@ pub fn admit_decoded_batch_with_mempool<E: PowEngine>(
     let mut outcomes = Vec::with_capacity(blocks.len());
     let mut dropped = Vec::new();
     for (block, transactions) in blocks.iter().zip(decoded_transactions) {
-        let admission = admit_decoded_block(chainstate, engine, block, transactions, adjusted_time)
-            .map_err(BatchAdmissionError::Admission)?;
-        let newly_dropped =
-            reconcile_mempool_for_admission(chainstate, mempool, &admission, transactions)
-                .map_err(BatchAdmissionError::Reconciliation)?;
+        let admission =
+            admit_decoded_block(chainstate, engine, block, transactions, adjusted_time)
+                .map_err(BatchAdmissionError::Admission)?;
+        let newly_dropped = reconcile_mempool_for_admission(
+            chainstate,
+            mempool,
+            &admission,
+            transactions,
+        )
+        .map_err(BatchAdmissionError::Reconciliation)?;
         dropped.extend(newly_dropped);
         outcomes.push(admission);
     }
