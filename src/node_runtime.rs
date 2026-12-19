@@ -21,6 +21,75 @@ use std::time::Instant;
 
 const SEEN_TRANSACTION_CACHE_CAPACITY: usize = 10_000;
 
+/// Bounded record of which peers have accepted a transaction relay queue entry.
+#[derive(Default)]
+struct TransactionRelayCache {
+    peers_by_transaction: HashMap<[u8; 32], HashSet<u64>>,
+    transaction_order: VecDeque<[u8; 32]>,
+}
+
+impl TransactionRelayCache {
+    fn contains_peer(&self, transaction_id: &[u8; 32], peer_id: u64) -> bool {
+        self.peers_by_transaction
+            .get(transaction_id)
+            .is_some_and(|peers| peers.contains(&peer_id))
+    }
+
+    fn mark_queued(&mut self, transaction_id: [u8; 32], peer_id: u64) {
+        let peers = self.peers_by_transaction.entry(transaction_id).or_default();
+        let is_new_transaction = peers.is_empty();
+        peers.insert(peer_id);
+        if is_new_transaction {
+            self.transaction_order.push_back(transaction_id);
+        }
+        while self.transaction_order.len() > SEEN_TRANSACTION_CACHE_CAPACITY {
+            if let Some(expired) = self.transaction_order.pop_front() {
+                self.peers_by_transaction.remove(&expired);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod relay_cache_tests {
+    use super::TransactionRelayCache;
+
+    #[test]
+    fn relay_cache_tracks_delivery_per_peer_and_allows_retry() {
+        let mut cache = TransactionRelayCache::default();
+        let transaction_id = [7; 32];
+
+        assert!(!cache.contains_peer(&transaction_id, 1));
+        assert!(!cache.contains_peer(&transaction_id, 2));
+
+        // A failed queue attempt is deliberately not recorded.
+        assert!(!cache.contains_peer(&transaction_id, 1));
+
+        cache.mark_queued(transaction_id, 1);
+        assert!(cache.contains_peer(&transaction_id, 1));
+        assert!(!cache.contains_peer(&transaction_id, 2));
+
+        // A second attempt for the same peer is suppressed, but another peer
+        // can still receive the transaction.
+        assert!(cache.contains_peer(&transaction_id, 1));
+        cache.mark_queued(transaction_id, 2);
+        assert!(cache.contains_peer(&transaction_id, 2));
+    }
+
+    #[test]
+    fn relay_cache_evicts_oldest_transaction_at_capacity() {
+        let mut cache = TransactionRelayCache::default();
+        let oldest = [1; 32];
+        cache.mark_queued(oldest, 10);
+
+        for value in 2..=(super::SEEN_TRANSACTION_CACHE_CAPACITY as u8) {
+            cache.mark_queued([value; 32], 10);
+        }
+
+        assert!(!cache.contains_peer(&oldest, 10));
+    }
+}
+
 /// Failures while dispatching a peer's block response into node services.
 #[derive(Debug)]
 pub enum NodeRuntimeError {
@@ -89,8 +158,7 @@ pub struct NodeRuntime<E: PowEngine> {
     chainstate: NodeChainstate,
     mempool: Mempool,
     peers: PeerTcpRuntime,
-    seen_transaction_peers: HashMap<[u8; 32], HashSet<u64>>,
-    seen_transaction_order: VecDeque<[u8; 32]>,
+    relay_cache: TransactionRelayCache,
 }
 
 impl<E: PowEngine> NodeRuntime<E> {
@@ -105,8 +173,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             chainstate,
             mempool,
             peers,
-            seen_transaction_peers: HashMap::new(),
-            seen_transaction_order: VecDeque::new(),
+            relay_cache: TransactionRelayCache::default(),
         }
     }
 
@@ -325,7 +392,6 @@ impl<E: PowEngine> NodeRuntime<E> {
         message: &PeerMessage,
     ) -> (Vec<u64>, Vec<(u64, crate::p2p_peer::PeerConnectionError)>) {
         let peer_ids: Vec<u64> = self.peers.peer_manager().peer_ids().collect();
-        let had_cached_peers = self.seen_transaction_peers.contains_key(&transaction_id);
         let mut queued_peers = Vec::new();
         let mut failed_peers = Vec::new();
 
@@ -339,20 +405,14 @@ impl<E: PowEngine> NodeRuntime<E> {
                 .get(peer_id)
                 .is_some_and(|peer| peer.state() == PeerConnectionState::Established);
             if !established
-                || self
-                    .seen_transaction_peers
-                    .get(&transaction_id)
-                    .is_some_and(|peers| peers.contains(&peer_id))
+                || self.relay_cache.contains_peer(&transaction_id, peer_id)
             {
                 continue;
             }
 
             match self.peers.queue_message(peer_id, message) {
                 Ok(()) => {
-                    self.seen_transaction_peers
-                        .entry(transaction_id)
-                        .or_default()
-                        .insert(peer_id);
+                    self.relay_cache.mark_queued(transaction_id, peer_id);
                     queued_peers.push(peer_id);
                 }
                 Err(crate::p2p_runtime::PeerRuntimeError::Connection(error)) => {
@@ -362,14 +422,6 @@ impl<E: PowEngine> NodeRuntime<E> {
             }
         }
 
-        if !had_cached_peers && self.seen_transaction_peers.contains_key(&transaction_id) {
-            self.seen_transaction_order.push_back(transaction_id);
-        }
-        while self.seen_transaction_order.len() > SEEN_TRANSACTION_CACHE_CAPACITY {
-            if let Some(expired) = self.seen_transaction_order.pop_front() {
-                self.seen_transaction_peers.remove(&expired);
-            }
-        }
         (queued_peers, failed_peers)
     }
 
