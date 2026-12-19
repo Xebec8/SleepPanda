@@ -243,7 +243,7 @@ mod tests {
                 value: previous.value + 1,
                 ..previous.clone()
             },
-            &[0x01; 32],
+            &[0x01; NETWORK_ID_LENGTH],
         )
         .unwrap();
         let other_script = build_signing_preimage(
@@ -253,7 +253,7 @@ mod tests {
                 locking_script: vec![0xff],
                 ..previous
             },
-            &[0x01; 32],
+            &[0x01; NETWORK_ID_LENGTH],
         )
         .unwrap();
         assert_ne!(base, other_network);
