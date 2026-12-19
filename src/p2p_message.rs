@@ -166,12 +166,11 @@ impl TransactionInventoryPayload {
     pub fn encode(&self) -> Result<Vec<u8>, PeerMessageError> {
         if self.transaction_ids.is_empty()
             || self.transaction_ids.len() > MAX_WIRE_TRANSACTION_INVENTORY_ENTRIES
-            || self
-                .transaction_ids
-                .iter()
-                .enumerate()
-                .any(|(i, id)| self.transaction_ids[..i].contains(id))
         {
+            return Err(PeerMessageError::InvalidTransactionInventory);
+        }
+        let unique: BTreeSet<[u8; 32]> = self.transaction_ids.iter().copied().collect();
+        if unique.len() != self.transaction_ids.len() {
             return Err(PeerMessageError::InvalidTransactionInventory);
         }
         let mut out = Vec::with_capacity(4 + self.transaction_ids.len() * 32);
@@ -199,11 +198,8 @@ impl TransactionInventoryPayload {
             id.copy_from_slice(chunk);
             transaction_ids.push(id);
         }
-        if transaction_ids
-            .iter()
-            .enumerate()
-            .any(|(i, id)| transaction_ids[..i].contains(id))
-        {
+        let unique: BTreeSet<[u8; 32]> = transaction_ids.iter().copied().collect();
+        if unique.len() != transaction_ids.len() {
             return Err(PeerMessageError::InvalidTransactionInventory);
         }
         Ok(Self { transaction_ids })
