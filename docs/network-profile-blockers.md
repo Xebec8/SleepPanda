@@ -42,7 +42,9 @@ For an efficient next pass, benchmark the seven consensus limits as one coordina
 - `docs/network-id-assignment-record.md`: assignment requirements and cross-network signing-vector matrix for the three fixed 16-byte IDs.
 - `docs/genesis-profile-decision-record.md`: required per-network genesis transaction sets, allocation accounting, fixed header fields, reproducibility manifest, and independent vectors.
 - `docs/transaction-script-validation-decision-record.md`: audit of the prototype single-key spend template, current transaction validation composition, and the consensus decisions/vectors still required.
-- `docs/coinbase-extra-nonce-decision-record.md`: committed coinbase mutation format, nonce allocation, safe rollover, and required vectors for production mining.\n- `docs/consensus-activation-versioning-decision-record.md`: audit of header, transaction, peer, signature, script, RandomX, miner-protocol, and storage versioning; required activation and compatibility decisions.\n- `docs/network-profile-approval-checklist.md`: consolidated owner sign-off checklist for the remaining profile decisions and completion gate.
+- `docs/coinbase-extra-nonce-decision-record.md`: committed coinbase mutation format, nonce allocation, safe rollover, and required vectors for production mining.
+- `docs/consensus-activation-versioning-decision-record.md`: audit of header, transaction, peer, signature, script, RandomX, miner-protocol, and storage versioning; required activation and compatibility decisions.
+- `docs/network-profile-approval-checklist.md`: consolidated owner sign-off checklist for the remaining profile decisions and completion gate.
 - `src/timestamp.rs`: implemented branch-specific median-time-past and future-time checks.
 - `src/randomx_config.rs` and `src/randomx_schedule.rs`: pinned RandomX candidate and key schedule, both explicitly not frozen.
 - `src/signing.rs`: 16-byte network ID width and transaction signature domain, aligned with the approved v1 spec.
