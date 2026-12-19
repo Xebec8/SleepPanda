@@ -35,9 +35,9 @@ Decision records: `randomx-profile-decision-record.md`, `difficulty-retarget-pro
 
 ## C. Transaction validity and mining
 
-- [ ] Approve the v1 locking/unlocking spend template or script language, including unknown-version behavior and execution/resource limits.
+- [x] Approve canonical genesis coinbase encoding: version 1; one null-outpoint input with empty unlocking data and final sequence; one zero-value output with exact one-byte `OP_RETURN` (`6a`) script; lock time zero; no other genesis transactions. Ordinary spend-script rules remain open.
 - [ ] Confirm the complete block-validation composition derives TxIds/Merkle roots itself and atomically applies branch-specific UTXO, maturity, signature, fee, and reward rules.
-- [ ] Define the committed coinbase extra-nonce/template mutation encoding and rollover behavior.
+- [ ] Define the committed coinbase extra-nonce/template mutation encoding and rollover behavior for ordinary mining templates.
 - [ ] Fix coinbase-data size together with the extra-nonce format; publish positive/negative authorization, issuance, fee, and mining vectors.
 
 Decision records: `transaction-script-validation-decision-record.md`, `coinbase-extra-nonce-decision-record.md`.
@@ -64,7 +64,7 @@ Source baseline: Section 9 of `consensus-v1-spec.md`; implementation inventory i
 - [ ] Obtain independent consensus/security review and resolve all findings.
 - [ ] Only then publish immutable mainnet/testnet/regtest profile artifacts and allow the daemon to select them.
 
-The zero-allocation approval does not decide the genesis coinbase's structural output or locking script; see `genesis-profile-decision-record.md`.
+The genesis coinbase's exact structural encoding is approved and recorded in `genesis-profile-decision-record.md`; ordinary transaction spend-script semantics and committed mining extra-nonce remain separate open decisions.
 
 ## Completion rule
 
