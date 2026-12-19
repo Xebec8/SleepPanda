@@ -31,7 +31,7 @@ See [`v1-activation-compatibility-approval-proposal.md`](v1-activation-compatibi
 
 ## Transaction spend-template decision
 
-The recommended minimal v1 spend-language decision is documented in [`v1-spend-template-approval-proposal.md`](v1-spend-template-approval-proposal.md). Owner approval is still required before treating the prototype single-key Ed25519 template as normative consensus.
+The recommended minimal v1 spend-language decision is documented in [`v1-spend-template-approval-proposal.md`](v1-spend-template-approval-proposal.md). The owner approved the exact single-key Ed25519 template and network-bound SIGHASH_ALL message on 2026-12-19. Production validation composition and independent vectors remain open.
 
 ## Resource-limit audit (source values are not launch parameters)
 
@@ -78,7 +78,7 @@ For an efficient next pass, benchmark the seven consensus limits as one coordina
 2. Approve the complete difficulty boundary decision as one package using `docs/difficulty-retarget-proposal.md`: first retarget candidate height, later boundaries, sampled endpoints, timespan denominator, early-chain behavior, and clamp/rounding.
 3. Approve the complete RandomX profile using `docs/randomx-profile-decision-record.md`: upstream release/commit, build constraints, light/full-mode equivalence, key derivation and ancestor schedule, failure behavior, and cross-platform known-answer vectors.
 4. Benchmark/review mainnet and testnet targets, set genesis nonces, and independently verify each genesis identifier using `docs/genesis-profile-decision-record.md`. The exact one-coinbase/one-zero-value-OP_RETURN-output encoding is now owner-approved; independently reproduce its canonical bytes and TxId as part of the genesis vectors.
-5. Approve the normative spend template or script language and complete the fail-closed transaction/block validation composition using `docs/transaction-script-validation-decision-record.md`; cross-check it against every normative rule in the approved spec.
+5. Implement and independently verify the approved spend-template policy and complete fail-closed transaction/block validation composition using `docs/transaction-script-validation-decision-record.md`; derive IDs internally, enforce all limits, and publish authorization/UTXO/fee/reward vectors.
 6. Define the committed coinbase extra-nonce/template mutation rule required for safe mining after nonce exhaustion.
 7. Benchmark and select the numeric resource limits required by Section 9; separate consensus validity limits from local operational budgets.
 8. Implement and independently verify the approved activation/versioning policy: profile fingerprint/schema binding, mismatch refusal, network/version separation vectors, and branch-specific future deployment test harness.
