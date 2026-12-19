@@ -1,17 +1,18 @@
-//! Bitcoin-inspired periodic difficulty retarget prototype.
+//! Branch-aware v1 periodic difficulty retarget arithmetic.
 //!
 //! This module isolates target arithmetic from block parsing and proof-of-work
 //! hashing. It is a testable 256-bit integer primitive with branch-aware
 //! timestamp selection helpers, not yet a complete consensus implementation.
-//! Network-specific retarget boundary semantics remain a launch decision;
-//! compact target encoding is not part of the fixed-width v1 header. Timestamp
-//! validity is implemented separately in `timestamp.rs`.
+//! 2,016), with branch-local timestamp sampling and a nondecreasing timestamp
+//! requirement across the sampled span. Compact target encoding is not part of
+//! the fixed-width v1 header. Candidate timestamp validity is implemented
+//! separately in `timestamp.rs`.
 
-/// Bitcoin-style retarget interval, measured in blocks.
+/// Approved v1 retarget interval, measured in candidate blocks.
 pub const RETARGET_INTERVAL: u64 = 2_016;
-/// SleepPanda target spacing.
+/// Approved v1 target spacing.
 pub const TARGET_SPACING_SECONDS: u64 = 60;
-/// Desired elapsed time for one retarget interval.
+/// Approved v1 denominator (2,016 × 60 seconds).
 pub const TARGET_TIMESPAN_SECONDS: u64 = RETARGET_INTERVAL * TARGET_SPACING_SECONDS;
 /// Maximum adjustment factor in either direction.
 pub const MAX_TIMESPAN_FACTOR: u64 = 4;
