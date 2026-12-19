@@ -6,12 +6,13 @@
 
 use crate::block::BlockEncodingLimits;
 use crate::block_sync::{BlockBatchRequest, BlockDownloadLimits};
-use crate::mempool::Mempool;
+use crate::mempool::{Mempool, MempoolError};
 use crate::node_chainstate::NodeChainstate;
 use crate::p2p_message::PeerMessage;
 use crate::p2p_peer::PeerConnectionState;
 use crate::p2p_runtime::{PeerRuntimeError, PeerTcpRuntime};
 use crate::pow_engine::PowEngine;
+use crate::transaction::Transaction;
 use crate::transaction_hash::TransactionEncodingLimits;
 use std::time::Instant;
 
@@ -22,6 +23,7 @@ pub enum NodeRuntimeError {
     UnknownPeer,
     PeerNotEstablished,
     Admission(crate::p2p_sync_admission::BatchAdmissionError),
+    TransactionAdmission(MempoolError),
 }
 
 /// The in-process integration point for the network-facing node services.
@@ -116,6 +118,31 @@ impl<E: PowEngine> NodeRuntime<E> {
             &mut self.mempool,
         )
         .map_err(NodeRuntimeError::Admission)
+    }
+
+    /// Admit a decoded transaction received from an established peer.
+    ///
+    /// Wire decoding, message-size enforcement, and peer-level rate limiting
+    /// must happen before this method. Transaction validity, fees, conflicts,
+    /// and active-chain binding are derived by the mempool from chainstate.
+    /// This method does not relay the transaction to other peers.
+    pub fn admit_peer_transaction(
+        &mut self,
+        peer_id: u64,
+        transaction: Transaction,
+    ) -> Result<[u8; 32], NodeRuntimeError> {
+        let peer = self
+            .peers
+            .peer_manager()
+            .get(peer_id)
+            .ok_or(NodeRuntimeError::UnknownPeer)?;
+        if peer.state() != PeerConnectionState::Established {
+            return Err(NodeRuntimeError::PeerNotEstablished);
+        }
+
+        self.mempool
+            .admit(&self.chainstate, transaction)
+            .map_err(NodeRuntimeError::TransactionAdmission)
     }
 
     /// Expire stale peers and close their underlying sockets.
