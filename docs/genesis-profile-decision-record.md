@@ -18,9 +18,9 @@
 
 Mainnet, testnet, and regtest must each have a complete, immutable genesis manifest. The owner must approve:
 
-1. **Genesis transaction set:** exact ordered transactions and their canonical serialized bytes, including whether genesis contains only a coinbase or any additional transactions.
-2. **Genesis allocation policy (partially approved):** zero spendable genesis allocation is approved for all three networks. No genesis recipient receives spendable value, and genesis contributes zero to cumulative subsidy issuance. Any structural genesis coinbase output, its exact value/locking data, and the treatment of any unspendable output remain part of the separate coinbase-encoding decision. The first ordinary block at height 1 follows the normal 50 SPND initial subsidy schedule.
-3. **Coinbase encoding:** exact input fields, unlocking-data bytes, output scripts/locking data, and output order. The committed extra-nonce rule remains a separate blocker and must be compatible with the approved TxId definition. Genesis coinbase output encoding is not settled by the zero-allocation decision.
+1. **Genesis transaction set (approved structure):** exactly one transaction, the v1 coinbase, and no additional transactions. It has exactly one output with value zero and a provably unspendable locking condition. Exact canonical transaction bytes and the locking-script encoding remain open until the v1 script rules are finalized.
+2. **Genesis allocation policy (approved):** zero spendable genesis allocation is approved for all three networks. The approved single zero-value unspendable coinbase output creates no spendable value, and genesis contributes zero to cumulative subsidy issuance. The first ordinary block at height 1 follows the normal 50 SPND initial subsidy schedule.
+3. **Coinbase encoding:** the genesis structure is approved as one coinbase transaction with one zero-value, provably unspendable output and no other transactions. Exact canonical script bytes and remaining input/unlocking-data encoding are still open. The committed extra-nonce rule remains a separate blocker and must be compatible with the approved TxId definition.
 4. **Header fields:** version, zero-parent representation, timestamp, target, and nonce. The timestamp must be a fixed integer Unix-second value, not generated at startup.
 5. **Proof-of-work procedure:** the final RandomX release/build profile, genesis key/seed interpretation, and an independently reproducible proof-of-work search/verification procedure. The proposed all-ones target is explicitly not a secure public-network launch difficulty.
 6. **Network binding:** the exact 16-byte network ID, profile version, genesis header bytes, and resulting 32-byte genesis identifier for that network.
@@ -51,7 +51,7 @@ Independent implementations must reproduce, byte-for-byte, the transaction IDs, 
 
 ## Owner decisions still outstanding
 
-- Approve exact mainnet, testnet, and regtest genesis transaction sets and remaining coinbase encoding; zero spendable genesis allocation is approved.
+- Finalize canonical genesis coinbase bytes and provably unspendable script encoding under the approved structure; zero spendable genesis allocation and the one-coinbase/one-zero-value-unspendable-output structure are approved.
 - Approve each network's fixed timestamp and complete header fields after the RandomX and difficulty profiles are frozen.
 - Approve the exact genesis manifest format and canonical source of truth.
 - Obtain independent byte-level and consensus review before treating any genesis identifier as authoritative.
