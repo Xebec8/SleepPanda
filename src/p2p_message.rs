@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 //! Versioned peer-to-peer message envelopes.
 //!
 //! This layer identifies messages and bounds their opaque payloads. Individual
