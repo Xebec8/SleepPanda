@@ -5,15 +5,15 @@
 //! identifiers, proof of work, difficulty, and timestamps require consensus
 //! validation by the caller.
 
-use crate::header::BlockHeader;
 use crate::block::Block;
 use crate::block_index::{BlockIndexError, BranchBlockIndex};
+use crate::block_validation::ConnectedBlock;
+use crate::header::BlockHeader;
+use crate::node_chainstate::{NodeChainstate, NodeChainstateError};
 use crate::pow::Hash256;
 use crate::pow_engine::PowEngine;
-use crate::transaction::Transaction;
-use crate::block_validation::ConnectedBlock;
-use crate::node_chainstate::{NodeChainstate, NodeChainstateError};
 use crate::reorganization::ReorganizationPlan;
+use crate::transaction::Transaction;
 use std::convert::Infallible;
 
 /// Admit a fully downloaded side-branch block, then commit a reorganization if
@@ -28,10 +28,7 @@ pub fn accept_side_branch_and_reorganize<E: PowEngine>(
     header: &BlockHeader,
     transactions: &[Transaction],
     adjusted_time: u64,
-) -> Result<
-    (ConnectedBlock, Option<(ReorganizationPlan, u64)>),
-    NodeChainstateError<Infallible>,
-> {
+) -> Result<(ConnectedBlock, Option<(ReorganizationPlan, u64)>), NodeChainstateError<Infallible>> {
     let connected =
         chainstate.accept_side_branch_block(engine, header, transactions, adjusted_time)?;
     let reorganization = chainstate.reorganize_to_best_work_tip(engine, adjusted_time)?;
@@ -59,20 +56,17 @@ pub fn accept_side_branch_batch_and_reorganize<E: PowEngine>(
     engine: &E,
     blocks: &[(&BlockHeader, &[Transaction])],
     adjusted_time: u64,
-) -> Result<
-    (Vec<ConnectedBlock>, Option<(ReorganizationPlan, u64)>),
-    SideBranchBatchError,
-> {
+) -> Result<(Vec<ConnectedBlock>, Option<(ReorganizationPlan, u64)>), SideBranchBatchError> {
     let mut connected = Vec::with_capacity(blocks.len());
     for (header, transactions) in blocks {
-        match chainstate.accept_side_branch_block(
-            engine,
-            header,
-            transactions,
-            adjusted_time,
-        ) {
+        match chainstate.accept_side_branch_block(engine, header, transactions, adjusted_time) {
             Ok(block) => connected.push(block),
-            Err(source) => return Err(SideBranchBatchError { accepted: connected, source }),
+            Err(source) => {
+                return Err(SideBranchBatchError {
+                    accepted: connected,
+                    source,
+                })
+            }
         }
     }
 
@@ -81,12 +75,16 @@ pub fn accept_side_branch_batch_and_reorganize<E: PowEngine>(
     } else {
         match chainstate.reorganize_to_best_work_tip(engine, adjusted_time) {
             Ok(result) => result,
-            Err(source) => return Err(SideBranchBatchError { accepted: connected, source }),
+            Err(source) => {
+                return Err(SideBranchBatchError {
+                    accepted: connected,
+                    source,
+                })
+            }
         }
     };
     Ok((connected, reorganization))
 }
-
 
 /// Failure categories for transport adapters to map their peer errors into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,7 +142,11 @@ impl SyncRetryPolicy {
         if max_delay_ms < initial_delay_ms {
             return Err(SyncRetryPolicyError::MaxDelayBelowInitialDelay);
         }
-        Ok(Self { max_attempts, initial_delay_ms, max_delay_ms })
+        Ok(Self {
+            max_attempts,
+            initial_delay_ms,
+            max_delay_ms,
+        })
     }
 
     /// Whether another request attempt is permitted after this failure.
@@ -153,11 +155,7 @@ impl SyncRetryPolicy {
     }
 
     /// Retry only when the failure is transient and budget remains.
-    pub fn should_retry_failure(
-        &self,
-        failed_attempt: u32,
-        failure: SyncFailureKind,
-    ) -> bool {
+    pub fn should_retry_failure(&self, failed_attempt: u32, failure: SyncFailureKind) -> bool {
         failure.is_retryable() && self.should_retry(failed_attempt)
     }
 
@@ -183,7 +181,8 @@ impl SyncRetryPolicy {
 
     /// Whether a retry schedule is available for this failure.
     pub fn has_retry_schedule(&self, failed_attempt: u32, failure: SyncFailureKind) -> bool {
-        self.retry_schedule_for_failure(failed_attempt, failure).is_some()
+        self.retry_schedule_for_failure(failed_attempt, failure)
+            .is_some()
     }
 
     /// Return the retry schedule or the reason it was rejected.
@@ -237,7 +236,6 @@ impl SyncRetryPolicy {
     }
 }
 
-
 /// Default upper bound for block bodies requested in one batch.
 pub const DEFAULT_MAX_BLOCKS_PER_REQUEST: usize = 128;
 
@@ -266,7 +264,9 @@ pub enum BlockBatchError {
 
 impl Default for BlockDownloadLimits {
     fn default() -> Self {
-        Self { max_blocks_per_request: DEFAULT_MAX_BLOCKS_PER_REQUEST }
+        Self {
+            max_blocks_per_request: DEFAULT_MAX_BLOCKS_PER_REQUEST,
+        }
     }
 }
 
@@ -276,7 +276,9 @@ impl BlockDownloadLimits {
         if max_blocks_per_request == 0 {
             return Err(BlockBatchError::ZeroRequestLimit);
         }
-        Ok(Self { max_blocks_per_request })
+        Ok(Self {
+            max_blocks_per_request,
+        })
     }
 
     /// Validate downloaded bodies against the request, using caller-computed IDs.
@@ -368,9 +370,7 @@ impl BlockDownloadLimits {
         Ok(request
             .block_ids
             .iter()
-            .filter(|requested_id| {
-                !blocks.iter().any(|block| block_id(block) == **requested_id)
-            })
+            .filter(|requested_id| !blocks.iter().any(|block| block_id(block) == **requested_id))
             .copied()
             .collect())
     }
@@ -391,7 +391,9 @@ impl BlockDownloadLimits {
                 return Err(BlockBatchError::DuplicateBlockIdentifier);
             }
         }
-        Ok(BlockBatchRequest { block_ids: block_ids.to_vec() })
+        Ok(BlockBatchRequest {
+            block_ids: block_ids.to_vec(),
+        })
     }
 }
 
@@ -424,7 +426,9 @@ pub enum BlockLocatorError {
 
 impl Default for BlockLocatorLimits {
     fn default() -> Self {
-        Self { max_entries: DEFAULT_MAX_BLOCK_LOCATOR_ENTRIES }
+        Self {
+            max_entries: DEFAULT_MAX_BLOCK_LOCATOR_ENTRIES,
+        }
     }
 }
 
@@ -476,9 +480,16 @@ impl BlockLocatorLimits {
             None => return Ok(None),
         };
         let block_ids = index
-            .block_hashes_after(&common.hash, local_tip, download_limits.max_blocks_per_request)
+            .block_hashes_after(
+                &common.hash,
+                local_tip,
+                download_limits.max_blocks_per_request,
+            )
             .map_err(BlockLocatorError::BlockIndex)?;
-        Ok(Some(BlockServePlan { common_block: common, block_ids }))
+        Ok(Some(BlockServePlan {
+            common_block: common,
+            block_ids,
+        }))
     }
 
     /// Find the highest common block on a local branch after bounding and
@@ -534,7 +545,9 @@ pub enum HeaderBatchError {
 
 impl Default for HeaderSyncLimits {
     fn default() -> Self {
-        Self { max_headers_per_request: DEFAULT_MAX_HEADERS_PER_REQUEST }
+        Self {
+            max_headers_per_request: DEFAULT_MAX_HEADERS_PER_REQUEST,
+        }
     }
 }
 
@@ -544,7 +557,9 @@ impl HeaderSyncLimits {
         if max_headers_per_request == 0 {
             return Err(HeaderBatchError::ZeroRequestLimit);
         }
-        Ok(Self { max_headers_per_request })
+        Ok(Self {
+            max_headers_per_request,
+        })
     }
 
     /// Construct a request anchored at the current local tip.
@@ -571,7 +586,10 @@ impl HeaderSyncLimits {
         if headers.len() > self.max_headers_per_request {
             return Err(HeaderBatchError::ResponseExceedsLimit);
         }
-        if headers.first().is_some_and(|header| header.previous_block_hash != *locator_tip) {
+        if headers
+            .first()
+            .is_some_and(|header| header.previous_block_hash != *locator_tip)
+        {
             return Err(HeaderBatchError::FirstHeaderDoesNotExtendLocator);
         }
         Ok(())
@@ -655,7 +673,9 @@ mod tests {
         );
         assert_eq!(
             limits.request(&[[1; 32], [2; 32]]),
-            Ok(BlockBatchRequest { block_ids: vec![[1; 32], [2; 32]] })
+            Ok(BlockBatchRequest {
+                block_ids: vec![[1; 32], [2; 32]]
+            })
         );
     }
 
@@ -684,7 +704,10 @@ mod tests {
         let request = limits.request(&[[1; 32], [2; 32]]).unwrap();
         let id = |block: &Block| block.header.previous_block_hash;
 
-        assert_eq!(limits.validate_response(&request, &[sample_block(1)], id), Ok(()));
+        assert_eq!(
+            limits.validate_response(&request, &[sample_block(1)], id),
+            Ok(())
+        );
         assert_eq!(
             limits.validate_response(&request, &[sample_block(3)], id),
             Err(BlockBatchError::UnrequestedBlock)
@@ -762,26 +785,62 @@ mod tests {
             policy.retry_schedule_for_failure(2, SyncFailureKind::Transient),
             Some((3, 100))
         );
-        assert_eq!(policy.retry_schedule_for_failure(3, SyncFailureKind::Transient), None);
+        assert_eq!(
+            policy.retry_schedule_for_failure(3, SyncFailureKind::Transient),
+            None
+        );
         assert_eq!(
             policy.retry_schedule_for_failure(1, SyncFailureKind::InvalidData),
             None
         );
-        assert_eq!(policy.next_attempt_for_failure(1, SyncFailureKind::Transient), Some(2));
-        assert_eq!(policy.next_attempt_for_failure(2, SyncFailureKind::Transient), Some(3));
-        assert_eq!(policy.next_attempt_for_failure(3, SyncFailureKind::Transient), None);
-        assert_eq!(policy.next_attempt_for_failure(1, SyncFailureKind::InvalidData), None);
-        assert_eq!(policy.next_attempt_for_failure(1, SyncFailureKind::Unavailable), None);
-        assert_eq!(policy.retry_delay_for_failure(1, SyncFailureKind::Transient), Some(50));
-        assert_eq!(policy.retry_delay_for_failure(2, SyncFailureKind::Transient), Some(100));
-        assert_eq!(policy.retry_delay_for_failure(3, SyncFailureKind::Transient), None);
-        assert_eq!(policy.retry_delay_for_failure(1, SyncFailureKind::InvalidData), None);
-        assert_eq!(policy.retry_delay_for_failure(1, SyncFailureKind::Unavailable), None);
+        assert_eq!(
+            policy.next_attempt_for_failure(1, SyncFailureKind::Transient),
+            Some(2)
+        );
+        assert_eq!(
+            policy.next_attempt_for_failure(2, SyncFailureKind::Transient),
+            Some(3)
+        );
+        assert_eq!(
+            policy.next_attempt_for_failure(3, SyncFailureKind::Transient),
+            None
+        );
+        assert_eq!(
+            policy.next_attempt_for_failure(1, SyncFailureKind::InvalidData),
+            None
+        );
+        assert_eq!(
+            policy.next_attempt_for_failure(1, SyncFailureKind::Unavailable),
+            None
+        );
+        assert_eq!(
+            policy.retry_delay_for_failure(1, SyncFailureKind::Transient),
+            Some(50)
+        );
+        assert_eq!(
+            policy.retry_delay_for_failure(2, SyncFailureKind::Transient),
+            Some(100)
+        );
+        assert_eq!(
+            policy.retry_delay_for_failure(3, SyncFailureKind::Transient),
+            None
+        );
+        assert_eq!(
+            policy.retry_delay_for_failure(1, SyncFailureKind::InvalidData),
+            None
+        );
+        assert_eq!(
+            policy.retry_delay_for_failure(1, SyncFailureKind::Unavailable),
+            None
+        );
     }
 
     #[test]
     fn retry_policy_rejects_invalid_bounds() {
-        assert_eq!(SyncRetryPolicy::new(0, 100, 200), Err(SyncRetryPolicyError::ZeroAttempts));
+        assert_eq!(
+            SyncRetryPolicy::new(0, 100, 200),
+            Err(SyncRetryPolicyError::ZeroAttempts)
+        );
         assert_eq!(
             SyncRetryPolicy::new(2, 200, 100),
             Err(SyncRetryPolicyError::MaxDelayBelowInitialDelay)
@@ -809,7 +868,10 @@ mod tests {
 
     #[test]
     fn rejects_zero_limit() {
-        assert_eq!(HeaderSyncLimits::new(0), Err(HeaderBatchError::ZeroRequestLimit));
+        assert_eq!(
+            HeaderSyncLimits::new(0),
+            Err(HeaderBatchError::ZeroRequestLimit)
+        );
     }
 
     #[test]
@@ -834,8 +896,19 @@ mod tests {
         let first = header([9; 32]);
         let second = header([1; 32]);
         let third = header([2; 32]);
-        let id = |h: &BlockHeader| { if h.previous_block_hash == [9; 32] { [1; 32] } else if h.previous_block_hash == [1; 32] { [2; 32] } else { [3; 32] } };
-        assert_eq!(limits.validate_batch_linkage(&[9; 32], &[first.clone(), second.clone(), third], id), Ok(()));
+        let id = |h: &BlockHeader| {
+            if h.previous_block_hash == [9; 32] {
+                [1; 32]
+            } else if h.previous_block_hash == [1; 32] {
+                [2; 32]
+            } else {
+                [3; 32]
+            }
+        };
+        assert_eq!(
+            limits.validate_batch_linkage(&[9; 32], &[first.clone(), second.clone(), third], id),
+            Ok(())
+        );
         let disconnected = header([8; 32]);
         assert_eq!(
             limits.validate_batch_linkage(&[9; 32], &[first, disconnected], id),
@@ -849,8 +922,11 @@ mod tests {
         let first = header([9; 32]);
         let second = header([1; 32]);
         let id = |h: &BlockHeader| {
-            if h.previous_block_hash == [9; 32] { [1; 32] }
-            else { [9; 32] }
+            if h.previous_block_hash == [9; 32] {
+                [1; 32]
+            } else {
+                [9; 32]
+            }
         };
         let repeats_anchor = |_: &BlockHeader| [9; 32];
         assert_eq!(
@@ -868,9 +944,18 @@ mod tests {
         let limits = HeaderSyncLimits::new(3).unwrap();
         let first = header([9; 32]);
         let second = header([1; 32]);
-        let id = |h: &BlockHeader| if h.previous_block_hash == [9; 32] { [1; 32] } else { [2; 32] };
+        let id = |h: &BlockHeader| {
+            if h.previous_block_hash == [9; 32] {
+                [1; 32]
+            } else {
+                [2; 32]
+            }
+        };
         assert_eq!(limits.next_locator(&[9; 32], &[], id), Ok([9; 32]));
-        assert_eq!(limits.next_locator(&[9; 32], &[first, second], id), Ok([2; 32]));
+        assert_eq!(
+            limits.next_locator(&[9; 32], &[first, second], id),
+            Ok([2; 32])
+        );
     }
 
     #[test]
@@ -882,7 +967,6 @@ mod tests {
         );
     }
 }
-
 
 /// Stateful, transport-neutral header synchronization cursor.
 ///
@@ -908,7 +992,10 @@ impl HeaderSyncCursor {
         if limits.max_headers_per_request == 0 {
             return Err(HeaderBatchError::ZeroRequestLimit);
         }
-        Ok(Self { locator_tip, limits })
+        Ok(Self {
+            locator_tip,
+            limits,
+        })
     }
 
     pub fn locator_tip(&self) -> Hash256 {
@@ -972,12 +1059,17 @@ mod cursor_tests {
         let id = |header: &BlockHeader| [header.timestamp as u8; 32];
 
         assert_eq!(cursor.request().unwrap().locator_tip, [9; 32]);
-        let result = cursor.accept_batch(
-            &[first.clone(), second.clone()],
-            id,
-            |header| if header.timestamp == 2 { Err("invalid second header") } else { Ok(()) },
+        let result = cursor.accept_batch(&[first.clone(), second.clone()], id, |header| {
+            if header.timestamp == 2 {
+                Err("invalid second header")
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(
+            result,
+            Err(HeaderSyncAcceptError::Consensus("invalid second header"))
         );
-        assert_eq!(result, Err(HeaderSyncAcceptError::Consensus("invalid second header")));
         assert_eq!(cursor.locator_tip(), [9; 32]);
 
         assert_eq!(
@@ -992,10 +1084,15 @@ mod cursor_tests {
     fn cursor_keeps_anchor_for_empty_batch_and_rejects_bad_linkage() {
         let mut cursor = HeaderSyncCursor::new([9; 32], HeaderSyncLimits::new(2).unwrap()).unwrap();
         let id = |header: &BlockHeader| [header.timestamp as u8; 32];
-        assert_eq!(cursor.accept_batch::<(), _, _>(&[], id, |_| Ok(())), Ok([9; 32]));
+        assert_eq!(
+            cursor.accept_batch::<(), _, _>(&[], id, |_| Ok(())),
+            Ok([9; 32])
+        );
         assert_eq!(
             cursor.accept_batch(&[header([8; 32], 1)], id, |_| Ok::<(), ()>(())),
-            Err(HeaderSyncAcceptError::Batch(HeaderBatchError::FirstHeaderDoesNotExtendLocator))
+            Err(HeaderSyncAcceptError::Batch(
+                HeaderBatchError::FirstHeaderDoesNotExtendLocator
+            ))
         );
         assert_eq!(cursor.locator_tip(), [9; 32]);
     }
