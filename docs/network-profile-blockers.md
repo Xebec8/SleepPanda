@@ -17,7 +17,7 @@
 | Issuance | 22,000,000 SPND cap; 3,000,000 SPND initial tranche; 50 SPND initial subsidy and 1 SPND later subsidy, truncated at cap. | Arithmetic exists. Genesis issuance/allocation accounting and exact height-based activation must be pinned by the canonical genesis and independent vectors. |
 | Resource limits | Parsers and stores accept explicit bounded limits from callers. | The spec deliberately leaves numeric consensus/network limits unselected pending benchmarks on documented reference hardware. |
 | Fork choice and persistence | Branch-aware chain selection and journaled state transitions exist. | The spec requires exact cumulative work with no wrap/saturation, plus atomic/recoverable reorganization. Full production composition and crash-recovery qualification remain launch gates. |
-| Recovery/profile versioning | Chainstate config accepts genesis, validation parameters, network ID, block limits, and recovery limits. | No canonical versioned network profile, profile compatibility policy, or storage migration contract is defined. |
+| Activation and versioning | Header and transaction validation currently accept version 1 only; the P2P envelope independently requires protocol version 1; the handshake uses a separate four-byte network magic. | No consensus activation mechanism, upgrade/downgrade policy, version-dispatch rules, canonical profile-version binding, or storage migration contract is defined. See `docs/consensus-activation-versioning-decision-record.md`. |
 
 ## Source locations
 
@@ -30,7 +30,7 @@
 - `docs/network-id-assignment-record.md`: assignment requirements and cross-network signing-vector matrix for the three fixed 16-byte IDs.
 - `docs/genesis-profile-decision-record.md`: required per-network genesis transaction sets, allocation accounting, fixed header fields, reproducibility manifest, and independent vectors.
 - `docs/transaction-script-validation-decision-record.md`: audit of the prototype single-key spend template, current transaction validation composition, and the consensus decisions/vectors still required.
-- `docs/coinbase-extra-nonce-decision-record.md`: committed coinbase mutation format, nonce allocation, safe rollover, and required vectors for production mining.
+- `docs/coinbase-extra-nonce-decision-record.md`: committed coinbase mutation format, nonce allocation, safe rollover, and required vectors for production mining.\n- `docs/consensus-activation-versioning-decision-record.md`: audit of header, transaction, peer, signature, script, RandomX, miner-protocol, and storage versioning; required activation and compatibility decisions.
 - `src/timestamp.rs`: implemented branch-specific median-time-past and future-time checks.
 - `src/randomx_config.rs` and `src/randomx_schedule.rs`: pinned RandomX candidate and key schedule, both explicitly not frozen.
 - `src/signing.rs`: 16-byte network ID width and transaction signature domain, aligned with the approved v1 spec.
@@ -47,7 +47,7 @@
 5. Approve the normative spend template or script language and complete the fail-closed transaction/block validation composition using `docs/transaction-script-validation-decision-record.md`; cross-check it against every normative rule in the approved spec.
 6. Define the committed coinbase extra-nonce/template mutation rule required for safe mining after nonce exhaustion.
 7. Benchmark and select the numeric resource limits required by Section 9; separate consensus validity limits from local operational budgets.
-8. Specify activation/versioning, network upgrade policy, and storage/profile compatibility.
+8. Approve the activation/versioning and compatibility policy in `docs/consensus-activation-versioning-decision-record.md`, including consensus activation boundaries, peer downgrade behavior, and storage/profile compatibility.
 9. Add independent vectors for genesis, header hashing, difficulty boundaries, RandomX key epochs, transaction authorization, issuance, cumulative work, and reorganization; obtain independent consensus/security review.
 
 ## Next safe implementation task
