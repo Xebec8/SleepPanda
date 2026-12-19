@@ -205,6 +205,15 @@ pub enum PeerApplicationMessageOutcome {
     PongReceived,
 }
 
+/// Result of attempting one bounded write on each registered peer socket.
+#[derive(Debug, Default)]
+pub struct PeerFlushReport {
+    /// Bytes accepted by the operating system, keyed by peer ID.
+    pub bytes_written: Vec<(u64, usize)>,
+    /// Per-peer write errors. WouldBlock is retryable and does not imply disconnect.
+    pub failed_peers: Vec<(u64, PeerRuntimeError)>,
+}
+
 /// The in-process integration point for the network-facing node services.
 ///
 /// Owns one proof-of-work engine, recovered chainstate, transaction pool, and
@@ -1004,6 +1013,23 @@ impl<E: PowEngine> NodeRuntime<E> {
             .queue_message(peer_id, &message)
             .map_err(NodeRuntimeError::Peer)?;
         Ok(true)
+    }
+
+    /// Flush one bounded output chunk for every registered peer socket.
+    ///
+    /// This is a single nonblocking event-loop step. Peers with no queued output
+    /// report zero bytes; WouldBlock and other per-peer errors are retained in
+    /// the report so one slow peer does not prevent writes to the others.
+    pub fn flush_peer_writes_once(&mut self) -> PeerFlushReport {
+        let peer_ids: Vec<u64> = self.peers.peer_manager().peer_ids().collect();
+        let mut report = PeerFlushReport::default();
+        for peer_id in peer_ids {
+            match self.peers.flush_peer_once(peer_id) {
+                Ok(bytes_written) => report.bytes_written.push((peer_id, bytes_written)),
+                Err(error) => report.failed_peers.push((peer_id, NodeRuntimeError::Peer(error))),
+            }
+        }
+        report
     }
 
     /// Expire stale peers and close their underlying sockets.
