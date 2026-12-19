@@ -71,7 +71,13 @@ impl<E: PowEngine> NodeRuntime<E> {
         transaction_limits: TransactionEncodingLimits,
         adjusted_time: u64,
         block_id: F,
-    ) -> Result<(Vec<crate::p2p_sync_admission::BlockAdmission>, Vec<[u8; 32]>), NodeRuntimeError>
+    ) -> Result<
+        (
+            Vec<crate::p2p_sync_admission::BlockAdmission>,
+            Vec<[u8; 32]>,
+        ),
+        NodeRuntimeError,
+    >
     where
         F: Fn(&crate::block::Block) -> crate::pow::Hash256,
     {
