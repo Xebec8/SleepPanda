@@ -77,6 +77,19 @@ pub fn admit_decoded_block<E: PowEngine>(
     Ok(outcome)
 }
 
+fn validate_batch_cardinality(
+    block_count: usize,
+    transaction_batch_count: usize,
+) -> Result<(), NodeChainstateError<Infallible>> {
+    if block_count == transaction_batch_count {
+        return Ok(());
+    }
+    Err(NodeChainstateError::DecodedBatchLengthMismatch {
+        block_count,
+        transaction_batch_count,
+    })
+}
+
 /// Admit a batch in its supplied order, stopping on the first invalid block.
 /// Earlier blocks may already have been durably accepted when an error occurs.
 pub fn admit_decoded_batch<E: PowEngine>(
@@ -86,12 +99,7 @@ pub fn admit_decoded_batch<E: PowEngine>(
     decoded_transactions: &[Vec<Transaction>],
     adjusted_time: u64,
 ) -> Result<Vec<BlockAdmission>, NodeChainstateError<Infallible>> {
-    if blocks.len() != decoded_transactions.len() {
-        return Err(NodeChainstateError::DecodedBatchLengthMismatch {
-            block_count: blocks.len(),
-            transaction_batch_count: decoded_transactions.len(),
-        });
-    }
+    validate_batch_cardinality(blocks.len(), decoded_transactions.len())?;
     let mut outcomes = Vec::with_capacity(blocks.len());
     for (block, transactions) in blocks.iter().zip(decoded_transactions) {
         outcomes.push(admit_decoded_block(
@@ -103,4 +111,36 @@ pub fn admit_decoded_batch<E: PowEngine>(
         )?);
     }
     Ok(outcomes)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::validate_batch_cardinality;
+    use crate::node_chainstate::NodeChainstateError;
+    use std::convert::Infallible;
+
+    #[test]
+    fn accepts_matching_batch_cardinality_including_empty_batches() {
+        assert!(validate_batch_cardinality(0, 0).is_ok());
+        assert!(validate_batch_cardinality(3, 3).is_ok());
+    }
+
+    #[test]
+    fn reports_both_counts_when_batch_cardinality_differs() {
+        assert!(matches!(
+            validate_batch_cardinality(2, 1),
+            Err(NodeChainstateError::DecodedBatchLengthMismatch {
+                block_count: 2,
+                transaction_batch_count: 1,
+            })
+        ));
+        assert!(matches!(
+            validate_batch_cardinality(1, 2),
+            Err(NodeChainstateError::DecodedBatchLengthMismatch {
+                block_count: 1,
+                transaction_batch_count: 2,
+            })
+        ));
+    }
 }
