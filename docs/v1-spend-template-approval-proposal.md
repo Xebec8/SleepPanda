@@ -1,6 +1,6 @@
 # v1 transaction spend-template approval proposal
 
-**Status: proposed for owner approval; not yet normative.** This proposal deliberately freezes the smallest spend language already represented by the prototype. It does not introduce a general-purpose script VM or infer future opcodes.
+**Status: owner-approved v1 consensus rule (2026-12-19).** This proposal deliberately freezes the smallest spend language already represented by the prototype. It does not introduce a general-purpose script VM or infer future opcodes.
 
 ## Recommended v1 rule
 
@@ -57,6 +57,6 @@ The current prototype already has the 48-byte locking template, exact 64-byte un
 
 The signing preimage and Ed25519 vector in `src/signing.rs` are useful implementation vectors, not a substitute for independent reproduction. Required additional vectors include every network ID; each preimage field mutation; wrong network; wrong previous-output value/script; malformed public keys/signatures; unsupported scripts; duplicate/missing inputs; same-block dependencies; coinbase maturity boundaries; fees and reward caps; and overflow/limit rejection.
 
-## Owner decision requested
+## Approval status
 
-Approve or reject the recommended single-key-only v1 spend template and exact signature-message rules above. Approval would freeze the spend-language design, but would not mark transaction validation complete or remove the remaining resource-limit, extra-nonce, full-composition, and independent-review gates.
+The project owner approved this exact single-key-only v1 spend template and signature-message policy on 2026-12-19. It is normative for v1. Production validation composition, independent vectors, resource limits, and independent review remain outstanding.
