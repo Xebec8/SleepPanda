@@ -13,6 +13,7 @@ use crate::p2p_message::{
 };
 use crate::p2p_peer::PeerConnectionState;
 use crate::p2p_runtime::{PeerRuntimeError, PeerTcpRuntime};
+use crate::p2p_tx_requests::{ExpiredTransactionRequest, PendingTransactionRequests};
 use crate::pow_engine::PowEngine;
 use crate::transaction::Transaction;
 use crate::transaction_hash::{transaction_id, TransactionEncodingLimits};
@@ -20,6 +21,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Instant;
 
 const SEEN_TRANSACTION_CACHE_CAPACITY: usize = 10_000;
+const PENDING_TRANSACTION_REQUEST_CAPACITY: usize = 10_000;
 
 /// Bounded record of which peers have accepted a transaction relay queue entry.
 #[derive(Default)]
@@ -161,6 +163,7 @@ pub struct NodeRuntime<E: PowEngine> {
     mempool: Mempool,
     peers: PeerTcpRuntime,
     relay_cache: TransactionRelayCache,
+    pending_requests: PendingTransactionRequests,
 }
 
 impl<E: PowEngine> NodeRuntime<E> {
@@ -176,6 +179,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             mempool,
             peers,
             relay_cache: TransactionRelayCache::default(),
+            pending_requests: PendingTransactionRequests::new(PENDING_TRANSACTION_REQUEST_CAPACITY),
         }
     }
 
@@ -336,7 +340,14 @@ impl<E: PowEngine> NodeRuntime<E> {
         let transaction = message
             .decode_transaction(transaction_limits)
             .map_err(NodeRuntimeError::TransactionMessage)?;
-        self.admit_peer_transaction_and_relay(peer_id, transaction, max_transaction_bytes)
+        let admitted = self.admit_peer_transaction_and_relay(
+            peer_id,
+            transaction,
+            max_transaction_bytes,
+        )?;
+        self.pending_requests
+            .complete_transaction(&admitted.transaction_id);
+        Ok(admitted)
     }
 
     /// Dispatch a decoded application envelope for transaction synchronization.
@@ -481,7 +492,9 @@ impl<E: PowEngine> NodeRuntime<E> {
             .decode_inventory()
             .map_err(NodeRuntimeError::TransactionMessage)?;
         let mut report = InventoryRequestReport::default();
-        let request_limit = max_request_entries.min(MAX_WIRE_TRANSACTION_INVENTORY_ENTRIES);
+        let request_limit = max_request_entries
+            .min(MAX_WIRE_TRANSACTION_INVENTORY_ENTRIES)
+            .min(self.pending_requests.available_capacity());
         for transaction_id in inventory.transaction_ids {
             if self.mempool.contains_transaction_id(&transaction_id) {
                 report.already_present_transaction_ids.push(transaction_id);
@@ -499,6 +512,11 @@ impl<E: PowEngine> NodeRuntime<E> {
         self.peers
             .queue_message(peer_id, &message)
             .map_err(NodeRuntimeError::Peer)?;
+        self.pending_requests.record_queued(
+            peer_id,
+            &report.requested_transaction_ids,
+            Instant::now(),
+        );
         report.queued = true;
         Ok(report)
     }
@@ -615,8 +633,30 @@ impl<E: PowEngine> NodeRuntime<E> {
         handshake_timeout: std::time::Duration,
         idle_timeout: std::time::Duration,
     ) -> Vec<u64> {
-        self.peers
-            .expire_peers(now, handshake_timeout, idle_timeout)
+        let expired = self
+            .peers
+            .expire_peers(now, handshake_timeout, idle_timeout);
+        for peer_id in &expired {
+            self.pending_requests.remove_peer(*peer_id);
+        }
+        expired
+    }
+
+    /// Expire outstanding GetData requests for caller-managed retry.
+    ///
+    /// Returned entries identify the peer that failed to answer. The caller
+    /// chooses an alternate peer and backoff policy before issuing a new request.
+    pub fn expire_transaction_requests(
+        &mut self,
+        now: Instant,
+        timeout: std::time::Duration,
+    ) -> Vec<ExpiredTransactionRequest> {
+        self.pending_requests.expire(now, timeout)
+    }
+
+    /// Clear pending transaction requests when an application closes a peer.
+    pub fn remove_peer_transaction_requests(&mut self, peer_id: u64) -> usize {
+        self.pending_requests.remove_peer(peer_id)
     }
 
     pub fn chainstate(&self) -> &NodeChainstate {
