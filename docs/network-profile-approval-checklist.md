@@ -7,6 +7,9 @@ Use the linked decision records for technical detail. Resolve these grouped deci
 
 ## A. Network identity and genesis
 
+- [x] Canonical genesis manifest format approved: one deterministic UTF-8 JSON file per network at `networks/<network>/genesis-v1.json`; schema version 1, lowercase hex byte strings, unsigned decimal integers, explicit null/unresolved fields for drafts, strict rejection of unknown/noncanonical fields, and no production loading until complete and independently verified.
+
+
 - [x] Assign three distinct fixed 16-byte transaction-signature network IDs and distinct 4-byte P2P magic values (owner-approved 2026-12-19; exact constants and one-time derivation are in `network-id-assignment-record.md`).
 - [ ] Bind each approved network ID and magic to its canonical genesis identifier, profile version, and activation policy; publish independent positive/negative cross-network signing and handshake vectors.
 - [x] Zero spendable genesis allocation approved for mainnet, testnet, and regtest; genesis adds zero to cumulative subsidy issuance and the ordinary 50 SPND initial subsidy begins at height 1.
