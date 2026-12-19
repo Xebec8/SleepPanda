@@ -174,6 +174,10 @@ impl Mempool {
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
+    /// Return whether a canonical transaction ID is already in the pool.
+    pub fn contains_transaction_id(&self, transaction_id: &[u8; 32]) -> bool {
+        self.entries.contains_key(transaction_id)
+    }
     pub fn total_bytes(&self) -> usize {
         self.total_bytes
     }
