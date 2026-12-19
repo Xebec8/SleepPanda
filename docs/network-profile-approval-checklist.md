@@ -13,7 +13,8 @@ Use the linked decision records for technical detail. Resolve these grouped deci
 - [x] Genesis transaction structure approved: exactly one coinbase transaction with one zero-value provably unspendable output and no additional transactions; exact script bytes remain pending v1 script rules.
 - [x] Fixed genesis timestamps approved: mainnet `1798761600`, testnet `1798761601`, regtest `1798761602` (UTC 2027-01-01 00:00:00/01/02).
 - [x] Target policy approved: benchmark-calibrated mainnet/testnet targets for a 60-second interval; maximum 256-bit target reserved for regtest local mining only.
-- [ ] Benchmark and independently review numeric mainnet/testnet targets/PoW limits; finalize canonical coinbase serialization and unspendable script bytes; approve genesis nonces and reproducible hashes.
+- [x] Genesis nonce-search procedure approved: start at zero, scan unsigned 64-bit nonce values in ascending order, select the first valid digest, never wrap or silently mutate another header field.
+- [ ] Benchmark and independently review numeric mainnet/testnet targets/PoW limits; finalize canonical coinbase serialization and unspendable script bytes; run the approved nonce search and independently reproduce genesis hashes.
 - [ ] Verify genesis and cross-network signing vectors independently.
 
 Decision records: `network-id-assignment-record.md`, `genesis-profile-decision-record.md`.
