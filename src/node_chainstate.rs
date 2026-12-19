@@ -4832,16 +4832,17 @@ mod tests {
         let receiver_fork_tip = receiver.active_tip().hash;
 
         // Simulate the ordered block batch received from the source peer.
-        let (accepted, reorganization) = crate::block_sync::accept_side_branch_batch_and_reorganize(
-            &mut receiver,
-            &NoncePow,
-            &[
-                (&source_first, &[source_first_tx][..]),
-                (&source_second, &[source_second_tx][..]),
-            ],
-            source_second.timestamp,
-        )
-        .unwrap();
+        let (accepted, reorganization) =
+            crate::block_sync::accept_side_branch_batch_and_reorganize(
+                &mut receiver,
+                &NoncePow,
+                &[
+                    (&source_first, &[source_first_tx][..]),
+                    (&source_second, &[source_second_tx][..]),
+                ],
+                source_second.timestamp,
+            )
+            .unwrap();
 
         assert_eq!(accepted.len(), 2);
         let (plan, _) = reorganization.expect("the two-block peer branch has greater work");
