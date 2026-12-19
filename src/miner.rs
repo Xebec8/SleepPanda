@@ -125,7 +125,9 @@ impl MiningJob {
             .lock()
             .expect("mining nonce cursor mutex poisoned");
         let Some(mut nonce) = *next_nonce else {
-            return Ok(MiningBatchOutcome::Exhausted {\n                hashes_attempted: 0,\n            });
+            return Ok(MiningBatchOutcome::Exhausted {
+                hashes_attempted: 0,
+            });
         };
         let mut hashes_attempted = 0;
 
@@ -403,8 +405,18 @@ mod tests {
         let first = job.scan_batch(&engine, 2).unwrap();
         let second = job.scan_batch(&engine, 2).unwrap();
 
-        assert_eq!(\n            first,\n            MiningBatchOutcome::Exhausted {\n                hashes_attempted: 2\n            }\n        );
-        assert_eq!(\n            second,\n            MiningBatchOutcome::Exhausted {\n                hashes_attempted: 2\n            }\n        );
+        assert_eq!(
+            first,
+            MiningBatchOutcome::Exhausted {
+                hashes_attempted: 2
+            }
+        );
+        assert_eq!(
+            second,
+            MiningBatchOutcome::Exhausted {
+                hashes_attempted: 2
+            }
+        );
         assert_eq!(*engine.0.lock().unwrap(), vec![7, 8, 9, 10]);
     }
 
