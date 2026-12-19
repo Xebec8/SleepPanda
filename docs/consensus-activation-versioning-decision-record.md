@@ -17,6 +17,12 @@ This record audits the current v1 design baseline and implementation. It does no
 | Miner work protocol | The separate `SPNW` work protocol has its own version byte, currently 1, and rejects unknown versions. | Compatibility and upgrade policy for miner interfaces; this is not itself a block-consensus activation mechanism. |
 | Persistent state | Storage configuration accepts caller-supplied network and validation parameters. | A canonical profile-version identifier, on-disk compatibility contract, migration rules, and safe refusal behavior for incompatible databases. |
 
+
+
+## Owner approval proposal
+
+See [`v1-activation-compatibility-approval-proposal.md`](v1-activation-compatibility-approval-proposal.md) for the recommended v1-from-genesis policy, fixed-height future deployments, fail-closed unknown-version handling, peer downgrade rules, and profile-bound storage refusal. This is a proposal only; owner approval is pending.
+
 ## 2. Decisions required before a launch profile can be frozen
 
 The project owner and consensus reviewers must decide and document:
