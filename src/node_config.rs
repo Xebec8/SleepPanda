@@ -33,6 +33,8 @@ pub enum NodeConfigError {
     InvalidNumber(&'static str),
     UnknownArgument(String),
     HelpRequested,
+    MalformedConfigLine(usize),
+    UnknownConfigKey(String),
 }
 
 impl NodeConfig {
