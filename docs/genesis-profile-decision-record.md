@@ -88,6 +88,10 @@ The schema is fixed as follows:
 
 The three manifests may be drafted now, but remain non-authoritative until targets, nonce search results, complete header/block identifiers, and independent vectors are finalized. Independent implementations must parse the schema and reproduce all derived values byte-for-byte.
 
+## PoW target calibration procedure
+
+The reproducible benchmark and exact-integer target derivation are specified in [`pow-target-calibration-protocol.md`](pow-target-calibration-protocol.md). No reference machine has been selected and no mainnet/testnet benchmark has been run; numeric targets and PoW limits remain unresolved.
+
 ## Owner decisions still outstanding
 
 - Benchmark and approve numeric mainnet/testnet targets; execute the approved ascending nonce search for each network and approve the resulting nonce and complete header; fixed timestamps and the canonical genesis coinbase encoding are approved as recorded above.
