@@ -217,6 +217,18 @@ pub struct GetDataServeReport {
     pub queue_error: Option<PeerRuntimeError>,
 }
 
+fn select_alternate_transaction_peer(
+    peer_ids: &[u64],
+    source_peer_id: u64,
+    mut is_established: impl FnMut(u64) -> bool,
+) -> Option<u64> {
+    peer_ids
+        .iter()
+        .copied()
+        .filter(|peer_id| *peer_id != source_peer_id)
+        .find(|peer_id| is_established(*peer_id))
+}
+
 fn classify_inventory_requests(
     transaction_ids: Vec<[u8; 32]>,
     request_limit: usize,
@@ -237,6 +249,27 @@ fn classify_inventory_requests(
         }
     }
     report
+}
+
+#[cfg(test)]
+mod transaction_retry_selection_tests {
+    use super::select_alternate_transaction_peer;
+
+    #[test]
+    fn selects_lowest_established_peer_other_than_request_source() {
+        let peer_ids = [9, 3, 7, 2];
+        let selected = select_alternate_transaction_peer(&peer_ids, 2, |peer_id| {
+            peer_id == 3 || peer_id == 7
+        });
+        assert_eq!(selected, Some(3));
+    }
+
+    #[test]
+    fn does_not_retry_to_source_or_unestablished_peers() {
+        let peer_ids = [2, 4, 6];
+        let selected = select_alternate_transaction_peer(&peer_ids, 2, |_| false);
+        assert_eq!(selected, None);
+    }
 }
 
 #[cfg(test)]
@@ -1257,13 +1290,11 @@ impl<E: PowEngine> NodeRuntime<E> {
                 continue;
             }
 
-            let alternate = peer_ids.iter().copied().find(|peer_id| {
-                *peer_id != request.peer_id
-                    && self
-                        .peers
-                        .peer_manager()
-                        .get(*peer_id)
-                        .is_some_and(|peer| peer.state() == PeerConnectionState::Established)
+            let alternate = select_alternate_transaction_peer(&peer_ids, request.peer_id, |peer_id| {
+                self.peers
+                    .peer_manager()
+                    .get(peer_id)
+                    .is_some_and(|peer| peer.state() == PeerConnectionState::Established)
             });
             let Some(peer_id) = alternate else {
                 report.unassigned.push(request);
