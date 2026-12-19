@@ -190,13 +190,15 @@ pub struct NodeRuntime<E: PowEngine> {
 impl<E: PowEngine> NodeRuntime<E> {
     pub fn new(
         engine: E,
-        chainstate: NodeChainstate,        mempool: Mempool,
+        chainstate: NodeChainstate,
+        mempool: Mempool,
         peers: PeerTcpRuntime,
     ) -> Self {
         Self {
             engine,
             chainstate,
-            mempool,            peers,
+            mempool,
+            peers,
             relay_cache: TransactionRelayCache::default(),
             pending_requests: PendingTransactionRequests::new(PENDING_TRANSACTION_REQUEST_CAPACITY),
         }
@@ -369,12 +371,14 @@ impl<E: PowEngine> NodeRuntime<E> {
     /// Dispatch a decoded application envelope for transaction synchronization.
     ///
     /// Transaction, Inventory, and GetData messages are routed to their bounded
-    /// admission/relay or request/response paths. Handshake, block-sync, and    /// control messages are intentionally left to their respective handlers.
+    /// admission/relay or request/response paths. Handshake, block-sync, and
+    /// control messages are intentionally left to their respective handlers.
     /// The caller must enforce outer frame limits and peer-level rate limits.
     #[allow(clippy::too_many_arguments)]
     pub fn handle_peer_application_message(
         &mut self,
-        peer_id: u64,        message: &PeerMessage,
+        peer_id: u64,
+        message: &PeerMessage,
         transaction_limits: TransactionEncodingLimits,
         max_transaction_bytes: usize,
         max_request_entries: usize,
@@ -548,11 +552,13 @@ impl<E: PowEngine> NodeRuntime<E> {
     /// already-queued transactions.
     pub fn serve_get_data(
         &mut self,
-        peer_id: u64,        request: &TransactionInventoryPayload,
+        peer_id: u64,
+        request: &TransactionInventoryPayload,
         max_response_bytes: usize,
         max_transaction_bytes: usize,
     ) -> Result<GetDataServeReport, NodeRuntimeError> {
-        request            .encode()
+        request
+            .encode()
             .map_err(NodeRuntimeError::TransactionMessage)?;
         let peer = self
             .peers
