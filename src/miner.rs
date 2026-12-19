@@ -100,6 +100,7 @@ pub struct MiningJob {
     template: BlockHeader,
     pow_limit: Hash256,
     cancel: Arc<AtomicBool>,
+    next_nonce: Arc<Mutex<Option<u64>>>,
 }
 
 impl MiningJob {
@@ -119,14 +120,48 @@ impl MiningJob {
         engine: &E,
         max_attempts: u64,
     ) -> Result<MiningBatchOutcome, E::Error> {
-        mine_nonce_range_cancellable(
-            engine,
-            &self.key,
-            &self.template,
-            &self.pow_limit,
-            max_attempts,
-            &self.cancel,
-        )
+        let mut next_nonce = self
+            .next_nonce
+            .lock()
+            .expect("mining nonce cursor mutex poisoned");
+        let Some(mut nonce) = *next_nonce else {
+            return Ok(MiningBatchOutcome::Exhausted { hashes_attempted: 0 });
+        };
+        let mut hashes_attempted = 0;
+
+        for _ in 0..max_attempts {
+            if self.cancel.load(Ordering::Acquire) {
+                return Ok(MiningBatchOutcome::Cancelled { hashes_attempted });
+            }
+
+            let mut candidate = self.template.clone();
+            candidate.nonce = nonce;
+            let check = check_header_pow(engine, &self.key, &candidate, &self.pow_limit)?;
+            hashes_attempted += 1;
+            match nonce.checked_add(1) {
+                Some(next) => {
+                    nonce = next;
+                    *next_nonce = Some(next);
+                }
+                None => *next_nonce = None,
+            }
+            if check.meets_target {
+                return Ok(MiningBatchOutcome::Found(MinedHeader {
+                    header: candidate,
+                    digest: check.digest,
+                    hashes_attempted,
+                }));
+            }
+            if next_nonce.is_none() {
+                break;
+            }
+        }
+
+        if next_nonce.is_none() {
+            Ok(MiningBatchOutcome::Exhausted { hashes_attempted })
+        } else {
+            Ok(MiningBatchOutcome::Exhausted { hashes_attempted })
+        }
     }
 
     /// Whether this job has been superseded or cancelled.
@@ -170,6 +205,7 @@ impl MiningJobCoordinator {
             template,
             pow_limit,
             cancel,
+            next_nonce: Arc::new(Mutex::new(Some(template.nonce))),
         }
     }
 
