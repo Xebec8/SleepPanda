@@ -4735,4 +4735,98 @@ mod tests {
         assert_eq!(bounded_package[1].transaction_id(), child_id);
         fs::remove_dir_all(root).unwrap();
     }
+
+    #[test]
+    fn independent_nodes_sync_longer_branch_and_reorganize_to_shared_chain() {
+        struct NoncePow;
+        impl crate::pow_engine::PowEngine for NoncePow {
+            type Error = std::convert::Infallible;
+            fn hash(&self, _key: &[u8], input: &[u8]) -> Result<[u8; 32], Self::Error> {
+                let nonce = u64::from_le_bytes(input[108..116].try_into().unwrap());
+                Ok([nonce as u8; 32])
+            }
+        }
+
+        let source_root = root();
+        let receiver_root = root();
+        let mut source = mempool_test_node(&source_root);
+        let mut receiver = mempool_test_node(&receiver_root);
+        let genesis = *source.active_tip();
+        assert_eq!(*receiver.active_tip(), genesis);
+        source.block_store.put_block(&genesis.hash, &genesis_block(), limits()).unwrap();
+        receiver.block_store.put_block(&genesis.hash, &genesis_block(), limits()).unwrap();
+
+        let coinbase = |lock_time| Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: crate::block_transactions::COINBASE_NULL_OUTPOINT,
+                unlocking_data: vec![],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput {
+                value: 500_000_000,
+                locking_script: vec![0x51],
+            }],
+            lock_time,
+        };
+        let make_header = |parent: [u8; 32], tx: &Transaction, timestamp: u64, nonce: u64| {
+            BlockHeader {
+                version: 1,
+                previous_block_hash: parent,
+                transaction_merkle_root: transaction_merkle_root(&[
+                    transaction_id(tx, validation().transaction_limits).unwrap(),
+                ])
+                .unwrap(),
+                timestamp,
+                target: [0xff; 32],
+                nonce,
+            }
+        };
+
+        // The source node builds a two-block branch from the shared genesis.
+        let source_first_tx = coinbase(101);
+        let source_first = make_header(genesis.hash, &source_first_tx, genesis.timestamp + 1, 1);
+        let first_connected = source
+            .accept_block(&NoncePow, &source_first, &[source_first_tx.clone()], source_first.timestamp)
+            .unwrap().0;
+        let source_second_tx = coinbase(102);
+        let source_second = make_header(first_connected.block_hash, &source_second_tx, source_first.timestamp + 1, 2);
+        source
+            .accept_block(&NoncePow, &source_second, &[source_second_tx.clone()], source_second.timestamp)
+            .unwrap();
+
+        // The receiver independently mines a competing one-block branch.
+        let receiver_tx = coinbase(201);
+        let receiver_header = make_header(genesis.hash, &receiver_tx, genesis.timestamp + 2, 3);
+        receiver
+            .accept_block(&NoncePow, &receiver_header, &[receiver_tx], receiver_header.timestamp)
+            .unwrap();
+        let receiver_fork_tip = receiver.active_tip().hash;
+
+        // Simulate the ordered block batch received from the source peer.
+        let (accepted, reorganization) =
+            crate::block_sync::accept_side_branch_batch_and_reorganize(
+                &mut receiver,
+                &NoncePow,
+                &[
+                    (&source_first, &[source_first_tx][..]),
+                    (&source_second, &[source_second_tx][..]),
+                ],
+                source_second.timestamp,
+            )
+            .unwrap();
+
+        assert_eq!(accepted.len(), 2);
+        let (plan, _) = reorganization.expect("the two-block peer branch has greater work");
+        assert_eq!(plan.common_ancestor, genesis.hash);
+        assert_eq!(plan.disconnect, vec![receiver_fork_tip]);
+        assert_eq!(plan.connect, vec![first_connected.block_hash, [2; 32]]);
+        assert_eq!(source.active_tip(), receiver.active_tip());
+        assert_eq!(source.utxos(), receiver.utxos());
+        assert_eq!(receiver.active_tip().height, 2);
+
+        fs::remove_dir_all(source_root).unwrap();
+        fs::remove_dir_all(receiver_root).unwrap();
+    }
+
 }
