@@ -40,8 +40,8 @@ Decision records: `randomx-profile-decision-record.md`, `difficulty-retarget-pro
 
 - [x] Approve canonical genesis coinbase encoding: version 1; one null-outpoint input with empty unlocking data and final sequence; one zero-value output with exact one-byte `OP_RETURN` (`6a`) script; lock time zero; no other genesis transactions. Ordinary spend-script rules remain open.
 - [ ] Confirm the complete block-validation composition derives TxIds/Merkle roots itself and atomically applies branch-specific UTXO, maturity, signature, fee, and reward rules.
-- [ ] Define the committed coinbase extra-nonce/template mutation encoding and rollover behavior for ordinary mining templates.
-- [ ] Fix coinbase-data size together with the extra-nonce format; publish positive/negative authorization, issuance, fee, and mining vectors.
+- [x] Approve committed coinbase extra-nonce encoding and rollover: output 1 is a zero-value 26-byte `6a18` + `SPND/CBExtra/v1\0` + little-endian u64 commitment; node-owned checked counter, immutable worker jobs, checked rollover, no wrap, and restart invalidation (owner-approved 2026-12-19).
+- [ ] Implement and independently vector-test the approved extra-nonce format/rollover; fix coinbase-data size with the benchmarked resource package; publish positive/negative authorization, issuance, fee, and mining vectors.
 
 Decision records: `transaction-script-validation-decision-record.md`, `coinbase-extra-nonce-decision-record.md`.
 
