@@ -41,9 +41,14 @@ impl PeerConnection {
     ) -> Result<Self, PeerConnectionError> {
         let session = PeerSession::new(session_config, handshake_config)
             .map_err(PeerConnectionError::Session)?;
-        let writes = PeerWriteQueue::new(max_queued_bytes)
-            .map_err(PeerConnectionError::WriteQueue)?;
-        Ok(Self { session, writes, started: false, closed: false })
+        let writes =
+            PeerWriteQueue::new(max_queued_bytes).map_err(PeerConnectionError::WriteQueue)?;
+        Ok(Self {
+            session,
+            writes,
+            started: false,
+            closed: false,
+        })
     }
 
     pub fn state(&self) -> PeerConnectionState {
@@ -104,13 +109,18 @@ impl PeerConnection {
             Ok(frame) => frame,
             Err(error) => return self.fail(PeerConnectionError::Session(error)),
         };
-        self.writes.enqueue_batch(vec![frame])
+        self.writes
+            .enqueue_batch(vec![frame])
             .map_err(PeerConnectionError::WriteQueue)
     }
 
     /// Borrow the next contiguous bytes to pass to a nonblocking socket write.
     pub fn pending_write(&self, max_bytes: usize) -> Option<&[u8]> {
-        if self.closed { None } else { self.writes.pending_chunk(max_bytes) }
+        if self.closed {
+            None
+        } else {
+            self.writes.pending_chunk(max_bytes)
+        }
     }
 
     /// Account for bytes successfully accepted by the socket.
@@ -146,7 +156,11 @@ impl PeerConnection {
 
     fn ensure_started(&self) -> Result<(), PeerConnectionError> {
         self.ensure_open()?;
-        if !self.started { Err(PeerConnectionError::NotStarted) } else { Ok(()) }
+        if !self.started {
+            Err(PeerConnectionError::NotStarted)
+        } else {
+            Ok(())
+        }
     }
 
     fn fail<T>(&mut self, error: PeerConnectionError) -> Result<T, PeerConnectionError> {
@@ -168,11 +182,15 @@ mod tests {
         PeerSessionConfig::new(
             FrameLimits::new(128).unwrap(),
             PeerMessageLimits::new(1, 125).unwrap(),
-        ).unwrap()
+        )
+        .unwrap()
     }
 
     fn handshake(nonce: u64) -> PeerHandshakeConfig {
-        PeerHandshakeConfig { network_id: *b"SPND", local_nonce: nonce }
+        PeerHandshakeConfig {
+            network_id: *b"SPND",
+            local_nonce: nonce,
+        }
     }
 
     fn establish_pair() -> (PeerConnection, PeerConnection) {
@@ -204,7 +222,11 @@ mod tests {
         assert_eq!(left.state(), PeerConnectionState::Established);
         assert_eq!(right.state(), PeerConnectionState::Established);
 
-        left.send(&PeerMessage { kind: PeerMessageKind::Ping, payload: b"hi".to_vec() }).unwrap();
+        left.send(&PeerMessage {
+            kind: PeerMessageKind::Ping,
+            payload: b"hi".to_vec(),
+        })
+        .unwrap();
         let frame = left.pending_write(1024).unwrap().to_vec();
         left.record_written(frame.len()).unwrap();
         let received = right.receive(&frame).unwrap();
@@ -216,8 +238,16 @@ mod tests {
     #[test]
     fn partial_writes_preserve_frame_order() {
         let (mut left, _) = establish_pair();
-        left.send(&PeerMessage { kind: PeerMessageKind::Ping, payload: vec![1] }).unwrap();
-        left.send(&PeerMessage { kind: PeerMessageKind::Pong, payload: vec![2] }).unwrap();
+        left.send(&PeerMessage {
+            kind: PeerMessageKind::Ping,
+            payload: vec![1],
+        })
+        .unwrap();
+        left.send(&PeerMessage {
+            kind: PeerMessageKind::Pong,
+            payload: vec![2],
+        })
+        .unwrap();
 
         let first_chunk = left.pending_write(2).unwrap().to_vec();
         left.record_written(first_chunk.len()).unwrap();
@@ -244,11 +274,16 @@ mod tests {
         peer.receive(&remote_verack).unwrap();
         remote.receive(&verack).unwrap();
 
-        let ping = PeerMessage { kind: PeerMessageKind::Ping, payload: vec![1; 10] };
+        let ping = PeerMessage {
+            kind: PeerMessageKind::Ping,
+            payload: vec![1; 10],
+        };
         peer.send(&ping).unwrap();
         assert_eq!(
             peer.send(&ping),
-            Err(PeerConnectionError::WriteQueue(PeerWriteQueueError::CapacityExceeded))
+            Err(PeerConnectionError::WriteQueue(
+                PeerWriteQueueError::CapacityExceeded
+            ))
         );
         assert_eq!(peer.state(), PeerConnectionState::Established);
         let queued = peer.pending_write(128).unwrap().len();
@@ -261,7 +296,9 @@ mod tests {
         let mut peer = PeerConnection::new(config(), handshake(1), 1).unwrap();
         assert_eq!(
             peer.start(),
-            Err(PeerConnectionError::WriteQueue(PeerWriteQueueError::CapacityExceeded))
+            Err(PeerConnectionError::WriteQueue(
+                PeerWriteQueueError::CapacityExceeded
+            ))
         );
         assert_eq!(peer.state(), PeerConnectionState::Closed);
         assert_eq!(peer.pending_write(8), None);
