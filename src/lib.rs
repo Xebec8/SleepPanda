@@ -37,6 +37,7 @@ pub mod p2p_message;
 pub mod p2p_manager;
 pub mod p2p_peer;
 pub mod p2p_runtime;
+pub mod p2p_sync_admission;
 pub mod p2p_session;
 pub mod p2p_tcp;
 pub mod p2p_transport;
