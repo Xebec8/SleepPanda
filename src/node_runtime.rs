@@ -284,6 +284,11 @@ impl<E: PowEngine> NodeRuntime<E> {
         if peer.state() != PeerConnectionState::Established {
             return Err(NodeRuntimeError::PeerNotEstablished);
         }
+        if let Some(pending_ids) = self.pending_block_requests.get(peer_id) {
+            if pending_ids != request.block_ids.as_slice() {
+                return Err(NodeRuntimeError::BlocksRequireRequestContext);
+            }
+        }
 
         let blocks = self
             .peers
@@ -614,7 +619,8 @@ impl<E: PowEngine> NodeRuntime<E> {
     /// This is a single nonblocking event-loop step, not a background task. A
     /// transport WouldBlock is returned as a peer error. Blocks responses are
     /// returned intact in `block_responses` so the caller can match each one
-    /// with its outstanding `BlockBatchRequest` and invoke `admit_peer_blocks`.
+    /// with its outstanding request and invoke `admit_pending_peer_blocks`, which
+    /// validates against the tracked IDs before consensus admission.
     /// Other per-message failures are retained alongside their original frame;
     /// successful messages continue to be processed rather than aborting the batch.
     #[allow(clippy::too_many_arguments)]
