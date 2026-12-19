@@ -214,6 +214,17 @@ pub struct PeerFlushReport {
     pub failed_peers: Vec<(u64, PeerRuntimeError)>,
 }
 
+/// One bounded node event-loop pass across currently registered peers.
+#[derive(Debug, Default)]
+pub struct PeerPollReport {
+    /// Successfully read and dispatched peer batches.
+    pub peer_reads: Vec<(u64, PeerReadDispatchReport)>,
+    /// Per-peer read/dispatch failures; transient WouldBlock is included.
+    pub read_failures: Vec<(u64, NodeRuntimeError)>,
+    /// Results of one bounded output flush attempt per peer.
+    pub flush: PeerFlushReport,
+}
+
 /// The in-process integration point for the network-facing node services.
 ///
 /// Owns one proof-of-work engine, recovered chainstate, transaction pool, and
@@ -1020,6 +1031,53 @@ impl<E: PowEngine> NodeRuntime<E> {
     /// This is a single nonblocking event-loop step. Peers with no queued output
     /// report zero bytes; WouldBlock and other per-peer errors are retained in
     /// the report so one slow peer does not prevent writes to the others.
+    /// Drive one nonblocking pass over registered peers: read and dispatch
+    /// available frames, admit request-bound block responses, then attempt one
+    /// bounded write on every peer. Listener acceptance, request scheduling,
+    /// timer policy, and network-specific consensus context remain caller-owned.
+    #[allow(clippy::too_many_arguments)]
+    pub fn poll_peers_once<F>(
+        &mut self,
+        store: &BlockStore,
+        max_block_bytes: usize,
+        max_block_response_bytes: usize,
+        block_limits: BlockEncodingLimits,
+        download_limits: BlockDownloadLimits,
+        transaction_limits: TransactionEncodingLimits,
+        max_transaction_bytes: usize,
+        max_request_entries: usize,
+        max_transaction_response_bytes: usize,
+        adjusted_time: u64,
+        block_id: F,
+    ) -> PeerPollReport
+    where
+        F: Fn(&crate::block::Block) -> crate::pow::Hash256,
+    {
+        let peer_ids: Vec<u64> = self.peers.peer_manager().peer_ids().collect();
+        let mut report = PeerPollReport::default();
+        for peer_id in peer_ids {
+            match self.read_and_admit_peer_once(
+                peer_id,
+                store,
+                max_block_bytes,
+                max_block_response_bytes,
+                block_limits,
+                download_limits,
+                transaction_limits,
+                max_transaction_bytes,
+                max_request_entries,
+                max_transaction_response_bytes,
+                adjusted_time,
+                &block_id,
+            ) {
+                Ok(peer_report) => report.peer_reads.push((peer_id, peer_report)),
+                Err(error) => report.read_failures.push((peer_id, error)),
+            }
+        }
+        report.flush = self.flush_peer_writes_once();
+        report
+    }
+
     pub fn flush_peer_writes_once(&mut self) -> PeerFlushReport {
         let peer_ids: Vec<u64> = self.peers.peer_manager().peer_ids().collect();
         let mut report = PeerFlushReport::default();
