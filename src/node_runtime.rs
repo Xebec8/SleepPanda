@@ -318,13 +318,8 @@ impl<E: PowEngine> NodeRuntime<E> {
                 let request = message
                     .decode_get_data()
                     .map_err(NodeRuntimeError::TransactionMessage)?;
-                self.serve_get_data(
-                    peer_id,
-                    &request,
-                    max_response_bytes,
-                    max_transaction_bytes,
-                )
-                .map(PeerApplicationMessageOutcome::GetData)
+                self.serve_get_data(peer_id, &request, max_response_bytes, max_transaction_bytes)
+                    .map(PeerApplicationMessageOutcome::GetData)
             }
             _ => Err(NodeRuntimeError::UnsupportedApplicationMessage),
         }
