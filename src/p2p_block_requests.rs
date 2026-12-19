@@ -28,20 +28,37 @@ pub struct PendingBlockRequests {
 
 impl PendingBlockRequests {
     pub fn new(capacity: usize) -> Self {
-        Self { capacity, requests: HashMap::new() }
+        Self {
+            capacity,
+            requests: HashMap::new(),
+        }
     }
 
     /// Record one request after its message has been accepted by the write queue.
     pub fn record_queued(&mut self, peer_id: u64, block_ids: &[[u8; 32]], now: Instant) -> bool {
-        if block_ids.is_empty() || self.capacity == 0 || self.requests.len() >= self.capacity
+        if block_ids.is_empty()
+            || self.capacity == 0
+            || self.requests.len() >= self.capacity
             || self.requests.contains_key(&peer_id)
-        { return false; }
+        {
+            return false;
+        }
+
         let mut unique = Vec::with_capacity(block_ids.len());
         for id in block_ids {
-            if unique.contains(id) { return false; }
+            if unique.contains(id) {
+                return false;
+            }
             unique.push(*id);
         }
-        self.requests.insert(peer_id, PendingRequest { block_ids: unique, requested_at: now });
+
+        self.requests.insert(
+            peer_id,
+            PendingRequest {
+                block_ids: unique,
+                requested_at: now,
+            },
+        );
         true
     }
 
@@ -50,29 +67,57 @@ impl PendingBlockRequests {
     }
 
     pub fn get(&self, peer_id: u64) -> Option<&[[u8; 32]]> {
-        self.requests.get(&peer_id).map(|request| request.block_ids.as_slice())
+        self.requests
+            .get(&peer_id)
+            .map(|request| request.block_ids.as_slice())
     }
 
     /// Remove only IDs present in a validated response; return IDs still missing.
     pub fn complete_blocks(&mut self, peer_id: u64, received: &[[u8; 32]]) -> Vec<[u8; 32]> {
-        let Some(request) = self.requests.get_mut(&peer_id) else { return Vec::new(); };
+        let Some(request) = self.requests.get_mut(&peer_id) else {
+            return Vec::new();
+        };
         request.block_ids.retain(|id| !received.contains(id));
-        if request.block_ids.is_empty() { self.requests.remove(&peer_id); return Vec::new(); }
+        if request.block_ids.is_empty() {
+            self.requests.remove(&peer_id);
+            return Vec::new();
+        }
         request.block_ids.clone()
     }
 
     pub fn expire(&mut self, now: Instant, timeout: Duration) -> Vec<ExpiredBlockRequest> {
-        let expired: Vec<u64> = self.requests.iter().filter_map(|(peer, request)|
-            (now.saturating_duration_since(request.requested_at) >= timeout).then_some(*peer)
-        ).collect();
-        expired.into_iter().filter_map(|peer_id| self.requests.remove(&peer_id).map(|request|
-            ExpiredBlockRequest { peer_id, block_ids: request.block_ids }
-        )).collect()
+        let expired: Vec<u64> = self
+            .requests
+            .iter()
+            .filter_map(|(peer, request)| {
+                (now.saturating_duration_since(request.requested_at) >= timeout).then_some(*peer)
+            })
+            .collect();
+
+        expired
+            .into_iter()
+            .filter_map(|peer_id| {
+                self.requests
+                    .remove(&peer_id)
+                    .map(|request| ExpiredBlockRequest {
+                        peer_id,
+                        block_ids: request.block_ids,
+                    })
+            })
+            .collect()
     }
 
-    pub fn remove_peer(&mut self, peer_id: u64) -> bool { self.requests.remove(&peer_id).is_some() }
-    pub fn len(&self) -> usize { self.requests.len() }
-    pub fn is_empty(&self) -> bool { self.requests.is_empty() }
+    pub fn remove_peer(&mut self, peer_id: u64) -> bool {
+        self.requests.remove(&peer_id).is_some()
+    }
+
+    pub fn len(&self) -> usize {
+        self.requests.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.requests.is_empty()
+    }
 }
 
 #[cfg(test)]
@@ -85,8 +130,14 @@ mod tests {
         let mut pending = PendingBlockRequests::new(2);
         let ids = [[1; 32], [2; 32], [3; 32]];
         assert!(pending.record_queued(7, &ids, now));
-        assert_eq!(pending.complete_blocks(7, &[[2; 32]]), vec![[1; 32], [3; 32]]);
-        assert_eq!(pending.complete_blocks(7, &[[1; 32], [3; 32]]), Vec::<[u8; 32]>::new());
+        assert_eq!(
+            pending.complete_blocks(7, &[[2; 32]]),
+            vec![[1; 32], [3; 32]]
+        );
+        assert_eq!(
+            pending.complete_blocks(7, &[[1; 32], [3; 32]]),
+            Vec::<[u8; 32]>::new()
+        );
         assert!(pending.is_empty());
     }
 
@@ -96,7 +147,12 @@ mod tests {
         let mut pending = PendingBlockRequests::new(1);
         assert!(pending.record_queued(1, &[[4; 32]], now));
         assert!(!pending.record_queued(2, &[[5; 32]], now));
-        assert!(pending.expire(now + Duration::from_secs(5), Duration::from_secs(5)).len() == 1);
+        assert_eq!(
+            pending
+                .expire(now + Duration::from_secs(5), Duration::from_secs(5))
+                .len(),
+            1
+        );
         assert!(pending.record_queued(2, &[[5; 32]], now));
     }
 
