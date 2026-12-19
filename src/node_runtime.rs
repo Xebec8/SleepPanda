@@ -141,6 +141,8 @@ pub enum NodeRuntimeError {
     TransactionAdmission(MempoolError),
     TransactionMessage(crate::p2p_message::PeerMessageError),
     UnsupportedApplicationMessage,
+    /// Blocks responses require the original request and network consensus context.
+    BlocksRequireRequestContext,
     InvalidControlMessage,
 }
 
@@ -517,7 +519,7 @@ impl<E: PowEngine> NodeRuntime<E> {
                 Ok(PeerApplicationMessageOutcome::GetBlocksResponseQueued)
             }
             crate::p2p_message::PeerMessageKind::Blocks => {
-                Err(NodeRuntimeError::UnsupportedApplicationMessage)
+                Err(NodeRuntimeError::BlocksRequireRequestContext)
             }
             _ => self.handle_peer_application_message(
                 peer_id,
