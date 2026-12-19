@@ -7,8 +7,8 @@ Use the linked decision records for technical detail. Resolve these grouped deci
 
 ## A. Network identity and genesis
 
-- [ ] Assign three distinct fixed 16-byte transaction-signature network IDs: mainnet, testnet, regtest.
-- [ ] Assign distinct P2P network magic values and bind each network ID, magic, genesis identifier, profile version, and activation policy together.
+- [x] Assign three distinct fixed 16-byte transaction-signature network IDs and distinct 4-byte P2P magic values (owner-approved 2026-12-19; exact constants and one-time derivation are in `network-id-assignment-record.md`).
+- [ ] Bind each approved network ID and magic to its canonical genesis identifier, profile version, and activation policy; publish independent positive/negative cross-network signing and handshake vectors.
 - [ ] Approve each genesis header, timestamp, nonce, transaction set, allocations, and reproducible genesis hash.
 - [ ] Verify genesis and cross-network signing vectors independently.
 
