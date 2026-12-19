@@ -99,6 +99,22 @@ mod relay_cache_tests {
     }
 
     #[test]
+    fn relay_cache_can_reannounce_after_last_peer_is_removed() {
+        let mut cache = TransactionRelayCache::default();
+        let transaction_id = [9; 32];
+        cache.mark_queued(transaction_id, 1);
+        assert!(cache.contains_peer(&transaction_id, 1));
+
+        cache.remove_peer(1);
+        assert!(!cache.contains_peer(&transaction_id, 1));
+
+        // Removing the only destination must also remove the empty cache entry,
+        // allowing a later peer to receive the same transaction announcement.
+        cache.mark_queued(transaction_id, 2);
+        assert!(cache.contains_peer(&transaction_id, 2));
+    }
+
+    #[test]
     fn relay_cache_evicts_oldest_transaction_at_capacity() {
         let mut cache = TransactionRelayCache::default();
         let oldest = [1; 32];
@@ -716,4 +732,6 @@ impl<E: PowEngine> NodeRuntime<E> {
         &mut self.peers
     }
 }
+
+
 
