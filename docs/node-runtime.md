@@ -47,14 +47,17 @@ IDs, capped at 50,000 entries; `PeerMessage::inventory` advertises IDs and
 wrong message kind, duplicate IDs, malformed lengths, and excessive counts.
 `NodeRuntime::advertise_mempool` queues a bounded inventory to one
 established peer, using package-aware mempool selection under a byte budget
-and caller-supplied entry cap. `NodeRuntime::serve_get_data` handles a
-decoded request by queuing matching mempool transaction bodies to the
-requesting peer, subject to aggregate response-byte and per-transaction
+and caller-supplied entry cap. `NodeRuntime::request_missing_transactions` decodes an Inventory message,
+compares its IDs with the local mempool, and queues a bounded GetData request
+for IDs not already present. Its report lists requested and already-present
+IDs and confirms whether the request was queued. `NodeRuntime::serve_get_data`
+handles a decoded request by queuing matching mempool transaction bodies to
+the requesting peer, subject to aggregate response-byte and per-transaction
 limits. Its report distinguishes queued IDs, unknown IDs, byte-budget
-omissions, and IDs left unsent after a write-queue failure. This provides
-the request/response primitives, but automatic remote-inventory comparison,
-request scheduling, retries, and full peer mempool synchronization remain
-the caller's responsibility. The caller must also enforce inbound message
+omissions, and IDs left unsent after a write-queue failure. These methods
+provide the inventory comparison and request/response primitives, but
+request scheduling, timeout/retry policy, duplicate announcement policy,
+and full peer mempool synchronization remain the caller's responsibility. The caller must also enforce inbound message
 size limits and peer-level rate limits.
 
 ## Lifecycle and remaining application work
