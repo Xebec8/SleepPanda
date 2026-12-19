@@ -482,4 +482,96 @@ mod tests {
         assert!(PeerTcpRuntime::new(7, 2, 0, 128).is_err());
         assert!(PeerTcpRuntime::new(7, 2, 128, 0).is_err());
     }
+
+    #[test]
+    fn two_tcp_runtimes_complete_handshake_and_exchange_block_sync_request() {
+        let listener =
+            PeerTcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), false)
+                .unwrap();
+        let client = crate::p2p_tcp::PeerTcpStream::connect(
+            listener.local_addr().unwrap(),
+            Duration::from_secs(1),
+        )
+        .unwrap();
+        let (server, server_address) = listener.accept().unwrap();
+        client.set_nonblocking(true).unwrap();
+        server.set_nonblocking(true).unwrap();
+        let client_address = client.peer_addr().unwrap();
+
+        let mut outbound = PeerTcpRuntime::new(101, 2, 256, 256).unwrap();
+        let mut inbound = PeerTcpRuntime::new(202, 2, 256, 256).unwrap();
+        let outbound_id = outbound
+            .add_stream(client, connection(101), PeerDirection::Outbound, client_address)
+            .unwrap();
+        let inbound_id = inbound
+            .add_stream(server, connection(202), PeerDirection::Inbound, server_address)
+            .unwrap();
+
+        let handshake_deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let _ = outbound.flush_peer_once(outbound_id);
+            let _ = inbound.flush_peer_once(inbound_id);
+            for result in [
+                outbound.read_peer_once(outbound_id),
+                inbound.read_peer_once(inbound_id),
+            ] {
+                if let Err(error) = result {
+                    assert!(matches!(
+                        error,
+                        PeerRuntimeError::Tcp(PeerTcpError::WouldBlock)
+                    ));
+                }
+            }
+            let outbound_established = outbound
+                .peer_manager()
+                .get(outbound_id)
+                .unwrap()
+                .state()
+                == crate::p2p_peer::PeerConnectionState::Established;
+            let inbound_established = inbound
+                .peer_manager()
+                .get(inbound_id)
+                .unwrap()
+                .state()
+                == crate::p2p_peer::PeerConnectionState::Established;
+            if outbound_established && inbound_established {
+                break;
+            }
+            assert!(
+                Instant::now() < handshake_deadline,
+                "TCP peers did not complete their version/verack handshake"
+            );
+            std::thread::yield_now();
+        }
+
+        let requested_ids = vec![[42; 32], [43; 32]];
+        let request = PeerMessage::get_blocks(&crate::p2p_getblocks::GetBlocksPayload {
+            block_ids: requested_ids.clone(),
+        })
+        .unwrap();
+        outbound.queue_message(outbound_id, &request).unwrap();
+
+        let message_deadline = Instant::now() + Duration::from_secs(2);
+        let received = loop {
+            let _ = outbound.flush_peer_once(outbound_id);
+            match inbound.read_peer_once(inbound_id) {
+                Ok(messages) if !messages.is_empty() => break messages,
+                Ok(_) | Err(PeerRuntimeError::Tcp(PeerTcpError::WouldBlock)) => {}
+                Err(error) => panic!("peer read failed: {error:?}"),
+            }
+            assert!(
+                Instant::now() < message_deadline,
+                "peer did not receive the block synchronization request"
+            );
+            std::thread::yield_now();
+        };
+
+        assert_eq!(received.len(), 1);
+        assert_eq!(
+            received[0].decode_get_blocks().unwrap().block_ids,
+            requested_ids
+        );
+        outbound.disconnect(outbound_id);
+        inbound.disconnect(inbound_id);
+    }
 }
