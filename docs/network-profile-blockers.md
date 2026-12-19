@@ -27,7 +27,7 @@
 - `src/difficulty.rs`: candidate retarget constants and prototype retarget arithmetic.
 - `docs/difficulty-retarget-proposal.md`: explicit Option A/Option B boundary comparison and proposed arithmetic package awaiting owner approval.
 - `docs/randomx-profile-decision-record.md`: audit of the pinned RandomX candidate, native build, light/full modes, key schedule, and required approval/vector matrix.
-- `docs/network-id-assignment-record.md`: assignment requirements and cross-network signing-vector matrix for the three fixed 16-byte IDs.
+- `docs/network-id-assignment-record.md`: assignment requirements and cross-network signing-vector matrix for the three fixed 16-byte IDs.\n- `docs/genesis-profile-decision-record.md`: required per-network genesis transaction sets, allocation accounting, fixed header fields, reproducibility manifest, and independent vectors.
 - `src/timestamp.rs`: implemented branch-specific median-time-past and future-time checks.
 - `src/randomx_config.rs` and `src/randomx_schedule.rs`: pinned RandomX candidate and key schedule, both explicitly not frozen.
 - `src/signing.rs`: 16-byte network ID width and transaction signature domain, aligned with the approved v1 spec.
@@ -40,7 +40,7 @@
 1. Select distinct fixed 16-byte network-ID values for mainnet, testnet, and regtest, map each to its canonical genesis/profile, and publish cross-implementation positive and cross-network-negative signing vectors using `docs/network-id-assignment-record.md`.
 2. Approve the complete difficulty boundary decision as one package using `docs/difficulty-retarget-proposal.md`: first retarget candidate height, later boundaries, sampled endpoints, timespan denominator, early-chain behavior, and clamp/rounding.
 3. Approve the complete RandomX profile using `docs/randomx-profile-decision-record.md`: upstream release/commit, build constraints, light/full-mode equivalence, key derivation and ancestor schedule, failure behavior, and cross-platform known-answer vectors.
-4. Define canonical genesis block bytes and all genesis allocations. Independently derive and verify the genesis identifier using the final PoW profile.
+4. Define canonical per-network genesis block bytes, transaction sets, and allocation accounting using `docs/genesis-profile-decision-record.md`. Independently derive and verify each genesis identifier using the final PoW profile.
 5. Complete and cross-check transaction/script validation and block acceptance against every normative rule in the approved spec.
 6. Define the committed coinbase extra-nonce/template mutation rule required for safe mining after nonce exhaustion.
 7. Benchmark and select the numeric resource limits required by Section 9; separate consensus validity limits from local operational budgets.
