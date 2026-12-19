@@ -36,6 +36,7 @@ pub enum NodeConfigError {
     MalformedConfigLine(usize),
     UnknownConfigKey(String),
     ConfigFileReadError(String),
+    DuplicateConfigPath,
 }
 
 impl NodeConfig {
@@ -107,6 +108,9 @@ impl NodeConfig {
                 return Err(NodeConfigError::HelpRequested);
             }
             if option == "--config" {
+                if config_path.is_some() {
+                    return Err(NodeConfigError::DuplicateConfigPath);
+                }
                 config_path = Some(args.next().ok_or(
                     NodeConfigError::MissingArgumentValue("--config"),
                 )?);
@@ -329,7 +333,7 @@ mod tests {
     }
 
     #[test]
-    fn process_args_preserves_help_and_rejects_missing_config_path() {
+    fn process_args_preserves_help_and_rejects_missing_or_duplicate_config_paths() {
         assert_eq!(
             NodeConfig::from_process_args(["--help"]),
             Err(NodeConfigError::HelpRequested)
@@ -337,6 +341,12 @@ mod tests {
         assert_eq!(
             NodeConfig::from_process_args(["--config"]),
             Err(NodeConfigError::MissingArgumentValue("--config"))
+        );
+        assert_eq!(
+            NodeConfig::from_process_args([
+                "--config", "first.conf", "--config", "second.conf"
+            ]),
+            Err(NodeConfigError::DuplicateConfigPath)
         );
     }
 
