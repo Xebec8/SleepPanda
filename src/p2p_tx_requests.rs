@@ -242,6 +242,18 @@ mod tests {
     }
 
     #[test]
+    fn contains_transaction_across_all_requesting_peers() {
+        let now = Instant::now();
+        let mut tracker = PendingTransactionRequests::new(2);
+        let txid = [7; 32];
+        tracker.record_queued(1, &[txid], now);
+        assert!(tracker.contains_transaction(&txid));
+        assert!(!tracker.contains_transaction(&[8; 32]));
+        tracker.complete(1, &txid);
+        assert!(!tracker.contains_transaction(&txid));
+    }
+
+    #[test]
     fn completes_transaction_from_any_peer_and_frees_capacity() {
         let now = Instant::now();
         let mut tracker = PendingTransactionRequests::new(2);
