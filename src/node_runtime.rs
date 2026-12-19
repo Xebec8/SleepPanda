@@ -24,6 +24,17 @@ pub enum NodeRuntimeError {
     PeerNotEstablished,
     Admission(crate::p2p_sync_admission::BatchAdmissionError),
     TransactionAdmission(MempoolError),
+    TransactionMessage(crate::p2p_message::PeerMessageError),
+}
+
+/// Outcome of queuing a transaction announcement to established peers.
+#[derive(Debug, Default)]
+pub struct TransactionRelayReport {
+    /// Peers whose bounded write queues accepted the announcement.
+    pub queued_peers: Vec<u64>,
+    /// Peers that could not queue it, commonly because their write queue is full.
+    /// Callers may retry after those peers drain pending output.
+    pub failed_peers: Vec<(u64, crate::p2p_peer::PeerConnectionError)>,
 }
 
 /// The in-process integration point for the network-facing node services.
@@ -143,6 +154,34 @@ impl<E: PowEngine> NodeRuntime<E> {
         self.mempool
             .admit(&self.chainstate, transaction)
             .map_err(NodeRuntimeError::TransactionAdmission)
+    }
+
+    /// Relay a transaction announcement to established peers other than
+    /// its origin. This only queues bounded output; the event loop must flush
+    /// each peer. Queue-capacity failures are returned per peer for retry.
+    pub fn relay_transaction(
+        &mut self,
+        origin_peer: u64,
+        transaction: &Transaction,
+        max_transaction_bytes: usize,
+    ) -> Result<TransactionRelayReport, NodeRuntimeError> {
+        let origin = self
+            .peers
+            .peer_manager()
+            .get(origin_peer)
+            .ok_or(NodeRuntimeError::UnknownPeer)?;
+        if origin.state() != PeerConnectionState::Established {
+            return Err(NodeRuntimeError::PeerNotEstablished);
+        }
+        let message = PeerMessage::transaction(transaction, max_transaction_bytes)
+            .map_err(NodeRuntimeError::TransactionMessage)?;
+        let (queued_peers, failed_peers) = self
+            .peers
+            .broadcast_message(&message, Some(origin_peer));
+        Ok(TransactionRelayReport {
+            queued_peers,
+            failed_peers,
+        })
     }
 
     /// Expire stale peers and close their underlying sockets.
