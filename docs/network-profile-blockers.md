@@ -6,7 +6,7 @@
 
 | Area | Existing source value or behavior | Readiness |
 |---|---|---|
-| Network identity | `src/signing.rs` currently requires a 32-byte network ID. | **Specification mismatch:** Section 10 of the approved v1 spec requires distinct fixed 16-byte IDs for mainnet, testnet, and regtest. Exact values are unselected. Resolve the width mismatch before freezing the profile or changing signing compatibility. |
+| Network identity | `src/signing.rs` now uses the spec-required 16-byte network ID width. | Width is aligned. Exact distinct fixed values for mainnet, testnet, and regtest remain unselected; profile identity and compatibility policy are still launch gates. |
 | Genesis | Chainstate opening requires a caller-supplied 32-byte genesis block hash; genesis validation is delegated to a caller callback. | No canonical genesis header, transaction set, timestamp, nonce, allocation, or independently reproducible genesis identifier is defined. |
 | Proof of work | Contextual validation accepts a caller-supplied PoW engine and network limit; block ID is the RandomX digest of the 116-byte header per the design baseline. | The spec discusses `ff…ff` as a development proposal only and warns it accepts every 256-bit digest. No secure launch limit or final RandomX build/profile is approved. |
 | Difficulty | Prototype constants: 2,016-block interval, 60-second spacing, 120,960-second target timespan, factor-4 clamp. | The spec's retarget decision record explicitly leaves the first retarget height, sampled endpoints, denominator, early-history handling, and clamp/rounding convention unapproved. Compact target encoding is also identified as unfinished in the prototype. |
@@ -27,14 +27,14 @@
 - `src/difficulty.rs`: candidate retarget constants and prototype retarget arithmetic.
 - `src/timestamp.rs`: implemented branch-specific median-time-past and future-time checks.
 - `src/randomx_config.rs` and `src/randomx_schedule.rs`: pinned RandomX candidate and key schedule, both explicitly not frozen.
-- `src/signing.rs`: current 32-byte network ID width and transaction signature domain.
+- `src/signing.rs`: 16-byte network ID width and transaction signature domain, aligned with the approved v1 spec.
 - `src/coinbase_maturity.rs`: 100-block maturity implementation.
 - `src/lib.rs`: issuance constants and subsidy function.
 - `src/transaction.rs`, `src/spend_validation.rs`, and `src/block_transaction_transition.rs`: transaction representation and validation/transition components requiring end-to-end conformance review.
 
 ## Hard blockers before freezing a profile
 
-1. Resolve the approved spec's 16-byte network-ID requirement against the current 32-byte signing API. Select distinct fixed values for each network and publish test vectors.
+1. Select distinct fixed 16-byte network-ID values for mainnet, testnet, and regtest, and publish cross-implementation signing vectors for each.
 2. Approve the complete difficulty boundary decision as one package: first retarget candidate height, later boundaries, sampled endpoints, timespan denominator, early-chain behavior, and clamp/rounding.
 3. Freeze the RandomX release/build and complete key/seed schedule, with cross-platform known-answer vectors.
 4. Define canonical genesis block bytes and all genesis allocations. Independently derive and verify the genesis identifier using the final PoW profile.
