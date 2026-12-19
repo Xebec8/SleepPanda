@@ -148,3 +148,8 @@ lifecycle, listener/dial orchestration, graceful shutdown, and an event loop
 that dispatches all peer messages. No default consensus parameters are
 invented by this library layer. The current mempool is in-memory, and this
 runtime does not claim testnet or production readiness.
+
+
+## Outbound block request tracking
+
+Use `NodeRuntime::request_peer_blocks` to queue a bounded GetBlocks request and register its IDs against the peer only after the write queue accepts it. Only one outstanding block batch is tracked per peer, with a global bounded capacity. `pending_peer_block_ids` exposes the remaining IDs. After a valid response is admitted, returned IDs are removed; omitted IDs remain available for a follow-up request. `expire_block_requests` returns timed-out batches for caller-managed retry, while peer disconnect cleanup removes that peer's request. The event loop remains responsible for retry selection and matching a Blocks frame to its original request context.
