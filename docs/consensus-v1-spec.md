@@ -39,7 +39,7 @@ A validator MUST recompute the digest. It MUST interpret the digest and target a
 
 The digest bytes are stored and transmitted unchanged; they are not reversed for display, parent references, or index keys.
 
-This identifies the block-ID rule, not the complete RandomX consensus profile. The exact RandomX release/build profile, initialization parameters, key schedule, seed selection, and cross-platform known-answer vectors remain launch-gate items and MUST be frozen together before mainnet activation. The repository's pinned RandomX integration is a prototype, not by itself proof of a finalized profile.
+The v1 RandomX profile selection is approved as follows: upstream RandomX v2.0.1 at immutable commit `aaafe71322df6602c21a5c72937ac284724ae561`; the exact 116-byte canonical header is the hash input; the key is the raw 32-byte block identifier at the scheduled ancestor height, with no additional hashing or byte transformation; key epochs are 2,048 blocks with a 64-block activation lag and genesis-key behavior before the first activation; ancestor selection is from the candidate's exact parent branch. Light mode and full-memory mode are both permitted implementations and MUST produce byte-identical 32-byte digests for every identical key/input pair, including after rekeying. A node MUST treat RandomX initialization or execution failure as a validation/operational error and MUST NOT accept the block or substitute another algorithm. Independent known-answer vectors and cross-platform equivalence remain mandatory verification gates; this profile selection does not claim those gates have passed.
 
 ### 2.3 Target validation
 
@@ -207,7 +207,7 @@ The project owner approved Option A and the complete arithmetic package on 2026-
 The following remain separate decisions or engineering launch gates and are not invented by this document:
 
 - confirmation of the proposed maximum 256-bit network proof-of-work limit (`ff` repeated 32 times) and its permitted use only as a development/initial profile; this value accepts every possible 256-bit digest and MUST NOT be treated as a secure public-network launch difficulty;
-- exact RandomX release/build profile, key schedule, seed schedule, and cross-platform vectors;
+- independent RandomX known-answer vectors, cross-platform light/full-memory equivalence, and documented build/flag reproducibility;
 - genesis header, genesis transaction set, genesis timestamp, and fixed network-specific genesis identifiers;
 - 16-byte network identifier values;
 - numeric resource limits resulting from benchmark evidence;
