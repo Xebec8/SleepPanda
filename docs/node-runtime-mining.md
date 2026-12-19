@@ -15,7 +15,7 @@
 - The payout script is supplied by trusted wallet/node policy; this API does not manage keys or create addresses.
 - The caller supplies timestamps, adjusted time, job IDs, and resource budgets. It must apply the network's timestamp and scheduling policy.
 - The runtime does not spawn worker threads. The application decides where and how `scan_batch` executes.
-- A `MiningJob` is an immutable snapshot. Each `scan_batch` currently begins from that snapshot's template nonce; it does not persist a nonce cursor across calls. Do not treat repeated batches as disjoint ranges. Exhaustion requires the caller to arrange fresh work or use a future resumable-scan interface.
+- A `MiningJob` is an immutable work snapshot with a shared, synchronized nonce cursor. Successive `scan_batch` calls (including calls through cloned job handles) advance through disjoint nonce ranges; concurrent calls serialize on that cursor. The cursor advances after each successfully hashed nonce, and nonce-space exhaustion is reported. When a batch returns `Exhausted`, the caller may schedule another bounded batch; once the nonce space is exhausted, it must publish fresh work with an updated template.
 - The runtime retains one active transaction body in memory. Work is not persisted across restart, and there is no remote-miner authentication or transport integration here.
 - The current peer-block admission path invalidates work when it observes an active-tip change. Applications that mutate chainstate outside that runtime boundary must also ensure their mining work is invalidated.
 - This integration does not by itself make the repository a runnable node or establish test-network readiness.
