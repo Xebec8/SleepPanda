@@ -660,6 +660,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             .expire_peers(now, handshake_timeout, idle_timeout);
         for peer_id in &expired {
             self.pending_requests.remove_peer(*peer_id);
+            self.relay_cache.remove_peer(*peer_id);
         }
         expired
     }
