@@ -378,7 +378,7 @@ mod tests {
     #[test]
     fn config_file_values_are_overridden_by_cli_and_validated_together() {
         let config = NodeConfig::from_config_and_args(
-            "listen=127.0.0.1:20000\\nmax_peers=10\\npoll_ms=50\\nmax_outbound=3\\n",
+            "listen=127.0.0.1:20000\nmax_peers=10\npoll_ms=50\nmax_outbound=3\n",
             ["--poll-ms", "15", "--max-outbound", "2"],
         )
         .unwrap();
@@ -389,7 +389,7 @@ mod tests {
 
         assert_eq!(
             NodeConfig::from_config_and_args(
-                "max_peers=2\\nmax_outbound=1\\n",
+                "max_peers=2\nmax_outbound=1\n",
                 ["--max-outbound", "3"],
             ),
             Err(NodeConfigError::OutboundAttemptsExceedPeerLimit)
