@@ -57,6 +57,10 @@ pub enum PeerMessageError {
     ZeroPayloadLimit,
     InvalidSyncPayload,
     SyncPayloadTooLarge,
+    InvalidBlockRequestPayload,
+    TooManyBlockRequestIds,
+    InvalidBlocksPayload,
+    BlocksPayloadTooLarge,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,6 +211,36 @@ impl PeerMessage {
             crate::p2p_getblocks::GetBlocksPayloadError::TooManyBlockIds =>
                 PeerMessageError::TooManyBlockRequestIds,
         })
+    }
+}
+
+
+impl PeerMessage {
+    /// Construct a Blocks envelope from a bounded typed body response.
+    pub fn blocks(response: &crate::p2p_blocks::BlocksPayload, max_response_bytes: usize)
+        -> Result<Self, PeerMessageError>
+    {
+        let payload = response.encode(max_response_bytes).map_err(|error| match error {
+            crate::p2p_blocks::BlocksPayloadError::TooManyBlocks => PeerMessageError::BlocksPayloadTooLarge,
+            crate::p2p_blocks::BlocksPayloadError::PayloadTooLarge => PeerMessageError::BlocksPayloadTooLarge,
+            _ => PeerMessageError::InvalidBlocksPayload,
+        })?;
+        Ok(Self { kind: PeerMessageKind::Blocks, payload })
+    }
+
+    /// Decode a Blocks envelope into typed block IDs and serialized bodies.
+    pub fn decode_blocks(&self, max_response_bytes: usize, max_block_bytes: usize)
+        -> Result<crate::p2p_blocks::BlocksPayload, PeerMessageError>
+    {
+        if self.kind != PeerMessageKind::Blocks {
+            return Err(PeerMessageError::InvalidBlocksPayload);
+        }
+        crate::p2p_blocks::BlocksPayload::decode(&self.payload, max_response_bytes, max_block_bytes)
+            .map_err(|error| match error {
+                crate::p2p_blocks::BlocksPayloadError::TooManyBlocks
+                | crate::p2p_blocks::BlocksPayloadError::PayloadTooLarge => PeerMessageError::BlocksPayloadTooLarge,
+                _ => PeerMessageError::InvalidBlocksPayload,
+            })
     }
 }
 
@@ -361,6 +395,16 @@ mod tests {
             ),
             Err(crate::block_sync::HeaderBatchError::HeadersAreNotContiguous)
         );
+    }
+
+    #[test]
+    fn blocks_message_envelope_round_trips_typed_response() {
+        let response = crate::p2p_blocks::BlocksPayload { blocks: vec![([9; 32], vec![1, 2, 3])] };
+        let message = PeerMessage::blocks(&response, 128).unwrap();
+        assert_eq!(message.kind, PeerMessageKind::Blocks);
+        assert_eq!(message.decode_blocks(128, 16), Ok(response));
+        let wrong_kind = PeerMessage { kind: PeerMessageKind::Ping, payload: message.payload };
+        assert_eq!(wrong_kind.decode_blocks(128, 16), Err(PeerMessageError::InvalidBlocksPayload));
     }
 
     #[test]
