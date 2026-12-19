@@ -501,10 +501,20 @@ mod tests {
         let mut outbound = PeerTcpRuntime::new(101, 2, 256, 256).unwrap();
         let mut inbound = PeerTcpRuntime::new(202, 2, 256, 256).unwrap();
         let outbound_id = outbound
-            .add_stream(client, connection(101), PeerDirection::Outbound, client_address)
+            .add_stream(
+                client,
+                connection(101),
+                PeerDirection::Outbound,
+                client_address,
+            )
             .unwrap();
         let inbound_id = inbound
-            .add_stream(server, connection(202), PeerDirection::Inbound, server_address)
+            .add_stream(
+                server,
+                connection(202),
+                PeerDirection::Inbound,
+                server_address,
+            )
             .unwrap();
 
         let handshake_deadline = Instant::now() + Duration::from_secs(2);
@@ -522,17 +532,9 @@ mod tests {
                     ));
                 }
             }
-            let outbound_established = outbound
-                .peer_manager()
-                .get(outbound_id)
-                .unwrap()
-                .state()
+            let outbound_established = outbound.peer_manager().get(outbound_id).unwrap().state()
                 == crate::p2p_peer::PeerConnectionState::Established;
-            let inbound_established = inbound
-                .peer_manager()
-                .get(inbound_id)
-                .unwrap()
-                .state()
+            let inbound_established = inbound.peer_manager().get(inbound_id).unwrap().state()
                 == crate::p2p_peer::PeerConnectionState::Established;
             if outbound_established && inbound_established {
                 break;
