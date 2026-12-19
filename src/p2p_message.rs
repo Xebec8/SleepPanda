@@ -166,9 +166,11 @@ impl TransactionInventoryPayload {
     pub fn encode(&self) -> Result<Vec<u8>, PeerMessageError> {
         if self.transaction_ids.is_empty()
             || self.transaction_ids.len() > MAX_WIRE_TRANSACTION_INVENTORY_ENTRIES
-            || self.transaction_ids.iter().enumerate().any(|(i, id)| {
-                self.transaction_ids[..i].contains(id)
-            })
+            || self
+                .transaction_ids
+                .iter()
+                .enumerate()
+                .any(|(i, id)| self.transaction_ids[..i].contains(id))
         {
             return Err(PeerMessageError::InvalidTransactionInventory);
         }
@@ -197,9 +199,11 @@ impl TransactionInventoryPayload {
             id.copy_from_slice(chunk);
             transaction_ids.push(id);
         }
-        if transaction_ids.iter().enumerate().any(|(i, id)| {
-            transaction_ids[..i].contains(id)
-        }) {
+        if transaction_ids
+            .iter()
+            .enumerate()
+            .any(|(i, id)| transaction_ids[..i].contains(id))
+        {
             return Err(PeerMessageError::InvalidTransactionInventory);
         }
         Ok(Self { transaction_ids })
