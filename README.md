@@ -1,2 +1,2 @@
 - `docs/node-runtime-polling.md` — bounded peer polling and event-loop integration responsibilities.
-- `docs/node-runtime-shutdown.md` — staged transport shutdown and ownership boundaries.
+- `docs/node-runtime-shutdown.md` — staged transport shutdown and ownership boundaries.- `docs/node-config.md` — validated operational settings scaffold and current daemon integration gaps.
