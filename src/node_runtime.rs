@@ -5,6 +5,7 @@
 //! network parameters and drive the TCP runtime from its event loop.
 
 use crate::block::BlockEncodingLimits;
+use crate::block_store::BlockStore;
 use crate::block_sync::{BlockBatchRequest, BlockDownloadLimits};
 use crate::mempool::{Mempool, MempoolError};
 use crate::node_chainstate::NodeChainstate;
@@ -290,6 +291,38 @@ impl<E: PowEngine> NodeRuntime<E> {
             &mut self.mempool,
         )
         .map_err(NodeRuntimeError::Admission)
+    }
+
+    /// Serve a peer's GetBlocks request from the durable block store.
+    ///
+    /// The response is queued on the peer's bounded write queue; the caller
+    /// remains responsible for flushing socket output. Storage and response
+    /// byte limits are supplied by the application configuration.
+    pub fn handle_peer_getblocks_message(
+        &mut self,
+        peer_id: u64,
+        message: &PeerMessage,
+        store: &BlockStore,
+        max_block_bytes: usize,
+        max_response_bytes: usize,
+    ) -> Result<(), NodeRuntimeError> {
+        let peer = self
+            .peers
+            .peer_manager()
+            .get(peer_id)
+            .ok_or(NodeRuntimeError::UnknownPeer)?;
+        if peer.state() != PeerConnectionState::Established {
+            return Err(NodeRuntimeError::PeerNotEstablished);
+        }
+        self.peers
+            .handle_getblocks_message(
+                peer_id,
+                message,
+                store,
+                max_block_bytes,
+                max_response_bytes,
+            )
+            .map_err(NodeRuntimeError::Peer)
     }
 
     /// Admit a decoded transaction received from an established peer.
