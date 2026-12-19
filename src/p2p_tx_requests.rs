@@ -113,6 +113,13 @@ impl PendingTransactionRequests {
         self.requested_at.contains_key(&(peer_id, *transaction_id))
     }
 
+    /// Whether any peer currently has an outstanding request for this transaction.
+    pub fn contains_transaction(&self, transaction_id: &[u8; 32]) -> bool {
+        self.requested_at
+            .keys()
+            .any(|(_, requested_id)| requested_id == transaction_id)
+    }
+
     pub fn len(&self) -> usize {
         self.requested_at.len()
     }
