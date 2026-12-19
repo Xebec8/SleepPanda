@@ -372,7 +372,10 @@ mod tests {
             if let Some(id) = runtime.accept_one(&listener, connection(12)).unwrap() {
                 break id;
             }
-            assert!(Instant::now() < deadline, "connected socket was not accepted");
+            assert!(
+                Instant::now() < deadline,
+                "connected socket was not accepted"
+            );
             std::thread::yield_now();
         };
         assert_eq!(runtime.len(), 1);
