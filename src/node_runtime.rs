@@ -86,6 +86,19 @@ mod relay_cache_tests {
     }
 
     #[test]
+    fn relay_cache_removes_disconnected_peer_without_dropping_other_deliveries() {
+        let mut cache = TransactionRelayCache::default();
+        let transaction_id = [4; 32];
+        cache.mark_queued(transaction_id, 1);
+        cache.mark_queued(transaction_id, 2);
+
+        cache.remove_peer(1);
+
+        assert!(!cache.contains_peer(&transaction_id, 1));
+        assert!(cache.contains_peer(&transaction_id, 2));
+    }
+
+    #[test]
     fn relay_cache_evicts_oldest_transaction_at_capacity() {
         let mut cache = TransactionRelayCache::default();
         let oldest = [1; 32];
@@ -177,8 +190,7 @@ pub struct NodeRuntime<E: PowEngine> {
 impl<E: PowEngine> NodeRuntime<E> {
     pub fn new(
         engine: E,
-        chainstate: NodeChainstate,
-        mempool: Mempool,
+        chainstate: NodeChainstate,        mempool: Mempool,
         peers: PeerTcpRuntime,
     ) -> Self {
         Self {
@@ -357,8 +369,7 @@ impl<E: PowEngine> NodeRuntime<E> {
     /// Dispatch a decoded application envelope for transaction synchronization.
     ///
     /// Transaction, Inventory, and GetData messages are routed to their bounded
-    /// admission/relay or request/response paths. Handshake, block-sync, and
-    /// control messages are intentionally left to their respective handlers.
+    /// admission/relay or request/response paths. Handshake, block-sync, and    /// control messages are intentionally left to their respective handlers.
     /// The caller must enforce outer frame limits and peer-level rate limits.
     #[allow(clippy::too_many_arguments)]
     pub fn handle_peer_application_message(
@@ -537,8 +548,7 @@ impl<E: PowEngine> NodeRuntime<E> {
     /// already-queued transactions.
     pub fn serve_get_data(
         &mut self,
-        peer_id: u64,
-        request: &TransactionInventoryPayload,
+        peer_id: u64,        request: &TransactionInventoryPayload,
         max_response_bytes: usize,
         max_transaction_bytes: usize,
     ) -> Result<GetDataServeReport, NodeRuntimeError> {
