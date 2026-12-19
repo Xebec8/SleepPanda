@@ -59,9 +59,23 @@ Here `network_id` is the exact 16-byte network-specific signing ID already appro
 
 `NodeChainstateConfig` requires the caller to provide a 32-byte genesis hash, while `NodeChainstate::recover_with_consensus` delegates genesis validation to a callback. This is a useful trust boundary, not a canonical network definition: a caller can currently supply values, but the repository does not establish which values are authoritative. A production daemon must load only a complete, approved, versioned network profile and verify its genesis manifest before opening chainstate.
 
+## Approved canonical genesis coinbase encoding
+
+The project owner approved the following exact structural encoding on 2026-12-19, using the canonical v1 transaction serializer (all integers and lengths little-endian u32/u64 as defined in `src/transaction.rs`):
+
+- Transaction version: `1`.
+- Exactly one input. Its previous transaction ID is 32 zero bytes and output index is `0xffffffff` (the null coinbase outpoint).
+- Input unlocking data: empty (serialized length `0`).
+- Input sequence: `0xffffffff`.
+- Exactly one output: value `0` atomic units; locking script is exactly the single byte `6a` (`OP_RETURN`).
+- Lock time: `0`.
+- No other genesis transactions.
+
+This is an unspendable zero-value output and creates no spendable issuance. The coinbase's empty unlocking data is a genesis-specific fixed encoding; it does not define or replace the still-open committed extra-nonce format for ordinary mining templates. The canonical serializer determines the count and length fields; implementations MUST NOT introduce alternate encodings.
+
 ## Owner decisions still outstanding
 
-- Finalize canonical genesis coinbase bytes and provably unspendable script encoding under the approved structure; zero spendable genesis allocation and the one-coinbase/one-zero-value-unspendable-output structure are approved.
+- Benchmark and approve numeric mainnet/testnet targets; execute the approved ascending nonce search for each network and approve the resulting nonce and complete header; fixed timestamps and the canonical genesis coinbase encoding are approved as recorded above.
 - Benchmark and approve numeric mainnet/testnet targets; execute the approved ascending nonce search for each network and approve the resulting nonce and complete header; fixed timestamps are approved as recorded above.
 - Approve the exact genesis manifest format and canonical source of truth.
 - Obtain independent byte-level and consensus review before treating any genesis identifier as authoritative.
