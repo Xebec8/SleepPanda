@@ -194,6 +194,11 @@ pub enum PeerApplicationMessageOutcome {
     GetData(GetDataServeReport),
     /// A GetBlocks request was served and its bounded Blocks response queued.
     GetBlocksResponseQueued,
+    /// A requested block batch was admitted and the mempool reconciled.
+    BlocksAdmitted {
+        admissions: Vec<crate::p2p_sync_admission::BlockAdmission>,
+        dropped_transaction_ids: Vec<[u8; 32]>,
+    },
     /// An empty Ping was answered with an empty Pong queued to the peer.
     PingResponseQueued,
     /// An empty Pong was received; no response is required.
@@ -677,6 +682,76 @@ impl<E: PowEngine> NodeRuntime<E> {
         for message in messages {
             if message.kind == crate::p2p_message::PeerMessageKind::Blocks {
                 report.block_responses.push(message);
+                continue;
+            }
+            match self.handle_peer_message(
+                peer_id,
+                &message,
+                store,
+                max_block_bytes,
+                max_block_response_bytes,
+                transaction_limits,
+                max_transaction_bytes,
+                max_request_entries,
+                max_transaction_response_bytes,
+            ) {
+                Ok(outcome) => report.outcomes.push(outcome),
+                Err(error) => report.unhandled_messages.push((message, error)),
+            }
+        }
+        Ok(report)
+    }
+
+    /// Read and dispatch one peer read, including request-bound Blocks admission.
+    ///
+    /// Unlike `read_and_dispatch_peer_once`, this variant consumes Blocks frames
+    /// immediately in wire order and admits them against the peer's tracked request.
+    /// The caller supplies network-specific block ID derivation and adjusted time;
+    /// consensus validation and durable chainstate admission remain in NodeRuntime.
+    #[allow(clippy::too_many_arguments)]
+    pub fn read_and_admit_peer_once<F>(
+        &mut self,
+        peer_id: u64,
+        store: &BlockStore,
+        max_block_bytes: usize,
+        max_block_response_bytes: usize,
+        block_limits: BlockEncodingLimits,
+        download_limits: BlockDownloadLimits,
+        transaction_limits: TransactionEncodingLimits,
+        max_transaction_bytes: usize,
+        max_request_entries: usize,
+        max_transaction_response_bytes: usize,
+        adjusted_time: u64,
+        block_id: F,
+    ) -> Result<PeerReadDispatchReport, NodeRuntimeError>
+    where
+        F: Fn(&crate::block::Block) -> crate::pow::Hash256,
+    {
+        let messages = self
+            .peers
+            .read_peer_once(peer_id)
+            .map_err(NodeRuntimeError::Peer)?;
+        let mut report = PeerReadDispatchReport::default();
+        for message in messages {
+            if message.kind == crate::p2p_message::PeerMessageKind::Blocks {
+                match self.admit_pending_peer_blocks(
+                    peer_id,
+                    &message,
+                    max_block_response_bytes,
+                    block_limits,
+                    download_limits,
+                    transaction_limits,
+                    adjusted_time,
+                    &block_id,
+                ) {
+                    Ok((admissions, dropped_transaction_ids)) => {
+                        report.outcomes.push(PeerApplicationMessageOutcome::BlocksAdmitted {
+                            admissions,
+                            dropped_transaction_ids,
+                        });
+                    }
+                    Err(error) => report.unhandled_messages.push((message, error)),
+                }
                 continue;
             }
             match self.handle_peer_message(
