@@ -475,6 +475,21 @@ impl Mempool {
         selected
     }
 
+    /// Reconcile the pool after an ordinary active-chain block connection.
+    ///
+    /// Confirmed transactions are removed first, then all remaining entries are
+    /// revalidated against the new chain tip. The returned IDs identify entries
+    /// that could not be retained (for example, because their inputs were spent
+    /// by the newly connected block or a dependent entry became invalid).
+    pub fn reconcile_active_block(
+        &mut self,
+        chainstate: &NodeChainstate,
+        confirmed_transaction_ids: &[[u8; 32]],
+    ) -> Vec<[u8; 32]> {
+        self.remove_confirmed(confirmed_transaction_ids);
+        self.revalidate(chainstate)
+    }
+
     pub fn revalidate(&mut self, chainstate: &NodeChainstate) -> Vec<[u8; 32]> {
         let candidates: Vec<Transaction> = self
             .entries
