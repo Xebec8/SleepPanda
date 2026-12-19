@@ -207,6 +207,49 @@ impl PeerTcpRuntime {
         Ok(())
     }
 
+    /// Queue one application message for an established peer. The caller
+    /// remains responsible for driving flush_peer_once.
+    pub fn queue_message(
+        &mut self,
+        id: PeerId,
+        message: &PeerMessage,
+    ) -> Result<(), PeerRuntimeError> {
+        let connection = self
+            .peers
+            .get_mut(id)
+            .ok_or(PeerRuntimeError::Manager(PeerManagerError::UnknownPeer))?;
+        connection.send(message).map_err(PeerRuntimeError::Connection)
+    }
+
+    /// Queue a message for every established peer except the optional origin.
+    /// Backpressure is reported per peer and does not disconnect that peer.
+    /// Successfully queued IDs are returned separately from retryable failures.
+    pub fn broadcast_message(
+        &mut self,
+        message: &PeerMessage,
+        exclude: Option<PeerId>,
+    ) -> (Vec<PeerId>, Vec<(PeerId, PeerConnectionError)>) {
+        let peer_ids: Vec<PeerId> = self.peers.peer_ids().collect();
+        let mut queued = Vec::new();
+        let mut failed = Vec::new();
+        for id in peer_ids {
+            if Some(id) == exclude {
+                continue;
+            }
+            let Some(connection) = self.peers.get_mut(id) else {
+                continue;
+            };
+            if connection.state() != crate::p2p_peer::PeerConnectionState::Established {
+                continue;
+            }
+            match connection.send(message) {
+                Ok(()) => queued.push(id),
+                Err(error) => failed.push((id, error)),
+            }
+        }
+        (queued, failed)
+    }
+
     /// Decode an inbound Blocks reply, enforce request membership/uniqueness,
     /// and return bodies in the original requested order. Full consensus
     /// admission and durable chainstate updates remain the caller's next step.
