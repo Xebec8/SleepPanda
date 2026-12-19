@@ -52,6 +52,7 @@ These components do **not** by themselves constitute a complete, interoperable, 
 
 - `WHITEPAPER.md` — protocol and monetary-policy draft.
 - `docs/` — technical designs, specifications, and implementation notes.
+- `docs/node-runtime-polling.md` — bounded peer polling and event-loop integration responsibilities.
 - `docs/mempool-lifecycle.md` — transaction-pool refresh and block-acceptance integration.
 - `docs/reward-validation.md` — reward schedule and block reward-claim enforcement.
 - `docs/transaction-authentication-design.md` — signature, spend-validation, and transaction-ID design status.
