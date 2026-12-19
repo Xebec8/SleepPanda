@@ -299,6 +299,19 @@ pub enum PeerApplicationMessageOutcome {
     PongReceived,
 }
 
+/// Outcome of retrying expired transaction-body requests through alternate peers.
+#[derive(Debug, Default)]
+pub struct TransactionRequestRetryReport {
+    /// Requests removed from the timeout tracker during this pass.
+    pub expired: Vec<ExpiredTransactionRequest>,
+    /// Successfully queued retries, paired with their new peer ID.
+    pub retried: Vec<(ExpiredTransactionRequest, u64)>,
+    /// Expired requests for which no eligible alternate or tracker capacity was available.
+    pub unassigned: Vec<ExpiredTransactionRequest>,
+    /// Queue failures, paired with the peer that was selected.
+    pub failed: Vec<(ExpiredTransactionRequest, u64, PeerRuntimeError)>,
+}
+
 /// Result of attempting one bounded write on each registered peer socket.
 #[derive(Debug, Default)]
 pub struct PeerFlushReport {
@@ -1208,6 +1221,73 @@ impl<E: PowEngine> NodeRuntime<E> {
         timeout: std::time::Duration,
     ) -> Vec<ExpiredTransactionRequest> {
         self.pending_requests.expire(now, timeout)
+    }
+
+    /// Expire transaction requests and queue each retry on another established peer.
+    ///
+    /// Peers are considered in ascending ID order for deterministic selection.
+    /// A transaction is retried at most once per pass, even if multiple peer
+    /// requests for the same ID expire together. Requests with no alternate peer,
+    /// or no tracker capacity, are returned as unassigned for caller policy.
+    pub fn retry_expired_transaction_requests(
+        &mut self,
+        now: Instant,
+        timeout: Duration,
+    ) -> TransactionRequestRetryReport {
+        let expired = self.pending_requests.expire(now, timeout);
+        let mut report = TransactionRequestRetryReport {
+            expired: expired.clone(),
+            ..TransactionRequestRetryReport::default()
+        };
+        let mut peer_ids: Vec<u64> = self.peers.peer_manager().peer_ids().collect();
+        peer_ids.sort_unstable();
+
+        for request in expired {
+            if self.pending_requests.contains_transaction(&request.transaction_id)
+                || self.pending_requests.available_capacity() == 0
+            {
+                report.unassigned.push(request);
+                continue;
+            }
+
+            let alternate = peer_ids.iter().copied().find(|peer_id| {
+                *peer_id != request.peer_id
+                    && self
+                        .peers
+                        .peer_manager()
+                        .get(*peer_id)
+                        .is_some_and(|peer| peer.state() == PeerConnectionState::Established)
+            });
+            let Some(peer_id) = alternate else {
+                report.unassigned.push(request);
+                continue;
+            };
+
+            let message = match PeerMessage::get_data(&TransactionInventoryPayload {
+                transaction_ids: vec![request.transaction_id],
+            }) {
+                Ok(message) => message,
+                Err(error) => {
+                    // A one-entry inventory is always within the wire count limit.
+                    // Retain the request for caller-managed recovery if encoding fails.
+                    report.unassigned.push(request);
+                    let _ = error;
+                    continue;
+                }
+            };
+            match self.peers.queue_message(peer_id, &message) {
+                Ok(()) => {
+                    self.pending_requests.record_queued(
+                        peer_id,
+                        &[request.transaction_id],
+                        now,
+                    );
+                    report.retried.push((request, peer_id));
+                }
+                Err(error) => report.failed.push((request, peer_id, error)),
+            }
+        }
+        report
     }
 
     /// Clear pending transaction requests when an application closes a peer.
