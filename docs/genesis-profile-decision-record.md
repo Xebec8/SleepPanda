@@ -9,7 +9,7 @@
 - The block identifier is the RandomX digest of those exact 116 serialized header bytes, stored in natural byte order. The core RandomX v1 profile is approved; independent vectors, cross-platform equivalence, reproducible-build evidence, and independent review remain verification gates.
 - The header Merkle root commits to the ordered transaction TxIds using the domain-separated Merkle rule in Section 3.
 - Every block contains at least one transaction. A v1 coinbase is at transaction index zero and has the reserved null outpoint described in Section 4.
-- The genesis timestamp is fixed by the network's genesis definition. The spec does not provide its value.
+- Genesis timestamps are owner-approved fixed Unix-second values: mainnet `1798761600` (2027-01-01T00:00:00Z), testnet `1798761601` (2027-01-01T00:00:01Z), and regtest `1798761602` (2027-01-01T00:00:02Z). These are constants, never generated at startup.
 - Each network needs its own fixed genesis identity, mapped to its distinct 16-byte network ID.
 - The monetary schedule defines a 22,000,000 SPND subsidy-issuance cap, a 3,000,000 SPND initial tranche, 50 SPND initial subsidy, and 1 SPND later subsidy. The owner has approved zero spendable genesis allocation on mainnet, testnet, and regtest. Genesis creates no spendable SPND and contributes zero to cumulative subsidy issuance; the first ordinary block at height 1 is eligible for the normal 50 SPND initial subsidy, subject to the usual reward cap and validation rules.
 - Chainstate recovery currently accepts a trusted genesis hash and delegates genesis validation to a caller-provided validator. There is no canonical genesis constructor or production profile in `src/node_chainstate.rs`.
@@ -21,7 +21,7 @@ Mainnet, testnet, and regtest must each have a complete, immutable genesis manif
 1. **Genesis transaction set (approved structure):** exactly one transaction, the v1 coinbase, and no additional transactions. It has exactly one output with value zero and a provably unspendable locking condition. Exact canonical transaction bytes and the locking-script encoding remain open until the v1 script rules are finalized.
 2. **Genesis allocation policy (approved):** zero spendable genesis allocation is approved for all three networks. The approved single zero-value unspendable coinbase output creates no spendable value, and genesis contributes zero to cumulative subsidy issuance. The first ordinary block at height 1 follows the normal 50 SPND initial subsidy schedule.
 3. **Coinbase encoding:** the genesis structure is approved as one coinbase transaction with one zero-value, provably unspendable output and no other transactions. Exact canonical script bytes and remaining input/unlocking-data encoding are still open. The committed extra-nonce rule remains a separate blocker and must be compatible with the approved TxId definition.
-4. **Header fields:** version, zero-parent representation, timestamp, target, and nonce. The timestamp must be a fixed integer Unix-second value, not generated at startup.
+4. **Header fields:** version 1 and a 32-byte all-zero previous-block identifier are fixed by the v1 header/genesis convention. The owner approved fixed timestamps: mainnet `1798761600`, testnet `1798761601`, regtest `1798761602` (UTC 2027-01-01 00:00:00, 00:00:01, and 00:00:02 respectively). Target and nonce remain unresolved; timestamp values MUST be serialized as unsigned 64-bit little-endian Unix seconds.
 5. **Proof-of-work procedure:** the final RandomX release/build profile, genesis key/seed interpretation, and an independently reproducible proof-of-work search/verification procedure. The proposed all-ones target is explicitly not a secure public-network launch difficulty.
 6. **Network binding:** the exact 16-byte network ID, profile version, genesis header bytes, and resulting 32-byte genesis identifier for that network.
 7. **Distribution and reproducibility:** the canonical manifest location, deterministic generation procedure, and independent implementation/vector review.
@@ -52,7 +52,7 @@ Independent implementations must reproduce, byte-for-byte, the transaction IDs, 
 ## Owner decisions still outstanding
 
 - Finalize canonical genesis coinbase bytes and provably unspendable script encoding under the approved structure; zero spendable genesis allocation and the one-coinbase/one-zero-value-unspendable-output structure are approved.
-- Approve each network's fixed timestamp and complete header fields after the RandomX and difficulty profiles are frozen.
+- Approve each network's target, nonce, and final complete header; fixed timestamps are approved as recorded above.
 - Approve the exact genesis manifest format and canonical source of truth.
 - Obtain independent byte-level and consensus review before treating any genesis identifier as authoritative.
 
