@@ -6,3 +6,4 @@
 - `docs/node-runtime-mining.md` — mining work publication, bounded scanning, candidate acceptance, and current limitations.
 - `docs/security-readiness-review.md` — source-level security findings, release blockers, and test-network prerequisites.
 - `docs/daemon-architecture.md` — process ownership, startup, supervision, shutdown, and daemon implementation gates.
+- `docs/network-profile-blockers.md` — source inventory and consensus blockers preventing a frozen network profile.
