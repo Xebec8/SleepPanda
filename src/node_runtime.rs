@@ -317,13 +317,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             return Err(NodeRuntimeError::PeerNotEstablished);
         }
         self.peers
-            .handle_getblocks_message(
-                peer_id,
-                message,
-                store,
-                max_block_bytes,
-                max_response_bytes,
-            )
+            .handle_getblocks_message(peer_id, message, store, max_block_bytes, max_response_bytes)
             .map_err(NodeRuntimeError::Peer)
     }
 
@@ -836,6 +830,3 @@ impl<E: PowEngine> NodeRuntime<E> {
         &mut self.peers
     }
 }
-
-
-
