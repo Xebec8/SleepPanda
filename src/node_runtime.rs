@@ -8,7 +8,9 @@ use crate::block::BlockEncodingLimits;
 use crate::block_sync::{BlockBatchRequest, BlockDownloadLimits};
 use crate::mempool::{Mempool, MempoolError};
 use crate::node_chainstate::NodeChainstate;
-use crate::p2p_message::{PeerMessage, TransactionInventoryPayload, MAX_WIRE_TRANSACTION_INVENTORY_ENTRIES};
+use crate::p2p_message::{
+    PeerMessage, TransactionInventoryPayload, MAX_WIRE_TRANSACTION_INVENTORY_ENTRIES,
+};
 use crate::p2p_peer::PeerConnectionState;
 use crate::p2p_runtime::{PeerRuntimeError, PeerTcpRuntime};
 use crate::pow_engine::PowEngine;
