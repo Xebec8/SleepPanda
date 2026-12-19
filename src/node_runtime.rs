@@ -240,6 +240,34 @@ impl<E: PowEngine> NodeRuntime<E> {
         })
     }
 
+    /// Decode, admit, and relay one inbound Transaction message.
+    ///
+    /// The peer must already be established. The canonical transaction decoder
+    /// enforces the supplied structural limits before mempool validation; the
+    /// outbound byte cap is applied before admission by the combined path.
+    /// Inbound frame limits and peer rate limiting remain the transport owner's
+    /// responsibility.
+    pub fn handle_peer_transaction_message(
+        &mut self,
+        peer_id: u64,
+        message: &PeerMessage,
+        transaction_limits: TransactionEncodingLimits,
+        max_transaction_bytes: usize,
+    ) -> Result<TransactionAdmissionRelayOutcome, NodeRuntimeError> {
+        let peer = self
+            .peers
+            .peer_manager()
+            .get(peer_id)
+            .ok_or(NodeRuntimeError::UnknownPeer)?;
+        if peer.state() != PeerConnectionState::Established {
+            return Err(NodeRuntimeError::PeerNotEstablished);
+        }
+        let transaction = message
+            .decode_transaction(transaction_limits)
+            .map_err(NodeRuntimeError::TransactionMessage)?;
+        self.admit_peer_transaction_and_relay(peer_id, transaction, max_transaction_bytes)
+    }
+
     fn remember_transaction_id(&mut self, transaction_id: [u8; 32]) {
         if !self.seen_transaction_ids.insert(transaction_id) {
             return;
