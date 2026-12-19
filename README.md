@@ -1,3 +1,7 @@
+# SleepPanda development notes
+
 - `docs/node-runtime-polling.md` — bounded peer polling and event-loop integration responsibilities.
-- `docs/node-runtime-shutdown.md` — staged transport shutdown and ownership boundaries.\n- `docs/node-config.md` — validated operational settings scaffold and current daemon integration gaps.
-- `docs/node-runtime-mining.md` — mining work publication, bounded scanning, candidate acceptance, and current limitations.\n
+- `docs/node-runtime-shutdown.md` — staged transport shutdown and ownership boundaries.
+- `docs/node-config.md` — validated operational settings scaffold and current daemon integration gaps.
+- `docs/node-runtime-mining.md` — mining work publication, bounded scanning, candidate acceptance, and current limitations.
+- `docs/security-readiness-review.md` — source-level security findings, release blockers, and test-network prerequisites.
