@@ -364,10 +364,17 @@ mod tests {
         assert_eq!(runtime.accept_one(&listener, connection(11)).unwrap(), None);
 
         let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let id = runtime
-            .accept_one(&listener, connection(12))
-            .unwrap()
-            .unwrap();
+        // A successful client-side connect may return before the listener's
+        // nonblocking accept queue is observable on every platform. Pump until
+        // the connection is ready rather than assuming immediate visibility.
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let id = loop {
+            if let Some(id) = runtime.accept_one(&listener, connection(12)).unwrap() {
+                break id;
+            }
+            assert!(Instant::now() < deadline, "connected socket was not accepted");
+            std::thread::yield_now();
+        };
         assert_eq!(runtime.len(), 1);
         assert_eq!(
             runtime.peer_manager().direction(id),
