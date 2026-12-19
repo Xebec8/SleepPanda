@@ -111,10 +111,14 @@ impl NodeConfig {
                 if config_path.is_some() {
                     return Err(NodeConfigError::DuplicateConfigPath);
                 }
-                config_path = Some(args.next().ok_or(
-                    NodeConfigError::MissingArgumentValue("--config"),
-                )?);
-            } else if matches!(option.as_str(), "--listen" | "--max-peers" | "--poll-ms" | "--max-outbound") {
+                config_path = Some(
+                    args.next()
+                        .ok_or(NodeConfigError::MissingArgumentValue("--config"))?,
+                );
+            } else if matches!(
+                option.as_str(),
+                "--listen" | "--max-peers" | "--poll-ms" | "--max-outbound"
+            ) {
                 operational.push(option.clone());
                 operational.push(args.next().ok_or_else(|| {
                     NodeConfigError::MissingArgumentValue(match option.as_str() {
@@ -200,10 +204,28 @@ impl NodeConfig {
                 _ => NodeConfigError::UnknownArgument(option.clone()),
             })?;
             match option.as_str() {
-                "--listen" => config.listen_addr = value.parse().map_err(|_| NodeConfigError::InvalidListenAddress)?,
-                "--max-peers" => config.max_peers = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-peers"))?,
-                "--poll-ms" => config.poll_interval = Duration::from_millis(value.parse().map_err(|_| NodeConfigError::InvalidNumber("--poll-ms"))?),
-                "--max-outbound" => config.max_outbound_attempts = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-outbound"))?,
+                "--listen" => {
+                    config.listen_addr = value
+                        .parse()
+                        .map_err(|_| NodeConfigError::InvalidListenAddress)?
+                }
+                "--max-peers" => {
+                    config.max_peers = value
+                        .parse()
+                        .map_err(|_| NodeConfigError::InvalidNumber("--max-peers"))?
+                }
+                "--poll-ms" => {
+                    config.poll_interval = Duration::from_millis(
+                        value
+                            .parse()
+                            .map_err(|_| NodeConfigError::InvalidNumber("--poll-ms"))?,
+                    )
+                }
+                "--max-outbound" => {
+                    config.max_outbound_attempts = value
+                        .parse()
+                        .map_err(|_| NodeConfigError::InvalidNumber("--max-outbound"))?
+                }
                 _ => return Err(NodeConfigError::UnknownArgument(option)),
             }
         }
@@ -368,9 +390,7 @@ mod tests {
             Err(NodeConfigError::MissingArgumentValue("--config"))
         );
         assert_eq!(
-            NodeConfig::from_process_args([
-                "--config", "first.conf", "--config", "second.conf"
-            ]),
+            NodeConfig::from_process_args(["--config", "first.conf", "--config", "second.conf"]),
             Err(NodeConfigError::DuplicateConfigPath)
         );
     }
