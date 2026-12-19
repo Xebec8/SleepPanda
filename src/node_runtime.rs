@@ -919,13 +919,18 @@ impl<E: PowEngine> NodeRuntime<E> {
             .decode_inventory()
             .map_err(NodeRuntimeError::TransactionMessage)?;
         let mut report = InventoryRequestReport::default();
+        let mut seen_transaction_ids = HashSet::new();
         let request_limit = max_request_entries
             .min(MAX_WIRE_TRANSACTION_INVENTORY_ENTRIES)
             .min(self.pending_requests.available_capacity());
         for transaction_id in inventory.transaction_ids {
             if self.mempool.contains_transaction_id(&transaction_id) {
                 report.already_present_transaction_ids.push(transaction_id);
-            } else if self.pending_requests.contains(peer_id, &transaction_id) {
+            } else if self.pending_requests.contains(peer_id, &transaction_id)
+                || !seen_transaction_ids.insert(transaction_id)
+            {
+                // An inventory can repeat an ID. Do not queue duplicate
+                // GetData entries before the pending tracker is updated.
                 report
                     .already_requested_transaction_ids
                     .push(transaction_id);
