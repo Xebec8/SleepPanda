@@ -1,44 +1,49 @@
 # Frozen network profile: parameter inventory and blockers
 
-**Status: no launchable network profile exists.** This inventory is based on the current source tree. It distinguishes implemented candidate rules from test fixtures and explicitly incomplete consensus work. It is not a declaration of final network consensus.
+**Status: no launchable network profile exists.** The approved v1 design baseline is `docs/consensus-v1-spec.md`. It records the project-approved consensus design, but explicitly leaves several launch parameters and engineering gates unresolved. This inventory distinguishes that baseline from implemented code, test fixtures, and final network settings.
 
 ## Parameters and candidate behavior found in source
 
 | Area | Existing source value or behavior | Readiness |
 |---|---|---|
-| Network identity | 32-byte network ID is required by transaction authorization; tests commonly use repeated-byte fixtures. | No production network ID is defined. |
-| Genesis | Chainstate opening requires a caller-supplied 32-byte genesis block hash. | No independently specified canonical genesis block/hash or genesis allocation is defined here. |
-| Proof of work | Generic 256-bit target comparison; contextual validation accepts a caller-supplied PoW engine and network limit. | No approved network PoW limit or final algorithm/profile is frozen. |
-| Difficulty | Candidate constants: 2,016-block interval, 60-second spacing, 120,960-second timespan, factor-4 clamp. | Module explicitly describes itself as a prototype; compact target encoding and median-time-past are TODO. Do not treat these constants as an approved network schedule. |
-| RandomX | Candidate upstream v2.0.1 pinned to commit `aaafe71322df6602c21a5c72937ac284724ae561`; 32-byte key from scheduled ancestor hash; 116-byte serialized-header input; 2,048-block epochs with 64-block lag. | Source comments explicitly call this a candidate/testnet proposal, not frozen consensus. |
-| Transaction authorization | Signature domain `SleepPanda/TxSig/v1\0`, SIGHASH_ALL, 32-byte network ID. | Transaction source still describes scripts, script execution, and parts of transaction validation as unimplemented. |
-| Coinbase maturity | Candidate constant: 100 blocks. | Needs explicit inclusion in a reviewed complete consensus specification and compatibility vectors. |
-| Issuance | 22,000,000 SPND cap; 3,000,000 SPND initial tranche; 50 SPND initial subsidy and 1 SPND later subsidy, truncated at cap. | Implemented arithmetic exists, but activation/height semantics and genesis accounting must be specified and independently checked. |
-| Block format | Version-1 fixed 116-byte header; length-prefixed transaction envelope; caller-provided decode limits. | Encoding limits are operational inputs, not yet a frozen network-wide protocol profile. |
-| Recovery | Chainstate config accepts block-store recovery limits and caller-supplied genesis/validation parameters. | No normative data-directory/recovery policy or profile-version migration contract is defined. |
+| Network identity | `src/signing.rs` currently requires a 32-byte network ID. | **Specification mismatch:** Section 10 of the approved v1 spec requires distinct fixed 16-byte IDs for mainnet, testnet, and regtest. Exact values are unselected. Resolve the width mismatch before freezing the profile or changing signing compatibility. |
+| Genesis | Chainstate opening requires a caller-supplied 32-byte genesis block hash; genesis validation is delegated to a caller callback. | No canonical genesis header, transaction set, timestamp, nonce, allocation, or independently reproducible genesis identifier is defined. |
+| Proof of work | Contextual validation accepts a caller-supplied PoW engine and network limit; block ID is the RandomX digest of the 116-byte header per the design baseline. | The spec discusses `ff…ff` as a development proposal only and warns it accepts every 256-bit digest. No secure launch limit or final RandomX build/profile is approved. |
+| Difficulty | Prototype constants: 2,016-block interval, 60-second spacing, 120,960-second target timespan, factor-4 clamp. | The spec's retarget decision record explicitly leaves the first retarget height, sampled endpoints, denominator, early-history handling, and clamp/rounding convention unapproved. Compact target encoding is also identified as unfinished in the prototype. |
+| Timestamps | `src/timestamp.rs` implements branch-specific median-time-past over up to 11 prior blocks and a two-hour future-time bound. | These rules exist in code; confirm their normative status and add independent compatibility vectors as part of final profile review. Median-time-past is **not** a TODO in the current source. |
+| RandomX | Candidate upstream v2.0.1 pinned to commit `aaafe71322df6602c21a5c72937ac284724ae561`; 32-byte key from scheduled ancestor hash; 116-byte header input; 2,048-block epochs with 64-block lag. | Source and spec both treat this as a candidate. Exact release/build flags, initialization profile, key/seed schedule, and cross-platform known-answer vectors remain launch gates. |
+| Transactions and authorization | Domain-separated TxId/AuthId and Ed25519 signing-preimage code exist; the spec defines transaction structure, finality, and authorization design. | Complete script semantics/validation and the full block-acceptance composition must be verified against the spec. Do not infer completeness from the presence of signing primitives. |
+| Coinbase and mining | Coinbase validation primitives and 100-block maturity exist. | The spec identifies a missing committed coinbase extra-nonce representation: unlocking data is excluded from TxId/Merkle commitment, so production mining cannot rely on changing unlocking data alone after nonce exhaustion. |
+| Issuance | 22,000,000 SPND cap; 3,000,000 SPND initial tranche; 50 SPND initial subsidy and 1 SPND later subsidy, truncated at cap. | Arithmetic exists. Genesis issuance/allocation accounting and exact height-based activation must be pinned by the canonical genesis and independent vectors. |
+| Resource limits | Parsers and stores accept explicit bounded limits from callers. | The spec deliberately leaves numeric consensus/network limits unselected pending benchmarks on documented reference hardware. |
+| Fork choice and persistence | Branch-aware chain selection and journaled state transitions exist. | The spec requires exact cumulative work with no wrap/saturation, plus atomic/recoverable reorganization. Full production composition and crash-recovery qualification remain launch gates. |
+| Recovery/profile versioning | Chainstate config accepts genesis, validation parameters, network ID, block limits, and recovery limits. | No canonical versioned network profile, profile compatibility policy, or storage migration contract is defined. |
 
 ## Source locations
 
-- `src/node_chainstate.rs`: `NodeChainstateConfig` requires genesis hash, validation parameters, network ID, block limits, and block-store recovery limits.
+- `docs/consensus-v1-spec.md`: approved v1 design baseline; Sections 9–12 define resource-limit, network-ID, difficulty, RandomX, genesis, mining, and implementation launch gates.
+- `src/node_chainstate.rs`: `NodeChainstateConfig` requires genesis hash, validation parameters, network ID, block limits, and block-store recovery limits; genesis validation is caller-supplied.
 - `src/block_validation.rs`: `BlockValidationParams` requires PoW limit, retarget interval, target timespan, adjustment factor, and transaction limits.
-- `src/difficulty.rs`: candidate retarget constants and explicit TODOs for compact targets and median-time-past.
+- `src/difficulty.rs`: candidate retarget constants and prototype retarget arithmetic.
+- `src/timestamp.rs`: implemented branch-specific median-time-past and future-time checks.
 - `src/randomx_config.rs` and `src/randomx_schedule.rs`: pinned RandomX candidate and key schedule, both explicitly not frozen.
-- `src/signing.rs`: transaction signature domain and network ID width.
-- `src/coinbase_maturity.rs`: candidate coinbase maturity.
+- `src/signing.rs`: current 32-byte network ID width and transaction signature domain.
+- `src/coinbase_maturity.rs`: 100-block maturity implementation.
 - `src/lib.rs`: issuance constants and subsidy function.
-- `src/transaction.rs`: documents missing script execution and transaction validation components.
+- `src/transaction.rs`, `src/spend_validation.rs`, and `src/block_transaction_transition.rs`: transaction representation and validation/transition components requiring end-to-end conformance review.
 
-## Hard blockers before creating a profile
+## Hard blockers before freezing a profile
 
-1. Publish a complete consensus specification covering transaction validity, scripts/authorization, block/header identifiers, timestamp rules, difficulty boundary semantics, PoW/RandomX versioning and key selection, coinbase rules, issuance accounting, and fork-choice behavior.
-2. Complete or explicitly exclude unfinished consensus features before launch. In particular, do not freeze the current difficulty prototype or candidate RandomX schedule by copying its constants into a config file.
-3. Define a canonical genesis block byte-for-byte, including its transaction set, outputs, timestamp, target, nonce, key/hash semantics, and independently reproducible block identifier. The genesis hash must be derived and checked, not typed in from an unverified assertion.
-4. Select and document a unique network ID and protocol compatibility/version policy.
-5. Set consensus and decoding limits from reviewed worst-case rules. Keep local operational limits distinct from consensus validity rules.
-6. Define storage format versioning, recovery behavior, and compatibility rules for profile upgrades.
-7. Add independent test vectors and cross-implementation checks for genesis, header hashing, difficulty transitions, RandomX epoch boundaries, transaction authorization, issuance, and reorganization.
-8. Obtain independent consensus/security review and require profile mismatch to fail closed.
+1. Resolve the approved spec's 16-byte network-ID requirement against the current 32-byte signing API. Select distinct fixed values for each network and publish test vectors.
+2. Approve the complete difficulty boundary decision as one package: first retarget candidate height, later boundaries, sampled endpoints, timespan denominator, early-chain behavior, and clamp/rounding.
+3. Freeze the RandomX release/build and complete key/seed schedule, with cross-platform known-answer vectors.
+4. Define canonical genesis block bytes and all genesis allocations. Independently derive and verify the genesis identifier using the final PoW profile.
+5. Complete and cross-check transaction/script validation and block acceptance against every normative rule in the approved spec.
+6. Define the committed coinbase extra-nonce/template mutation rule required for safe mining after nonce exhaustion.
+7. Benchmark and select the numeric resource limits required by Section 9; separate consensus validity limits from local operational budgets.
+8. Specify activation/versioning, network upgrade policy, and storage/profile compatibility.
+9. Add independent vectors for genesis, header hashing, difficulty boundaries, RandomX key epochs, transaction authorization, issuance, cumulative work, and reorganization; obtain independent consensus/security review.
 
 ## Next safe implementation task
 
-Do not create `NetworkProfile::mainnet()`, `NetworkProfile::testnet()`, or a daemon default while the above decisions remain unresolved. The safe next coding task is to build profile validation/serialization around an explicitly supplied, versioned profile only after the specification and canonical genesis inputs are approved. Until then, preserve the current caller-supplied configuration boundary and report the profile as unavailable.
+Do not create `NetworkProfile::mainnet()`, `NetworkProfile::testnet()`, or daemon defaults while these choices remain unresolved. The next implementation should encode only decisions that have been explicitly approved, reject incomplete profiles, and preserve caller-supplied configuration until the profile is complete. In particular, do not silently change the network-ID width: that affects transaction signing compatibility and needs an explicit compatibility decision.
