@@ -34,7 +34,9 @@ pub enum FrameDecode<'a> {
 
 impl Default for FrameLimits {
     fn default() -> Self {
-        Self { max_frame_bytes: DEFAULT_MAX_FRAME_BYTES }
+        Self {
+            max_frame_bytes: DEFAULT_MAX_FRAME_BYTES,
+        }
     }
 }
 
@@ -57,7 +59,8 @@ impl FrameLimits {
         if payload.len() > self.max_frame_bytes {
             return Err(FrameError::FrameTooLarge);
         }
-        let length = u32::try_from(payload.len()).map_err(|_| FrameError::LengthNotRepresentable)?;
+        let length =
+            u32::try_from(payload.len()).map_err(|_| FrameError::LengthNotRepresentable)?;
         let mut frame = Vec::with_capacity(FRAME_PREFIX_BYTES + payload.len());
         frame.extend_from_slice(&length.to_be_bytes());
         frame.extend_from_slice(payload);
@@ -78,9 +81,7 @@ impl FrameLimits {
             return Ok(FrameDecode::Incomplete);
         }
 
-        let length = u32::from_be_bytes([
-            input[0], input[1], input[2], input[3],
-        ]) as usize;
+        let length = u32::from_be_bytes([input[0], input[1], input[2], input[3]]) as usize;
         if length == 0 {
             return Err(FrameError::EmptyFrame);
         }
@@ -99,7 +100,6 @@ impl FrameLimits {
     }
 }
 
-
 /// Incremental decoder for arbitrary stream read boundaries.
 ///
 /// The decoder retains at most one incomplete frame. A single call may
@@ -115,7 +115,10 @@ impl FrameStreamDecoder {
         if limits.max_frame_bytes == 0 {
             return Err(FrameError::ZeroFrameLimit);
         }
-        Ok(Self { limits, buffer: Vec::new() })
+        Ok(Self {
+            limits,
+            buffer: Vec::new(),
+        })
     }
 
     /// Feed bytes from the stream and return every complete payload in order.
@@ -133,7 +136,10 @@ impl FrameStreamDecoder {
                 FRAME_PREFIX_BYTES
             } else {
                 let declared = u32::from_be_bytes([
-                    self.buffer[0], self.buffer[1], self.buffer[2], self.buffer[3],
+                    self.buffer[0],
+                    self.buffer[1],
+                    self.buffer[2],
+                    self.buffer[3],
                 ]) as usize;
                 if declared == 0 {
                     return Err(FrameError::EmptyFrame);
@@ -165,7 +171,10 @@ impl FrameStreamDecoder {
         // its declared size immediately rather than waiting for payload bytes.
         if self.buffer.len() == FRAME_PREFIX_BYTES {
             let declared = u32::from_be_bytes([
-                self.buffer[0], self.buffer[1], self.buffer[2], self.buffer[3],
+                self.buffer[0],
+                self.buffer[1],
+                self.buffer[2],
+                self.buffer[3],
             ]) as usize;
             if declared == 0 {
                 return Err(FrameError::EmptyFrame);
@@ -203,11 +212,17 @@ mod tests {
 
         assert_eq!(
             limits.decode_prefix(&stream),
-            Ok(FrameDecode::Complete { payload: b"hello", consumed: first.len() })
+            Ok(FrameDecode::Complete {
+                payload: b"hello",
+                consumed: first.len()
+            })
         );
         assert_eq!(
             limits.decode_prefix(&stream[first.len()..]),
-            Ok(FrameDecode::Complete { payload: b"world", consumed: second.len() })
+            Ok(FrameDecode::Complete {
+                payload: b"world",
+                consumed: second.len()
+            })
         );
     }
 
@@ -215,11 +230,20 @@ mod tests {
     fn partial_prefix_and_payload_are_incomplete() {
         let limits = FrameLimits::new(16).unwrap();
         let frame = limits.encode(b"payload").unwrap();
-        assert_eq!(limits.decode_prefix(&frame[..2]), Ok(FrameDecode::Incomplete));
-        assert_eq!(limits.decode_prefix(&frame[..6]), Ok(FrameDecode::Incomplete));
+        assert_eq!(
+            limits.decode_prefix(&frame[..2]),
+            Ok(FrameDecode::Incomplete)
+        );
+        assert_eq!(
+            limits.decode_prefix(&frame[..6]),
+            Ok(FrameDecode::Incomplete)
+        );
         assert_eq!(
             limits.decode_prefix(&frame),
-            Ok(FrameDecode::Complete { payload: b"payload", consumed: frame.len() })
+            Ok(FrameDecode::Complete {
+                payload: b"payload",
+                consumed: frame.len()
+            })
         );
     }
 
@@ -248,7 +272,10 @@ mod tests {
         assert_eq!(decoder.buffered_len(), 2);
         assert_eq!(decoder.feed(&frame[2..7]).unwrap(), Vec::<Vec<u8>>::new());
         assert_eq!(decoder.buffered_len(), 7);
-        assert_eq!(decoder.feed(&frame[7..]).unwrap(), vec![b"stream-data".to_vec()]);
+        assert_eq!(
+            decoder.feed(&frame[7..]).unwrap(),
+            vec![b"stream-data".to_vec()]
+        );
         assert_eq!(decoder.buffered_len(), 0);
     }
 
@@ -271,10 +298,7 @@ mod tests {
     fn stream_decoder_rejects_oversized_length_as_soon_as_prefix_arrives() {
         let limits = FrameLimits::new(8).unwrap();
         let mut decoder = FrameStreamDecoder::new(limits).unwrap();
-        assert_eq!(
-            decoder.feed(&[0, 0, 0, 9]),
-            Err(FrameError::FrameTooLarge)
-        );
+        assert_eq!(decoder.feed(&[0, 0, 0, 9]), Err(FrameError::FrameTooLarge));
     }
 
     #[test]
@@ -288,8 +312,10 @@ mod tests {
 
         assert_eq!(decoder.feed(&chunk).unwrap(), vec![b"done".to_vec()]);
         assert_eq!(decoder.buffered_len(), 6);
-        assert_eq!(decoder.feed(&second[6..]).unwrap(), vec![b"pending".to_vec()]);
+        assert_eq!(
+            decoder.feed(&second[6..]).unwrap(),
+            vec![b"pending".to_vec()]
+        );
         assert_eq!(decoder.buffered_len(), 0);
     }
-
 }
