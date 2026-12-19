@@ -88,6 +88,50 @@ impl NodeConfig {
         Ok(config)
     }
 
+    /// Parse a simple key=value configuration file, starting from defaults.
+    /// Blank lines and lines beginning with # are ignored.
+    pub fn from_config_str(input: &str) -> Result<Self, NodeConfigError> {
+        let mut config = Self::default();
+        for (index, raw_line) in input.lines().enumerate() {
+            let line = raw_line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let (key, value) = line
+                .split_once('=')
+                .ok_or(NodeConfigError::MalformedConfigLine(index + 1))?;
+            let key = key.trim();
+            let value = value.trim();
+            match key {
+                "listen" => {
+                    config.listen_addr = value
+                        .parse()
+                        .map_err(|_| NodeConfigError::InvalidListenAddress)?;
+                }
+                "max_peers" => {
+                    config.max_peers = value
+                        .parse()
+                        .map_err(|_| NodeConfigError::InvalidNumber("max_peers"))?;
+                }
+                "poll_ms" => {
+                    config.poll_interval = Duration::from_millis(
+                        value
+                            .parse()
+                            .map_err(|_| NodeConfigError::InvalidNumber("poll_ms"))?,
+                    );
+                }
+                "max_outbound" => {
+                    config.max_outbound_attempts = value
+                        .parse()
+                        .map_err(|_| NodeConfigError::InvalidNumber("max_outbound"))?;
+                }
+                _ => return Err(NodeConfigError::UnknownConfigKey(key.to_owned())),
+            }
+        }
+        config.validate()?;
+        Ok(config)
+    }
+
     pub fn validate(&self) -> Result<(), NodeConfigError> {
         if self.max_peers == 0 {
             return Err(NodeConfigError::ZeroMaxPeers);
