@@ -1,6 +1,6 @@
 # Coinbase extra-nonce and mining-template decision record
 
-**Status: launch blocker.** The approved v1 consensus spec deliberately leaves the committed coinbase extra-nonce format unresolved. The current miner can scan a bounded range of the 64-bit header nonce, but the repository does not yet define a consensus-safe way to create a new Merkle root when that nonce space is exhausted.
+**Status: format approved; implementation and verification remain launch blockers.** The approved v1 consensus spec deliberately leaves the committed coinbase extra-nonce format unresolved. The current miner can scan a bounded range of the 64-bit header nonce, but the repository does not yet define a consensus-safe way to create a new Merkle root when that nonce space is exhausted.
 
 ## Current behavior observed
 
@@ -18,20 +18,17 @@ The approved spec states that changing only coinbase unlocking data cannot alter
 
 No such committed format is currently defined by the spec or implemented by the coinbase builder. Empty unlocking data is a construction default, not an approved final coinbase wire format.
 
-## Proposed v1 format
+## Approved v1 format
 
-A concrete owner-approval proposal is documented in [`v1-coinbase-extra-nonce-approval-proposal.md`](v1-coinbase-extra-nonce-approval-proposal.md). It uses a dedicated second zero-value OP_RETURN output to commit a node-owned 64-bit extra nonce into the unsigned TxId/Merkle path. This remains a proposal, not an approved consensus rule.
+A concrete owner-approval proposal is documented in [`v1-coinbase-extra-nonce-approval-proposal.md`](v1-coinbase-extra-nonce-approval-proposal.md). It uses a dedicated second zero-value OP_RETURN output to commit a node-owned 64-bit extra nonce into the unsigned TxId/Merkle path. The project owner approved this exact format and rollover policy on 2026-12-19.
 
-## Decisions required before freezing the profile
+## Remaining implementation and verification gates
 
-1. **Commitment location:** choose the exact coinbase field that carries the extra nonce. The commitment must affect the unsigned transaction encoding and therefore TxId/Merkle root, or use another explicitly specified committed field. Merely changing unlocking data is invalid.
-2. **Canonical encoding:** specify a unique byte-level format, version/tag, length, byte order, allowed range, and parsing/rejection rules. Define the initial value and increment behavior.
-3. **Miner ownership:** define who allocates extra-nonce values when several local or remote workers share one template. Values must not collide within a job/template; concurrency and restart behavior must be specified.
-4. **Rollover procedure:** specify when the node rebuilds the coinbase, recomputes TxId and Merkle root, issues a new job ID, and invalidates old work after header nonce exhaustion. Do not silently wrap either nonce counter.
-5. **Commitment and validation:** specify how block validation checks the committed format and how coinbase unlocking data remains separately bounded. The same canonical transaction encoding must be used by TxId, AuthId, merkle construction, relay, storage, and mining.
-6. **Resource limits:** include maximum extra-nonce bytes in the final coinbase/transaction resource budget and benchmark worst-case template rebuild cost.
-7. **Compatibility/versioning:** specify activation height/profile version and ensure old/new formats cannot be confused across networks or forks.
-8. **Known-answer vectors:** publish exact coinbase bytes, unsigned encoding, TxId, AuthId, Merkle root, and header bytes for initial, incremented, maximum, malformed, and rollover cases. Independent implementations must reproduce them byte-for-byte.
+1. Implement canonical construction and strict validation of the 26-byte output-1 commitment; exclude it from UTXO state and spendable reward accounting.
+2. Add independent byte/digest vectors for extra-nonce values 0, 1, and `u64::MAX`, plus malformed/missing/duplicate/misplaced commitment cases.
+3. Implement checked rollover, monotonically increasing job IDs, stale-job rejection, explicit exhaustion, and restart invalidation.
+4. Include the 26-byte script in benchmark-backed transaction/block/coinbase resource limits.
+5. Independently verify the format and full mining-template transition path.
 
 ## Required implementation boundary
 
