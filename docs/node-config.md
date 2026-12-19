@@ -21,6 +21,9 @@ character is `#` are ignored. Supported keys are `listen`, `max_peers`,
 values, and invalid combinations return typed errors. Both parsing paths
 validate the resulting configuration.
 
+
+`NodeConfig::from_config_and_args` loads the config text first, then applies CLI options as overrides, and validates the final combined settings. The supplied argument iterator contains operational options only (not the executable or config-file path); `--listen`, `--max-peers`, `--poll-ms`, and `--max-outbound` override matching file keys.
+
 The default is loopback-only to avoid exposing an experimental protocol on
 public interfaces unintentionally. This is configuration parsing and
 validation only: there is not yet a daemon or wiring from these values into
