@@ -235,6 +235,14 @@ These items MUST be resolved and independently tested before mainnet activation.
 
 
 
+## 16. Canonical genesis manifest
+
+Each network MUST have exactly one canonical JSON manifest at `networks/<network>/genesis-v1.json`, where the network is `mainnet`, `testnet`, or `regtest`. This manifest is the sole version-controlled source of truth for the network's genesis definition; generated source constants MUST be derived from it.
+
+The v1 manifest uses UTF-8 JSON with deterministic stable field order and a trailing newline. It MUST contain integer `schema_version: 1`, an explicit `profile_version`, the network name, network identity (16-byte signing ID and 4-byte P2P magic), consensus/RandomX parameters, canonical serialized genesis transaction bytes and TxId, and genesis header fields including the serialized 116-byte header, Merkle root, target, nonce, RandomX digest, and block identifier. Byte strings MUST be lowercase even-length hex without a prefix. Numeric consensus values MUST be unsigned decimal integers; timestamps are Unix seconds. No comments, duplicate or unknown keys, floating-point numbers, or alternate encodings are permitted.
+
+Unapproved or uncomputed fields MUST be JSON `null` and enumerated in `unresolved_fields`. Such a draft manifest MUST NOT be accepted by a production node. Production loading MUST reject missing, null, unknown, noncanonical, or inconsistent fields and MUST recompute and compare all derived values. The three manifests are independently reviewed and reproduced before they become authoritative.
+
 ## 15. Genesis RandomX key
 
 For height-zero genesis hashing only, implementations MUST derive the 32-byte RandomX key as `SHA256("SleepPanda/RandomX/genesis-key/v1\\0" || network_id)`, where `network_id` is the network's exact approved 16-byte signing ID and the domain is the literal ASCII bytes including the trailing NUL. Use the 32 digest bytes directly as the key. This special case does not alter the ordinary block key schedule: non-genesis candidates use the raw 32-byte identifier of the scheduled ancestor on the candidate's exact parent branch, without additional hashing or transformation. Implementations MUST publish independent known-answer vectors for all three network IDs and genesis headers.
