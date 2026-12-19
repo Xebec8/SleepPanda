@@ -21,22 +21,29 @@ to the peer runtime, then invokes
 mempool is reconciled after each successful active-chain change. A later
 failure does not undo earlier durable block commits.
 
-## Transaction admission boundary
+## Transaction admission and relay
 
 `admit_peer_transaction` accepts a transaction that has already been decoded
 from a bounded wire message. It requires an established peer and delegates
 validity, authorization, fee calculation, conflict checks, and chain binding
-to `Mempool::admit` using the runtime's current chainstate.
+to `Mempool::admit` using the runtime's current chainstate. This method does
+not relay.
 
-The caller remains responsible for wire decoding, message-size enforcement,
-and peer-level rate limiting. `PeerMessage::transaction` provides a bounded
-canonical transaction announcement codec. `relay_transaction` queues that
-announcement to every established peer except the origin, and returns the
-peers whose bounded write queues accepted it separately from peers that
-reported backpressure or another send error. The event loop must flush queued
-writes and decide when to retry failures. This is direct transaction relay,
-not inventory-based gossip: duplicate suppression, announcement deduplication,
-and peer mempool synchronization remain separate work.
+`admit_peer_transaction_and_relay` combines admission with outbound relay.
+It encodes the bounded transaction message before mutating the mempool, then
+admits the transaction and queues it to established peers other than the
+origin. Its result contains the transaction ID and a per-peer relay report.
+Queue-capacity or send failures after admission are reported in that result;
+they do not disguise the successful mempool admission as a failed operation.
+The event loop must flush queued writes and decide when to retry failures.
+
+The lower-level `relay_transaction` method remains available when a caller
+needs to relay a transaction already admitted by another path.
+`PeerMessage::transaction` provides a bounded canonical transaction codec.
+This is direct full-transaction relay, not inventory-based gossip:
+duplicate suppression, announcement deduplication, and peer mempool
+synchronization remain separate work. The caller remains responsible for
+wire decoding, message-size enforcement, and peer-level rate limiting.
 
 ## Lifecycle and remaining application work
 
