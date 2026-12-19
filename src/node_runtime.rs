@@ -340,11 +340,8 @@ impl<E: PowEngine> NodeRuntime<E> {
         let transaction = message
             .decode_transaction(transaction_limits)
             .map_err(NodeRuntimeError::TransactionMessage)?;
-        let admitted = self.admit_peer_transaction_and_relay(
-            peer_id,
-            transaction,
-            max_transaction_bytes,
-        )?;
+        let admitted =
+            self.admit_peer_transaction_and_relay(peer_id, transaction, max_transaction_bytes)?;
         self.pending_requests
             .complete_transaction(&admitted.transaction_id);
         Ok(admitted)
