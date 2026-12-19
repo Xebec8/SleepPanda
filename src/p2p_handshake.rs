@@ -86,10 +86,7 @@ impl PeerHandshake {
     /// peer's network identifier and nonce. The caller must actually send all
     /// returned messages; state tracks that the Verack was emitted, not that
     /// the underlying socket completed a write.
-    pub fn receive(
-        &mut self,
-        message: &PeerMessage,
-    ) -> Result<Vec<PeerMessage>, HandshakeError> {
+    pub fn receive(&mut self, message: &PeerMessage) -> Result<Vec<PeerMessage>, HandshakeError> {
         match self.state {
             HandshakeState::AwaitingStart => return Err(HandshakeError::NotStarted),
             HandshakeState::Failed => return Err(HandshakeError::HandshakeAlreadyFailed),
@@ -124,7 +121,10 @@ impl PeerHandshake {
                 self.peer_nonce = Some(nonce);
                 self.sent_verack = true;
                 self.update_state();
-                Ok(vec![PeerMessage { kind: PeerMessageKind::Verack, payload: Vec::new() }])
+                Ok(vec![PeerMessage {
+                    kind: PeerMessageKind::Verack,
+                    payload: Vec::new(),
+                }])
             }
             PeerMessageKind::Verack => {
                 if !message.payload.is_empty() {
@@ -146,7 +146,10 @@ impl PeerHandshake {
                 if self.state != HandshakeState::Established {
                     return Err(HandshakeError::TrafficBeforeEstablished);
                 }
-                if matches!(message.kind, PeerMessageKind::Version | PeerMessageKind::Verack) {
+                if matches!(
+                    message.kind,
+                    PeerMessageKind::Version | PeerMessageKind::Verack
+                ) {
                     return Err(HandshakeError::UnexpectedMessage);
                 }
                 Ok(Vec::new())
@@ -177,7 +180,10 @@ mod tests {
     use super::*;
 
     fn config(nonce: u64) -> PeerHandshakeConfig {
-        PeerHandshakeConfig { network_id: *b"SPND", local_nonce: nonce }
+        PeerHandshakeConfig {
+            network_id: *b"SPND",
+            local_nonce: nonce,
+        }
     }
 
     fn version(nonce: u64) -> PeerMessage {
@@ -192,7 +198,10 @@ mod tests {
         let mut peer = PeerHandshake::new(config(10));
         assert_eq!(peer.state(), HandshakeState::AwaitingStart);
         assert_eq!(
-            peer.receive(&PeerMessage { kind: PeerMessageKind::Ping, payload: vec![] }),
+            peer.receive(&PeerMessage {
+                kind: PeerMessageKind::Ping,
+                payload: vec![]
+            }),
             Err(HandshakeError::NotStarted)
         );
 
@@ -207,13 +216,23 @@ mod tests {
         assert_eq!(peer.state(), HandshakeState::AwaitingPeerVerack);
 
         assert_eq!(
-            peer.receive(&PeerMessage { kind: PeerMessageKind::Ping, payload: vec![] }),
+            peer.receive(&PeerMessage {
+                kind: PeerMessageKind::Ping,
+                payload: vec![]
+            }),
             Err(HandshakeError::TrafficBeforeEstablished)
         );
-        peer.receive(&PeerMessage { kind: PeerMessageKind::Verack, payload: vec![] }).unwrap();
+        peer.receive(&PeerMessage {
+            kind: PeerMessageKind::Verack,
+            payload: vec![],
+        })
+        .unwrap();
         assert_eq!(peer.state(), HandshakeState::Established);
         assert_eq!(
-            peer.receive(&PeerMessage { kind: PeerMessageKind::Ping, payload: vec![] }),
+            peer.receive(&PeerMessage {
+                kind: PeerMessageKind::Ping,
+                payload: vec![]
+            }),
             Ok(Vec::new())
         );
     }
@@ -224,17 +243,26 @@ mod tests {
         wrong_network.start().unwrap();
         let mut bad = version(2);
         bad.payload[0] ^= 0xff;
-        assert_eq!(wrong_network.receive(&bad), Err(HandshakeError::WrongNetwork));
+        assert_eq!(
+            wrong_network.receive(&bad),
+            Err(HandshakeError::WrongNetwork)
+        );
         assert_eq!(wrong_network.state(), HandshakeState::Failed);
 
         let mut self_peer = PeerHandshake::new(config(7));
         self_peer.start().unwrap();
-        assert_eq!(self_peer.receive(&version(7)), Err(HandshakeError::SelfConnection));
+        assert_eq!(
+            self_peer.receive(&version(7)),
+            Err(HandshakeError::SelfConnection)
+        );
 
         let mut malformed = PeerHandshake::new(config(8));
         malformed.start().unwrap();
         assert_eq!(
-            malformed.receive(&PeerMessage { kind: PeerMessageKind::Version, payload: vec![1] }),
+            malformed.receive(&PeerMessage {
+                kind: PeerMessageKind::Version,
+                payload: vec![1]
+            }),
             Err(HandshakeError::InvalidVersionPayload)
         );
     }
@@ -244,17 +272,31 @@ mod tests {
         let mut early = PeerHandshake::new(config(1));
         early.start().unwrap();
         assert_eq!(
-            early.receive(&PeerMessage { kind: PeerMessageKind::Verack, payload: vec![] }),
+            early.receive(&PeerMessage {
+                kind: PeerMessageKind::Verack,
+                payload: vec![]
+            }),
             Err(HandshakeError::VerackBeforeVersion)
         );
 
         let mut duplicate = PeerHandshake::new(config(2));
         duplicate.start().unwrap();
         duplicate.receive(&version(3)).unwrap();
-        assert_eq!(duplicate.receive(&version(4)), Err(HandshakeError::DuplicateVersion));
-        duplicate.receive(&PeerMessage { kind: PeerMessageKind::Verack, payload: vec![] }).unwrap();
         assert_eq!(
-            duplicate.receive(&PeerMessage { kind: PeerMessageKind::Verack, payload: vec![] }),
+            duplicate.receive(&version(4)),
+            Err(HandshakeError::DuplicateVersion)
+        );
+        duplicate
+            .receive(&PeerMessage {
+                kind: PeerMessageKind::Verack,
+                payload: vec![],
+            })
+            .unwrap();
+        assert_eq!(
+            duplicate.receive(&PeerMessage {
+                kind: PeerMessageKind::Verack,
+                payload: vec![]
+            }),
             Err(HandshakeError::DuplicateVerack)
         );
     }
@@ -265,7 +307,10 @@ mod tests {
         peer.start().unwrap();
         peer.receive(&version(2)).unwrap();
         assert_eq!(
-            peer.receive(&PeerMessage { kind: PeerMessageKind::Verack, payload: vec![1] }),
+            peer.receive(&PeerMessage {
+                kind: PeerMessageKind::Verack,
+                payload: vec![1]
+            }),
             Err(HandshakeError::UnexpectedMessage)
         );
     }
