@@ -1,6 +1,6 @@
 # V1 activation and compatibility policy approval proposal
 
-**Status: proposed for owner approval; not normative.** This proposal freezes a conservative initial policy without inventing activation heights or future upgrade parameters.
+**Status: owner-approved v1 policy (2026-12-19).** This proposal freezes a conservative initial policy without inventing activation heights or future upgrade parameters.
 
 ## 1. Initial v1 activation
 
@@ -43,6 +43,6 @@ A node that does not implement the locally required consensus rules MUST NOT acc
 
 Before profile freeze, publish independent vectors for each network's profile fingerprint and genesis binding, wrong-network signing/handshake rejection, unsupported header/transaction/script/envelope/work versions, and database mismatch refusal. For every future upgrade, add branch-specific tests at activation-1, activation, and activation+1; forks with different ancestry across the boundary; mixed-version peers; downgrade attempts; interrupted migration; backup restore; and rollback refusal/success cases.
 
-## Owner decision requested
+## Approval status
 
-Approve or reject this conservative policy: v1 applies from each network's genesis; no generic signaling/negotiation activates consensus changes; each future change requires an explicit network-specific fixed-height deployment specification (unless it separately defines and reviews another mechanism); unknown consensus/protocol versions fail closed; peers never choose local consensus rules; and persistent storage is bound to a profile fingerprint/schema with mismatch refusal and no automatic migration.
+The project owner approved this policy on 2026-12-19. It is normative for the v1 profile. Profile fingerprint encoding, storage schema implementation, compatibility vectors, and independent review remain outstanding.
