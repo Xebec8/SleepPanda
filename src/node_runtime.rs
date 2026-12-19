@@ -111,7 +111,7 @@ pub struct TransactionRelayReport {
     pub queued_peers: Vec<u64>,
     /// Peers that could not queue it, commonly because their write queue is full.
     /// Callers may retry after those peers drain pending output.
-    pub failed_peers: Vec<(u64, crate::p2p_peer::PeerConnectionError)>,
+    pub failed_peers: Vec<(u64, PeerRuntimeError)>,
 }
 
 /// Result of atomically admitting a peer transaction before relaying it.
@@ -392,7 +392,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         origin_peer: u64,
         transaction_id: [u8; 32],
         message: &PeerMessage,
-    ) -> (Vec<u64>, Vec<(u64, crate::p2p_peer::PeerConnectionError)>) {
+    ) -> (Vec<u64>, Vec<(u64, PeerRuntimeError)>) {
         let peer_ids: Vec<u64> = self.peers.peer_manager().peer_ids().collect();
         let mut queued_peers = Vec::new();
         let mut failed_peers = Vec::new();
@@ -415,10 +415,9 @@ impl<E: PowEngine> NodeRuntime<E> {
                     self.relay_cache.mark_queued(transaction_id, peer_id);
                     queued_peers.push(peer_id);
                 }
-                Err(crate::p2p_runtime::PeerRuntimeError::Connection(error)) => {
+                Err(error) => {
                     failed_peers.push((peer_id, error));
                 }
-                Err(_) => {}
             }
         }
 
