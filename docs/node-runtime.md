@@ -91,9 +91,13 @@ returns timed-out entries with their source peer IDs so the event loop can
 choose an alternate peer or apply a backoff policy. Duplicate requests to the
 same peer do not refresh their original deadline, and the tracker does not
 silently evict live requests. `expire_peers` also removes requests associated
-with peers it closes; applications that close peers through another path must
-call `remove_peer_transaction_requests` themselves. The timeout value,
-retry selection, and backoff remain application policy.
+with peers it closes. For explicit disconnects, prefer
+`NodeRuntime::disconnect_peer`: it closes the peer and clears both pending
+request entries and relay-deduplication state. If the application disconnects
+through `peers_mut()` instead, it must call
+`remove_peer_transaction_requests` and cannot automatically clear the
+private relay cache. The timeout value, retry selection, and backoff remain
+application policy.
 
 These methods provide the inventory comparison and request/response
 primitives, but request scheduling, timeout/retry policy, and full peer mempool
