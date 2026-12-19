@@ -406,9 +406,7 @@ impl<E: PowEngine> NodeRuntime<E> {
                 .peer_manager()
                 .get(peer_id)
                 .is_some_and(|peer| peer.state() == PeerConnectionState::Established);
-            if !established
-                || self.relay_cache.contains_peer(&transaction_id, peer_id)
-            {
+            if !established || self.relay_cache.contains_peer(&transaction_id, peer_id) {
                 continue;
             }
 
