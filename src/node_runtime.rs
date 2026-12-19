@@ -331,6 +331,36 @@ impl<E: PowEngine> NodeRuntime<E> {
         Ok(())
     }
 
+    /// Admit a Blocks frame using the exact request currently tracked for this peer.
+    ///
+    /// A response from an unrequested peer, or without an outstanding request, is
+    /// rejected. Partial responses retain the omitted IDs in the tracker so the
+    /// caller can retry them after this method returns.
+    #[allow(clippy::too_many_arguments)]
+    pub fn admit_pending_peer_blocks<F>(
+        &mut self,
+        peer_id: u64,
+        message: &PeerMessage,
+        response_byte_limit: usize,
+        block_limits: BlockEncodingLimits,
+        download_limits: BlockDownloadLimits,
+        transaction_limits: TransactionEncodingLimits,
+        adjusted_time: u64,
+        block_id: F,
+    ) -> Result<(Vec<crate::p2p_sync_admission::BlockAdmission>, Vec<[u8; 32]>), NodeRuntimeError>
+    where
+        F: Fn(&crate::block::Block) -> crate::pow::Hash256,
+    {
+        let block_ids = self.pending_block_requests.get(peer_id)
+            .ok_or(NodeRuntimeError::BlocksRequireRequestContext)?
+            .to_vec();
+        let request = BlockBatchRequest { block_ids };
+        self.admit_peer_blocks(
+            peer_id, &request, message, response_byte_limit, block_limits,
+            download_limits, transaction_limits, adjusted_time, block_id,
+        )
+    }
+
     /// Inspect the outstanding block IDs for a peer without consuming them.
     pub fn pending_peer_block_ids(&self, peer_id: u64) -> Option<&[[u8; 32]]> {
         self.pending_block_requests.get(peer_id)
