@@ -51,6 +51,16 @@ pub struct TransactionAdmissionRelayOutcome {
     pub relay: TransactionRelayReport,
 }
 
+/// Outcome of serving one peer's bounded GetData transaction request.
+#[derive(Debug, Default)]
+pub struct GetDataServeReport {
+    pub queued_transaction_ids: Vec<[u8; 32]>,
+    pub unknown_transaction_ids: Vec<[u8; 32]>,
+    pub over_budget_transaction_ids: Vec<[u8; 32]>,
+    pub bytes_queued: usize,
+    pub queue_error: Option<PeerRuntimeError>,
+}
+
 /// The in-process integration point for the network-facing node services.
 ///
 /// Owns one proof-of-work engine, recovered chainstate, transaction pool, and
@@ -258,6 +268,61 @@ impl<E: PowEngine> NodeRuntime<E> {
             queued_peers,
             failed_peers,
         })
+    }
+
+    /// Serve requested transaction bodies from the current mempool.
+    ///
+    /// Both the requested ID count (validated by the inventory codec) and
+    /// aggregate response bytes are bounded. Missing IDs and bodies omitted
+    /// by the byte budget are reported explicitly. A write-queue failure
+    /// stops further sends and is returned in the report alongside any
+    /// already-queued transactions.
+    pub fn serve_get_data(
+        &mut self,
+        peer_id: u64,
+        request: &TransactionInventoryPayload,
+        max_response_bytes: usize,
+        max_transaction_bytes: usize,
+    ) -> Result<GetDataServeReport, NodeRuntimeError> {
+        let peer = self
+            .peers
+            .peer_manager()
+            .get(peer_id)
+            .ok_or(NodeRuntimeError::UnknownPeer)?;
+        if peer.state() != PeerConnectionState::Established {
+            return Err(NodeRuntimeError::PeerNotEstablished);
+        }
+
+        let entries = self.mempool.select(self.mempool.total_bytes());
+        let mut report = GetDataServeReport::default();
+        for transaction_id in &request.transaction_ids {
+            let Some(entry) = entries
+                .iter()
+                .find(|entry| entry.transaction_id() == *transaction_id)
+            else {
+                report.unknown_transaction_ids.push(*transaction_id);
+                continue;
+            };
+            let message = PeerMessage::transaction(entry.transaction(), max_transaction_bytes)
+                .map_err(NodeRuntimeError::TransactionMessage)?;
+            let message_bytes = message.payload.len();
+            if message_bytes > max_response_bytes.saturating_sub(report.bytes_queued) {
+                report.over_budget_transaction_ids.push(*transaction_id);
+                continue;
+            }
+            if let Err(error) = self.peers.queue_message(peer_id, &message) {
+                report.queue_error = Some(error);
+                report
+                    .over_budget_transaction_ids
+                    .extend(request.transaction_ids.iter().skip_while(|id| {
+                        **id != *transaction_id
+                    }).skip(1).copied());
+                break;
+            }
+            report.bytes_queued += message_bytes;
+            report.queued_transaction_ids.push(*transaction_id);
+        }
+        Ok(report)
     }
 
     /// Queue a bounded inventory of the highest-priority mempool package
