@@ -35,10 +35,10 @@ The recommended minimal v1 spend-language decision is documented in [`v1-spend-t
 
 ## Resource-limit audit (source values are not launch parameters)
 
-The v1 spec requires benchmark-backed values for eight consensus validity limits: maximum serialized block bytes, maximum serialized transaction bytes, transactions per block, maximum inputs per transaction, maximum outputs per transaction, locking-script bytes, unlocking-data bytes, and coinbase-data bytes. The coordinated procedure is `docs/v1-consensus-resource-limit-calibration-protocol.md`.
+The v1 spec requires benchmark-backed values for eight consensus validity limits: maximum serialized block bytes, maximum serialized transaction bytes, transactions per block, maximum inputs per transaction, maximum outputs per transaction, locking-script bytes, unlocking-data bytes, and maximum serialized coinbase-transaction bytes. Under the approved v1 spend template, the ordinary locking-script and unlocking-data maxima are fixed at 48 and 64 bytes respectively; these are not benchmark-selected. The coinbase-data limit means the complete serialized coinbase transaction size, including its approved extra-nonce commitment output. The coordinated procedure is `docs/v1-consensus-resource-limit-calibration-protocol.md`.
 
 - `BlockEncodingLimits` and `TransactionEncodingLimits` are supplied by callers; there is no production network-profile default. Values such as 1,000,000-byte blocks, 10,000 transactions, and 10,000 inputs/outputs appear in tests and fixtures only.
-- The 4 MiB default peer frame, 101 locator entries, 2,000 wire headers, 50,000 transaction-inventory entries, and 128-block download batch are protocol/transport implementation caps, not the seven consensus block-validity parameters.
+- The 4 MiB default peer frame, 101 locator entries, 2,000 wire headers, 50,000 transaction-inventory entries, and 128-block download batch are protocol/transport implementation caps, not the eight consensus block-validity parameters.
 - Block-store recovery defaults (1,000,000 records / 64 GiB) and UTXO snapshot, journal, undo, and record caps are local persistence/recovery safety limits. They need an operational resource-budget review, but are not substitutes for consensus limits.
 - Node configuration's 32-peer default and 8 outbound attempts are operational settings, not consensus rules.
 - No benchmark evidence on documented reference hardware was found in the audited source/docs. Do not infer launch values from tests, local storage caps, or peer framing defaults.
