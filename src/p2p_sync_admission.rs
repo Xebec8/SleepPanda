@@ -27,11 +27,13 @@ pub enum BlockAdmissionKind {
 }
 
 /// Compact outcome for a successfully admitted block.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlockAdmission {
     pub block_hash: Hash256,
     pub height: u64,
     pub kind: BlockAdmissionKind,
+    /// Exact branch-switch plan when this admission activated a new best-work tip.
+    pub reorganization: Option<crate::reorganization::ReorganizationPlan>,
 }
 
 
@@ -40,6 +42,7 @@ pub struct BlockAdmission {
 pub enum MempoolReconciliationError {
     BlockBodies(crate::node_chainstate::ReorganizationBlockError),
     TransactionIds(TransactionHashError),
+    MissingReorganizationPlan,
 }
 
 /// Consensus validate, durably admit, then select and activate the best-work tip.
@@ -60,6 +63,7 @@ pub fn admit_decoded_block<E: PowEngine>(
             block_hash: connected.block_hash,
             height: connected.height,
             kind: BlockAdmissionKind::ActiveTip,
+            reorganization: None,
         },
         Err(NodeChainstateError::CandidateDoesNotExtendActiveTip) => {
             let connected = chainstate.accept_side_branch_block(
@@ -72,16 +76,17 @@ pub fn admit_decoded_block<E: PowEngine>(
                 block_hash: connected.block_hash,
                 height: connected.height,
                 kind: BlockAdmissionKind::SideBranch,
+                reorganization: None,
             }
         }
         Err(error) => return Err(error),
     };
 
-    if chainstate
-        .reorganize_to_best_work_tip(engine, adjusted_time)?
-        .is_some()
+    if let Some((plan, _journal_sequence)) =
+        chainstate.reorganize_to_best_work_tip(engine, adjusted_time)?
     {
         outcome.kind = BlockAdmissionKind::Reorganized;
+        outcome.reorganization = Some(plan);
     }
 
     Ok(outcome)
@@ -113,6 +118,31 @@ pub fn reconcile_mempool_after_admission(
     }
 }
 
+
+/// Reconcile the pool directly from a block-admission result.
+////
+//// A reorganization uses the exact plan retained by admission, loading both
+//// branches' transactions from durable block storage. Normal extensions use
+//// the just-admitted block's decoded transactions; side branches do nothing.
+pub fn reconcile_mempool_for_admission(
+    chainstate: &NodeChainstate,
+    mempool: &mut Mempool,
+    admission: &BlockAdmission,
+    admitted_transactions: &[Transaction],
+) -> Result<Vec<[u8; 32]>, MempoolReconciliationError> {
+    match admission.kind {
+        BlockAdmissionKind::ActiveTip => mempool
+            .reconcile_active_block_transactions(chainstate, admitted_transactions)
+            .map_err(MempoolReconciliationError::TransactionIds),
+        BlockAdmissionKind::SideBranch => Ok(Vec::new()),
+        BlockAdmissionKind::Reorganized => {
+            let plan = admission.reorganization.as_ref().ok_or(
+                MempoolReconciliationError::MissingReorganizationPlan,
+            )?;
+            reconcile_mempool_for_reorganization(chainstate, mempool, plan)
+        }
+    }
+}
 
 /// Reconcile the pool from the committed branch-switch plan.
 ///
