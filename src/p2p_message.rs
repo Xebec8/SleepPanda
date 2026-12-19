@@ -180,6 +180,36 @@ impl GetHeadersPayload {
     }
 }
 
+impl PeerMessage {
+    /// Construct a GetBlocks envelope from the typed, bounded request codec.
+    pub fn get_blocks(
+        request: &crate::p2p_getblocks::GetBlocksPayload,
+    ) -> Result<Self, PeerMessageError> {
+        let payload = request.encode().map_err(|error| match error {
+            crate::p2p_getblocks::GetBlocksPayloadError::InvalidPayload =>
+                PeerMessageError::InvalidBlockRequestPayload,
+            crate::p2p_getblocks::GetBlocksPayloadError::TooManyBlockIds =>
+                PeerMessageError::TooManyBlockRequestIds,
+        })?;
+        Ok(Self { kind: PeerMessageKind::GetBlocks, payload })
+    }
+
+    /// Decode a GetBlocks envelope into a typed request, rejecting other kinds.
+    pub fn decode_get_blocks(
+        &self,
+    ) -> Result<crate::p2p_getblocks::GetBlocksPayload, PeerMessageError> {
+        if self.kind != PeerMessageKind::GetBlocks {
+            return Err(PeerMessageError::InvalidBlockRequestPayload);
+        }
+        crate::p2p_getblocks::GetBlocksPayload::decode(&self.payload).map_err(|error| match error {
+            crate::p2p_getblocks::GetBlocksPayloadError::InvalidPayload =>
+                PeerMessageError::InvalidBlockRequestPayload,
+            crate::p2p_getblocks::GetBlocksPayloadError::TooManyBlockIds =>
+                PeerMessageError::TooManyBlockRequestIds,
+        })
+    }
+}
+
 impl HeadersPayload {
     /// Validate a decoded response against the request anchor and sync batch
     /// rules, returning the next locator on success.
