@@ -244,7 +244,7 @@ mod tests {
         peer.receive(&remote_verack).unwrap();
         remote.receive(&verack).unwrap();
 
-        let ping = PeerMessage { kind: PeerMessageKind::Ping, payload: vec![1; 10] };
+        let ping = PeerMessage { kind: PeerMessageKind::Ping, payload: vec![1] };
         peer.send(&ping).unwrap();
         assert_eq!(
             peer.send(&ping),
