@@ -309,7 +309,10 @@ pub struct TransactionRequestRetryReport {
     /// Expired requests for which no eligible alternate or tracker capacity was available.
     pub unassigned: Vec<ExpiredTransactionRequest>,
     /// Message-encoding failures that could not be queued.
-    pub encoding_failures: Vec<(ExpiredTransactionRequest, crate::p2p_message::PeerMessageError)>,
+    pub encoding_failures: Vec<(
+        ExpiredTransactionRequest,
+        crate::p2p_message::PeerMessageError,
+    )>,
     /// Queue failures, paired with the peer that was selected.
     pub failed: Vec<(ExpiredTransactionRequest, u64, PeerRuntimeError)>,
 }
@@ -1245,7 +1248,9 @@ impl<E: PowEngine> NodeRuntime<E> {
         peer_ids.sort_unstable();
 
         for request in expired {
-            if self.pending_requests.contains_transaction(&request.transaction_id)
+            if self
+                .pending_requests
+                .contains_transaction(&request.transaction_id)
                 || self.pending_requests.available_capacity() == 0
             {
                 report.unassigned.push(request);
@@ -1276,11 +1281,8 @@ impl<E: PowEngine> NodeRuntime<E> {
             };
             match self.peers.queue_message(peer_id, &message) {
                 Ok(()) => {
-                    self.pending_requests.record_queued(
-                        peer_id,
-                        &[request.transaction_id],
-                        now,
-                    );
+                    self.pending_requests
+                        .record_queued(peer_id, &[request.transaction_id], now);
                     report.retried.push((request, peer_id));
                 }
                 Err(error) => report.failed.push((request, peer_id, error)),
