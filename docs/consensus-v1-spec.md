@@ -191,7 +191,7 @@ A reorganization MUST disconnect the old branch and connect the new branch using
 
 #### Retarget sampling decision record (not yet approved)
 
-The current code implements a Bitcoin-style boundary proposal:
+The approved v1 difficulty profile uses Option A, the Bitcoin-style boundary convention:
 
 - A retarget is due when the candidate height is an exact multiple of the interval (currently 2,016).
 - For candidate height 2,016, the measured endpoints are the timestamp of its parent at height 2,015 and the timestamp of the ancestor at height 0.
@@ -202,7 +202,7 @@ This is the familiar Bitcoin boundary convention: the interval constant describe
 
 The alternative is to define retarget epochs by exactly 2,016 elapsed gaps. One straightforward formulation would place the first retarget at candidate height 2,017, measuring from parent height 2,016 back to height 0, and then repeat every 2,016 candidates. That shifts the first boundary by one block and changes all later boundary heights relative to the current prototype.
 
-Before selecting either convention, the project owner must approve all of the following together: first retarget candidate height, subsequent boundary rule, sampled endpoint heights, target-timespan denominator, treatment of missing/early-chain history, and clamp/rounding behavior. Tests must pin the first two boundaries and at least one fork-specific boundary. No production consensus value is selected by this decision record.
+The project owner approved Option A and the complete arithmetic package on 2026-12-19. The normative rules are: candidate heights divisible by 2,016 are retarget boundaries; the first retarget is candidate height 2,016, sampling parent height 2,015 and ancestor height 0; target spacing is 60 seconds and denominator is 120,960 seconds; measured elapsed time is clamped to [30,240, 483,840] seconds; the new target is floor(previous target × clamped elapsed / 120,960), capped at the network PoW limit; a zero result is invalid; no retarget occurs before the first boundary; missing sampled ancestry is invalid; and sampling follows the candidate's exact parent branch. Every adjacent timestamp in the sampled branch span MUST be nondecreasing. This timestamp restriction is an explicit v1 consensus rule, additional to median-time-past and the future-time bound. Implementations MUST reject a retarget sample containing a decreasing adjacent timestamp. Tests MUST pin the first two boundaries and at least one fork-specific boundary. The final network PoW limit and RandomX profile remain separate launch gates.
 
 The following remain separate decisions or engineering launch gates and are not invented by this document:
 
