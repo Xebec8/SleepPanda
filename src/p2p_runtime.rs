@@ -145,7 +145,13 @@ impl PeerTcpRuntime {
                 return Err(PeerRuntimeError::Tcp(error));
             }
         };
-        self.peers.validate_peer_nonce(id)?;
+        if let Err(error) = self.peers.validate_peer_nonce(id) {
+            // Nonce validation removes the logical peer immediately. Remove
+            // its socket here as well so rejected self/duplicate connections
+            // cannot leave orphaned file descriptors in the runtime.
+            self.disconnect(id);
+            return Err(PeerRuntimeError::Manager(error));
+        }
         self.peers.record_activity(id, Instant::now())?;
         Ok(messages)
     }
