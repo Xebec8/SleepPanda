@@ -89,7 +89,7 @@ pub struct NodeRuntime<E: PowEngine> {
     chainstate: NodeChainstate,
     mempool: Mempool,
     peers: PeerTcpRuntime,
-    seen_transaction_ids: HashSet<[u8; 32]>,
+    seen_transaction_peers: HashMap<[u8; 32], HashSet<u64>>,
     seen_transaction_order: VecDeque<[u8; 32]>,
 }
 
@@ -105,7 +105,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             chainstate,
             mempool,
             peers,
-            seen_transaction_ids: HashSet::new(),
+            seen_transaction_peers: HashMap::new(),
             seen_transaction_order: VecDeque::new(),
         }
     }
@@ -230,15 +230,8 @@ impl<E: PowEngine> NodeRuntime<E> {
             .mempool
             .admit(&self.chainstate, transaction)
             .map_err(NodeRuntimeError::TransactionAdmission)?;
-        if self.seen_transaction_ids.contains(&transaction_id) {
-            return Ok(TransactionAdmissionRelayOutcome {
-                transaction_id,
-                relay: TransactionRelayReport::default(),
-            });
-        }
-        self.remember_transaction_id(transaction_id);
         let (queued_peers, failed_peers) =
-            self.peers.broadcast_message(&message, Some(origin_peer));
+            self.broadcast_transaction_to_unseen_peers(origin_peer, transaction_id, &message);
 
         Ok(TransactionAdmissionRelayOutcome {
             transaction_id,
@@ -325,16 +318,60 @@ impl<E: PowEngine> NodeRuntime<E> {
         }
     }
 
-    fn remember_transaction_id(&mut self, transaction_id: [u8; 32]) {
-        if !self.seen_transaction_ids.insert(transaction_id) {
-            return;
-        }
-        self.seen_transaction_order.push_back(transaction_id);
-        while self.seen_transaction_order.len() > SEEN_TRANSACTION_CACHE_CAPACITY {
-            if let Some(expired) = self.seen_transaction_order.pop_front() {
-                self.seen_transaction_ids.remove(&expired);
+    fn broadcast_transaction_to_unseen_peers(
+        &mut self,
+        origin_peer: u64,
+        transaction_id: [u8; 32],
+        message: &PeerMessage,
+    ) -> (Vec<u64>, Vec<(u64, crate::p2p_peer::PeerConnectionError)>) {
+        let peer_ids: Vec<u64> = self.peers.peer_manager().peer_ids().collect();
+        let mut queued_peers = Vec::new();
+        let mut failed_peers = Vec::new();
+
+        for peer_id in peer_ids {
+            if peer_id == origin_peer {
+                continue;
+            }
+            let established = self
+                .peers
+                .peer_manager()
+                .get(peer_id)
+                .is_some_and(|peer| peer.state() == PeerConnectionState::Established);
+            if !established
+                || self
+                    .seen_transaction_peers
+                    .get(&transaction_id)
+                    .is_some_and(|peers| peers.contains(&peer_id))
+            {
+                continue;
+            }
+
+            match self.peers.queue_message(peer_id, message) {
+                Ok(()) => {
+                    self.seen_transaction_peers
+                        .entry(transaction_id)
+                        .or_default()
+                        .insert(peer_id);
+                    queued_peers.push(peer_id);
+                }
+                Err(crate::p2p_runtime::PeerRuntimeError::Connection(error)) => {
+                    failed_peers.push((peer_id, error));
+                }
+                Err(_) => {}
             }
         }
+
+        if !self.seen_transaction_peers.contains_key(&transaction_id)
+            && !queued_peers.is_empty()
+        {
+            self.seen_transaction_order.push_back(transaction_id);
+        }
+        while self.seen_transaction_order.len() > SEEN_TRANSACTION_CACHE_CAPACITY {
+            if let Some(expired) = self.seen_transaction_order.pop_front() {
+                self.seen_transaction_peers.remove(&expired);
+            }
+        }
+        (queued_peers, failed_peers)
     }
 
     /// Relay a transaction announcement to established peers other than
