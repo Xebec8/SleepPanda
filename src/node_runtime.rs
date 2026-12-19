@@ -8,6 +8,11 @@ use crate::block::BlockEncodingLimits;
 use crate::block_store::BlockStore;
 use crate::block_sync::{BlockBatchRequest, BlockDownloadLimits};
 use crate::mempool::{Mempool, MempoolError};
+use crate::miner::{MiningJob, MiningJobCoordinator};
+use crate::mining_service::{
+    accept_miner_candidate_with_mempool, publish_active_mempool_work, AcceptedMinerBlock,
+    MiningServiceError,
+};
 use crate::node_chainstate::NodeChainstate;
 use crate::p2p_block_requests::{ExpiredBlockRequest, PendingBlockRequests};
 use crate::p2p_message::{
@@ -18,6 +23,8 @@ use crate::p2p_runtime::{PeerRuntimeError, PeerTcpRuntime};
 use crate::p2p_tx_requests::{ExpiredTransactionRequest, PendingTransactionRequests};
 use crate::pow_engine::PowEngine;
 use crate::transaction::Transaction;
+use crate::work_protocol::{CandidateBlock, MiningWork};
+use crate::work_registry::NodeWorkRegistry;
 use crate::transaction_hash::{transaction_id, TransactionEncodingLimits};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
@@ -176,6 +183,7 @@ pub enum NodeRuntimeError {
     /// Blocks responses require the original request and network consensus context.
     BlocksRequireRequestContext,
     InvalidControlMessage,
+    Mining(MiningServiceError),
 }
 
 /// Outcome of queuing a transaction announcement to established peers.
@@ -382,6 +390,8 @@ pub struct NodeRuntime<E: PowEngine> {
     relay_cache: TransactionRelayCache,
     pending_requests: PendingTransactionRequests,
     pending_block_requests: PendingBlockRequests,
+    mining_registry: NodeWorkRegistry,
+    mining_coordinator: MiningJobCoordinator,
 }
 
 /// Results from reading and dispatching one peer socket read.
@@ -411,7 +421,65 @@ impl<E: PowEngine> NodeRuntime<E> {
             relay_cache: TransactionRelayCache::default(),
             pending_requests: PendingTransactionRequests::new(PENDING_TRANSACTION_REQUEST_CAPACITY),
             pending_block_requests: PendingBlockRequests::new(128),
+            mining_registry: NodeWorkRegistry::default(),
+            mining_coordinator: MiningJobCoordinator::default(),
         }
+    }
+
+    /// Build consensus-derived work from the active chain and mempool, then
+    /// publish it to the candidate validator and local nonce-scanning coordinator.
+    /// The payout script and resource/time budgets are node policy inputs.
+    #[allow(clippy::too_many_arguments)]
+    pub fn publish_mining_work(
+        &mut self,
+        payout_script: Vec<u8>,
+        max_transaction_bytes: usize,
+        timestamp: u64,
+        adjusted_time: u64,
+        job_id: u64,
+        max_attempts: u64,
+    ) -> Result<(MiningWork, MiningJob), NodeRuntimeError> {
+        let work = publish_active_mempool_work(
+            &self.chainstate,
+            &self.mining_registry,
+            &self.mempool,
+            payout_script,
+            max_transaction_bytes,
+            timestamp,
+            adjusted_time,
+            job_id,
+            max_attempts,
+        )
+        .map_err(NodeRuntimeError::Mining)?;
+        let job = self.mining_coordinator.start_job(
+            work.key.clone(),
+            work.header.clone(),
+            work.pow_limit,
+        );
+        Ok((work, job))
+    }
+
+    /// Revalidate a miner's header and full transaction body against the active
+    /// work snapshot and chainstate. A successful commit invalidates stale work
+    /// and reconciles the mempool before returning.
+    pub fn accept_mined_candidate(
+        &mut self,
+        candidate: &CandidateBlock,
+        transactions: &[Transaction],
+        adjusted_time: u64,
+    ) -> Result<(AcceptedMinerBlock, Vec<[u8; 32]>), NodeRuntimeError> {
+        let accepted = accept_miner_candidate_with_mempool(
+            &mut self.chainstate,
+            &self.mining_registry,
+            &self.engine,
+            candidate,
+            transactions,
+            adjusted_time,
+            &mut self.mempool,
+        )
+        .map_err(NodeRuntimeError::Mining)?;
+        self.mining_coordinator.cancel_active();
+        Ok(accepted)
     }
 
     /// Decode a request-bound Blocks response, validate and durably admit each
@@ -487,6 +555,10 @@ impl<E: PowEngine> NodeRuntime<E> {
         let received_ids: Vec<[u8; 32]> = blocks.iter().map(&block_id).collect();
         self.pending_block_requests
             .complete_blocks(peer_id, &received_ids);
+        if !admitted.0.is_empty() {
+            let _ = self.mining_registry.invalidate();
+            self.mining_coordinator.cancel_active();
+        }
         Ok(admitted)
     }
 
