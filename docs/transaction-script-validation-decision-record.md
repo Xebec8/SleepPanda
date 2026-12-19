@@ -13,6 +13,10 @@
 | Block transaction structure | `src/block_transactions.rs` enforces transaction version 1, coinbase position/null outpoint, ordinary input/output presence, reserved-outpoint exclusion, lock_time zero, and final sequences. | Confirm exact coinbase unlocking-data constraints once the numeric resource profile and committed extra-nonce format are approved. |
 | UTXO transition | `src/block_transaction_transition.rs` stages ordinary transactions in order, verifies authorization, applies same-block dependencies sequentially, calculates fees, and commits only after preflight succeeds. Contextual mode enforces coinbase maturity. | This component explicitly leaves canonical TxId derivation, Merkle checks, block limits, and other block-context validation to callers. End-to-end composition must be proven rather than inferred from this module alone. |
 
+## Owner decision proposal
+
+The minimal v1 spend-language proposal is [`v1-spend-template-approval-proposal.md`](v1-spend-template-approval-proposal.md). It recommends freezing the existing single-key Ed25519 template only, with unknown scripts rejected and no general script VM in v1. This is a proposal, not owner approval; the implementation and independent conformance gates remain open.
+
 ## Consensus decisions still required
 
 1. **Normative locking conditions:** approve whether v1 supports only the current single-key Ed25519 template or a defined script language. Specify exact locking bytes, public-key encoding, unlocking-data format, signature rules, failure behavior, and version/upgrade policy.
