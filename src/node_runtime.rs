@@ -10,7 +10,7 @@ use crate::block_sync::{BlockBatchRequest, BlockDownloadLimits};
 use crate::mempool::{Mempool, MempoolError};
 use crate::miner::{MiningJob, MiningJobCoordinator};
 use crate::mining_service::{
-    accept_miner_candidate_with_mempool, publish_active_mempool_work, AcceptedMinerBlock,
+    accept_miner_candidate_with_mempool, build_active_mempool_work, AcceptedMinerBlock,
     MiningServiceError,
 };
 use crate::node_chainstate::NodeChainstate;
@@ -392,6 +392,7 @@ pub struct NodeRuntime<E: PowEngine> {
     pending_block_requests: PendingBlockRequests,
     mining_registry: NodeWorkRegistry,
     mining_coordinator: MiningJobCoordinator,
+    active_mining_transactions: Vec<Transaction>,
 }
 
 /// Results from reading and dispatching one peer socket read.
@@ -423,6 +424,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             pending_block_requests: PendingBlockRequests::new(128),
             mining_registry: NodeWorkRegistry::default(),
             mining_coordinator: MiningJobCoordinator::default(),
+            active_mining_transactions: Vec::new(),
         }
     }
 
@@ -439,9 +441,8 @@ impl<E: PowEngine> NodeRuntime<E> {
         job_id: u64,
         max_attempts: u64,
     ) -> Result<(MiningWork, MiningJob), NodeRuntimeError> {
-        let work = publish_active_mempool_work(
+        let (work, transactions) = build_active_mempool_work(
             &self.chainstate,
-            &self.mining_registry,
             &self.mempool,
             payout_script,
             max_transaction_bytes,
@@ -451,11 +452,15 @@ impl<E: PowEngine> NodeRuntime<E> {
             max_attempts,
         )
         .map_err(NodeRuntimeError::Mining)?;
+        self.mining_registry
+            .publish(work.clone())
+            .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
         let job = self.mining_coordinator.start_job(
             work.key.clone(),
             work.header.clone(),
             work.pow_limit,
         );
+        self.active_mining_transactions = transactions;
         Ok((work, job))
     }
 
@@ -465,19 +470,25 @@ impl<E: PowEngine> NodeRuntime<E> {
     pub fn accept_mined_candidate(
         &mut self,
         candidate: &CandidateBlock,
-        transactions: &[Transaction],
         adjusted_time: u64,
     ) -> Result<(AcceptedMinerBlock, Vec<[u8; 32]>), NodeRuntimeError> {
+        if self.active_mining_transactions.is_empty() {
+            return Err(NodeRuntimeError::Mining(MiningServiceError::Registry(
+                crate::work_registry::WorkRegistryError::NoActiveJob,
+            )));
+        }
+        let transactions = self.active_mining_transactions.clone();
         let accepted = accept_miner_candidate_with_mempool(
             &mut self.chainstate,
             &self.mining_registry,
             &self.engine,
             candidate,
-            transactions,
+            &transactions,
             adjusted_time,
             &mut self.mempool,
         )
         .map_err(NodeRuntimeError::Mining)?;
+        self.active_mining_transactions.clear();
         self.mining_coordinator.cancel_active();
         Ok(accepted)
     }
@@ -558,6 +569,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         if !admitted.0.is_empty() {
             let _ = self.mining_registry.invalidate();
             self.mining_coordinator.cancel_active();
+            self.active_mining_transactions.clear();
         }
         Ok(admitted)
     }
