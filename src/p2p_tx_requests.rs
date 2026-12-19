@@ -177,6 +177,28 @@ mod tests {
     }
 
     #[test]
+    fn completes_transaction_from_any_peer_and_frees_capacity() {
+        let now = Instant::now();
+        let mut tracker = PendingTransactionRequests::new(2);
+        let txid = [5; 32];
+        tracker.record_queued(1, &[txid], now);
+        tracker.record_queued(2, &[txid], now);
+        assert_eq!(tracker.complete_transaction(&txid), 2);
+        assert!(tracker.is_empty());
+        assert_eq!(tracker.available_capacity(), 2);
+    }
+
+    #[test]
+    fn reports_zero_available_capacity_without_evicting_requests() {
+        let now = Instant::now();
+        let mut tracker = PendingTransactionRequests::new(1);
+        let txid = [6; 32];
+        tracker.record_queued(3, &[txid], now);
+        assert_eq!(tracker.available_capacity(), 0);
+        assert!(tracker.contains(3, &txid));
+    }
+
+    #[test]
     fn removes_all_requests_for_disconnected_peer() {
         let now = Instant::now();
         let mut tracker = PendingTransactionRequests::new(4);
