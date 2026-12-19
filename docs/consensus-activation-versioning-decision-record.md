@@ -1,6 +1,6 @@
 # Consensus activation and versioning decision record
 
-**Status: audit complete; owner decisions required. No activation policy is approved by this record.**
+**Status: v1 activation and compatibility policy approved; implementation and independent verification remain open.**
 
 This record audits the current v1 design baseline and implementation. It does not select activation heights, signaling thresholds, upgrade mechanisms, or network-profile values.
 
@@ -23,7 +23,13 @@ This record audits the current v1 design baseline and implementation. It does no
 
 See [`v1-activation-compatibility-approval-proposal.md`](v1-activation-compatibility-approval-proposal.md) for the recommended v1-from-genesis policy, fixed-height future deployments, fail-closed unknown-version handling, peer downgrade rules, and profile-bound storage refusal. This is a proposal only; owner approval is pending.
 
-## 2. Decisions required before a launch profile can be frozen
+## 2. Owner-approved v1 activation and compatibility policy
+
+The project owner approved the policy in `v1-activation-compatibility-approval-proposal.md` on 2026-12-19. V1 rules apply from each network's trusted genesis. V1 defines no generic signaling or peer-negotiated consensus activation. Every future consensus change requires a separately reviewed deployment specification, with a network-specific fixed candidate height and exact-parent-branch transition semantics (or a separately specified and reviewed alternative where fixed height is unsuitable). Unknown consensus and protocol versions fail closed; peers and software versions never select local consensus rules. Persistent chainstate MUST be bound to a canonical profile fingerprint and explicit storage schema; mismatches fail closed before replay or mutation. V1 has no automatic in-place database migration or downgrade.
+
+This approves policy only. Profile fingerprint encoding, storage schema/version implementation, compatibility vectors, migration procedures for any future version, and independent review remain open verification/engineering gates.
+
+## 3. Remaining decisions and verification gates
 
 The project owner and consensus reviewers must decide and document:
 
@@ -38,7 +44,7 @@ The project owner and consensus reviewers must decide and document:
 9. **Storage compatibility:** define a persisted profile/schema identifier, startup mismatch behavior, backup/rollback expectations, and explicit migration procedures. A software version string alone is not a consensus or database compatibility identifier.
 10. **Test vectors:** publish positive and negative vectors immediately before, at, and after each activation boundary; include forks that cross the boundary, mixed-version peer behavior, downgrade attempts, and database reopen/migration cases.
 
-## 3. Implementation gaps and guardrails
+## 4. Implementation gaps and guardrails
 
 - The existing strict version-1 checks are useful fail-closed behavior for the prototype. They are not an upgrade policy.
 - The peer envelope version, four-byte P2P network magic, 16-byte transaction-signature network ID, header version, transaction version, script tag, RandomX candidate version, and storage schema are separate namespaces. They must not be conflated or implicitly incremented together.
@@ -47,7 +53,7 @@ The project owner and consensus reviewers must decide and document:
 - Do not add a permissive “accept unknown version” fallback. Unknown consensus versions must have explicitly specified behavior before implementation.
 - This record is an audit, not an independent consensus review. No local build, test suite, fuzzing, or cross-version network test is claimed.
 
-## 4. Required deliverables
+## 5. Required deliverables
 
 Before marking activation/versioning resolved:
 
@@ -57,4 +63,4 @@ Before marking activation/versioning resolved:
 - Independent transition-boundary and cross-version test vectors.
 - A documented upgrade, rollback, and database migration procedure reviewed by an independent consensus/security reviewer.
 
-Until these exist, activation/versioning remains a blocker for freezing the network profile and for public testnet readiness.
+The policy decision is approved, but activation/versioning remains a launch blocker until profile fingerprint encoding, storage schema binding/refusal, compatibility vectors, upgrade/rollback procedures, and independent review are implemented and verified.
