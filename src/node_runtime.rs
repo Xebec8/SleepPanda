@@ -130,6 +130,7 @@ pub struct TransactionAdmissionRelayOutcome {
 pub struct InventoryRequestReport {
     pub requested_transaction_ids: Vec<[u8; 32]>,
     pub already_present_transaction_ids: Vec<[u8; 32]>,
+    pub already_requested_transaction_ids: Vec<[u8; 32]>,
     pub queued: bool,
 }
 
@@ -495,6 +496,8 @@ impl<E: PowEngine> NodeRuntime<E> {
         for transaction_id in inventory.transaction_ids {
             if self.mempool.contains_transaction_id(&transaction_id) {
                 report.already_present_transaction_ids.push(transaction_id);
+            } else if self.pending_requests.contains(peer_id, &transaction_id) {
+                report.already_requested_transaction_ids.push(transaction_id);
             } else if report.requested_transaction_ids.len() < request_limit {
                 report.requested_transaction_ids.push(transaction_id);
             }
