@@ -24,7 +24,10 @@ impl GetBlocksPayload {
     pub fn encode(&self) -> Result<Vec<u8>, GetBlocksPayloadError> {
         if self.block_ids.is_empty()
             || self.block_ids.len() > MAX_WIRE_BLOCK_REQUESTS
-            || self.block_ids.iter().enumerate()
+            || self
+                .block_ids
+                .iter()
+                .enumerate()
                 .any(|(i, id)| self.block_ids[..i].contains(id))
         {
             return Err(GetBlocksPayloadError::InvalidPayload);
@@ -49,8 +52,12 @@ impl GetBlocksPayload {
         if count > MAX_WIRE_BLOCK_REQUESTS {
             return Err(GetBlocksPayloadError::TooManyBlockIds);
         }
-        let expected = COUNT_BYTES.checked_add(count.checked_mul(ID_BYTES)
-            .ok_or(GetBlocksPayloadError::InvalidPayload)?)
+        let expected = COUNT_BYTES
+            .checked_add(
+                count
+                    .checked_mul(ID_BYTES)
+                    .ok_or(GetBlocksPayloadError::InvalidPayload)?,
+            )
             .ok_or(GetBlocksPayloadError::InvalidPayload)?;
         if bytes.len() != expected {
             return Err(GetBlocksPayloadError::InvalidPayload);
@@ -75,32 +82,54 @@ mod tests {
 
     #[test]
     fn request_ids_round_trip_in_order() {
-        let request = GetBlocksPayload { block_ids: vec![[1; 32], [2; 32], [3; 32]] };
-        assert_eq!(GetBlocksPayload::decode(&request.encode().unwrap()), Ok(request));
+        let request = GetBlocksPayload {
+            block_ids: vec![[1; 32], [2; 32], [3; 32]],
+        };
+        assert_eq!(
+            GetBlocksPayload::decode(&request.encode().unwrap()),
+            Ok(request)
+        );
     }
 
     #[test]
     fn rejects_empty_duplicate_truncated_and_trailing_payloads() {
         let empty = GetBlocksPayload { block_ids: vec![] };
         assert_eq!(empty.encode(), Err(GetBlocksPayloadError::InvalidPayload));
-        let duplicate = GetBlocksPayload { block_ids: vec![[7; 32], [7; 32]] };
-        assert_eq!(duplicate.encode(), Err(GetBlocksPayloadError::InvalidPayload));
+        let duplicate = GetBlocksPayload {
+            block_ids: vec![[7; 32], [7; 32]],
+        };
+        assert_eq!(
+            duplicate.encode(),
+            Err(GetBlocksPayloadError::InvalidPayload)
+        );
 
         let mut duplicate_wire = 2u16.to_le_bytes().to_vec();
         duplicate_wire.extend_from_slice(&[7; 32]);
         duplicate_wire.extend_from_slice(&[7; 32]);
-        assert_eq!(GetBlocksPayload::decode(&duplicate_wire), Err(GetBlocksPayloadError::InvalidPayload));
-        assert_eq!(GetBlocksPayload::decode(&[1, 0, 1]), Err(GetBlocksPayloadError::InvalidPayload));
+        assert_eq!(
+            GetBlocksPayload::decode(&duplicate_wire),
+            Err(GetBlocksPayloadError::InvalidPayload)
+        );
+        assert_eq!(
+            GetBlocksPayload::decode(&[1, 0, 1]),
+            Err(GetBlocksPayloadError::InvalidPayload)
+        );
 
         let mut trailing = 1u16.to_le_bytes().to_vec();
         trailing.extend_from_slice(&[8; 32]);
         trailing.push(0);
-        assert_eq!(GetBlocksPayload::decode(&trailing), Err(GetBlocksPayloadError::InvalidPayload));
+        assert_eq!(
+            GetBlocksPayload::decode(&trailing),
+            Err(GetBlocksPayloadError::InvalidPayload)
+        );
     }
 
     #[test]
     fn rejects_count_above_wire_limit() {
         let bytes = (MAX_WIRE_BLOCK_REQUESTS as u16 + 1).to_le_bytes();
-        assert_eq!(GetBlocksPayload::decode(&bytes), Err(GetBlocksPayloadError::TooManyBlockIds));
+        assert_eq!(
+            GetBlocksPayload::decode(&bytes),
+            Err(GetBlocksPayloadError::TooManyBlockIds)
+        );
     }
 }
