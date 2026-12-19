@@ -490,6 +490,67 @@ mod tests {
     }
 
     #[test]
+    fn self_connection_nonce_rejection_closes_orphaned_tcp_stream() {
+        let listener =
+            PeerTcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), false)
+                .unwrap();
+        let client = crate::p2p_tcp::PeerTcpStream::connect(
+            listener.local_addr().unwrap(),
+            Duration::from_secs(1),
+        )
+        .unwrap();
+        let (server, server_address) = listener.accept().unwrap();
+        client.set_nonblocking(true).unwrap();
+        server.set_nonblocking(true).unwrap();
+
+        // The inbound node advertises nonce 7 and rejects a remote peer that
+        // advertises the same nonce as a self-connection.
+        let mut inbound = PeerTcpRuntime::new(7, 2, 256, 256).unwrap();
+        let mut outbound = PeerTcpRuntime::new(99, 2, 256, 256).unwrap();
+        let inbound_id = inbound
+            .add_stream(
+                server,
+                connection(7),
+                PeerDirection::Inbound,
+                server_address,
+            )
+            .unwrap();
+        let outbound_id = outbound
+            .add_stream(
+                client,
+                connection(7),
+                PeerDirection::Outbound,
+                outbound
+                    .streams
+                    .get(&1)
+                    .and_then(|stream| stream.peer_addr().ok())
+                    .unwrap_or_else(|| listener.local_addr().unwrap()),
+            )
+            .unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let _ = outbound.flush_peer_once(outbound_id);
+            match inbound.read_peer_once(inbound_id) {
+                Err(PeerRuntimeError::Manager(crate::p2p_manager::PeerManagerError::SelfConnection)) => {
+                    break;
+                }
+                Err(PeerRuntimeError::Tcp(PeerTcpError::WouldBlock)) | Ok(_) => {}
+                Err(error) => panic!("unexpected peer rejection error: {error:?}"),
+            }
+            assert!(
+                Instant::now() < deadline,
+                "self-connection nonce was not rejected"
+            );
+            std::thread::yield_now();
+        }
+
+        assert!(inbound.is_empty());
+        assert_eq!(inbound.stream_ids().count(), 0);
+        outbound.disconnect(outbound_id);
+    }
+
+    #[test]
     fn two_tcp_runtimes_complete_handshake_and_exchange_block_sync_request() {
         let listener =
             PeerTcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), false)
