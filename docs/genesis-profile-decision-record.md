@@ -1,6 +1,6 @@
 # Genesis profile decision record
 
-**Status: unresolved launch gate; no canonical genesis block is defined.** This record turns the genesis requirements in `docs/consensus-v1-spec.md` into an explicit decision and verification checklist. It does not select timestamps, allocations, transaction bytes, nonces, or hashes.
+**Status: partial owner decisions recorded; no canonical genesis block is defined.** This record turns the genesis requirements in `docs/consensus-v1-spec.md` into an explicit decision and verification checklist. It does not select timestamps, allocations, transaction bytes, nonces, or hashes.
 
 ## What is already fixed by the approved v1 baseline
 
@@ -11,7 +11,7 @@
 - Every block contains at least one transaction. A v1 coinbase is at transaction index zero and has the reserved null outpoint described in Section 4.
 - The genesis timestamp is fixed by the network's genesis definition. The spec does not provide its value.
 - Each network needs its own fixed genesis identity, mapped to its distinct 16-byte network ID.
-- The monetary schedule defines a 22,000,000 SPND subsidy-issuance cap, a 3,000,000 SPND initial tranche, 50 SPND initial subsidy, and 1 SPND later subsidy. These schedule constants do not by themselves define any genesis allocation.
+- The monetary schedule defines a 22,000,000 SPND subsidy-issuance cap, a 3,000,000 SPND initial tranche, 50 SPND initial subsidy, and 1 SPND later subsidy. The owner has approved zero spendable genesis allocation on mainnet, testnet, and regtest. Genesis creates no spendable SPND and contributes zero to cumulative subsidy issuance; the first ordinary block at height 1 is eligible for the normal 50 SPND initial subsidy, subject to the usual reward cap and validation rules.
 - Chainstate recovery currently accepts a trusted genesis hash and delegates genesis validation to a caller-provided validator. There is no canonical genesis constructor or production profile in `src/node_chainstate.rs`.
 
 ## Decisions required for each network
@@ -19,8 +19,8 @@
 Mainnet, testnet, and regtest must each have a complete, immutable genesis manifest. The owner must approve:
 
 1. **Genesis transaction set:** exact ordered transactions and their canonical serialized bytes, including whether genesis contains only a coinbase or any additional transactions.
-2. **Genesis allocation policy:** every recipient/output and exact amount in atomic units; whether any value is allocated at genesis; vesting/lock restrictions if any; and how those amounts count against the 22,000,000 SPND lifetime issuance cap and 3,000,000 SPND initial tranche. Do not infer a premine or treat the first ordinary block subsidy as a genesis allocation.
-3. **Coinbase encoding:** exact input fields, unlocking-data bytes, output scripts/locking data, and output order. The committed extra-nonce rule remains a separate blocker and must be compatible with the approved TxId definition.
+2. **Genesis allocation policy (partially approved):** zero spendable genesis allocation is approved for all three networks. No genesis recipient receives spendable value, and genesis contributes zero to cumulative subsidy issuance. Any structural genesis coinbase output, its exact value/locking data, and the treatment of any unspendable output remain part of the separate coinbase-encoding decision. The first ordinary block at height 1 follows the normal 50 SPND initial subsidy schedule.
+3. **Coinbase encoding:** exact input fields, unlocking-data bytes, output scripts/locking data, and output order. The committed extra-nonce rule remains a separate blocker and must be compatible with the approved TxId definition. Genesis coinbase output encoding is not settled by the zero-allocation decision.
 4. **Header fields:** version, zero-parent representation, timestamp, target, and nonce. The timestamp must be a fixed integer Unix-second value, not generated at startup.
 5. **Proof-of-work procedure:** the final RandomX release/build profile, genesis key/seed interpretation, and an independently reproducible proof-of-work search/verification procedure. The proposed all-ones target is explicitly not a secure public-network launch difficulty.
 6. **Network binding:** the exact 16-byte network ID, profile version, genesis header bytes, and resulting 32-byte genesis identifier for that network.
@@ -51,7 +51,7 @@ Independent implementations must reproduce, byte-for-byte, the transaction IDs, 
 
 ## Owner decisions still outstanding
 
-- Approve exact mainnet, testnet, and regtest genesis transaction sets and allocation policy.
+- Approve exact mainnet, testnet, and regtest genesis transaction sets and remaining coinbase encoding; zero spendable genesis allocation is approved.
 - Approve each network's fixed timestamp and complete header fields after the RandomX and difficulty profiles are frozen.
 - Approve the exact genesis manifest format and canonical source of truth.
 - Obtain independent byte-level and consensus review before treating any genesis identifier as authoritative.
