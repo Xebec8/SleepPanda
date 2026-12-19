@@ -21,6 +21,7 @@ pub enum PeerMessageKind {
     Blocks = 6,
     Ping = 7,
     Pong = 8,
+    Transaction = 9,
 }
 
 impl TryFrom<u8> for PeerMessageKind {
@@ -36,6 +37,7 @@ impl TryFrom<u8> for PeerMessageKind {
             6 => Ok(Self::Blocks),
             7 => Ok(Self::Ping),
             8 => Ok(Self::Pong),
+            9 => Ok(Self::Transaction),
             _ => Err(PeerMessageError::UnknownMessageKind),
         }
     }
@@ -61,6 +63,8 @@ pub enum PeerMessageError {
     TooManyBlockRequestIds,
     InvalidBlocksPayload,
     BlocksPayloadTooLarge,
+    InvalidTransactionPayload,
+    TransactionPayloadTooLarge,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -196,6 +200,47 @@ impl GetHeadersPayload {
         Ok(Self {
             locator,
             max_headers,
+        })
+    }
+}
+
+impl PeerMessage {
+    /// Construct a transaction announcement carrying one canonical full
+    /// transaction encoding. The caller supplies the protocol byte budget.
+    pub fn transaction(
+        transaction: &crate::transaction::Transaction,
+        max_transaction_bytes: usize,
+    ) -> Result<Self, PeerMessageError> {
+        let payload = transaction
+            .serialize_with_max_bytes(max_transaction_bytes)
+            .map_err(|error| match error {
+                crate::transaction::TransactionError::EncodedTransactionTooLarge => {
+                    PeerMessageError::TransactionPayloadTooLarge
+                }
+                _ => PeerMessageError::InvalidTransactionPayload,
+            })?;
+        Ok(Self {
+            kind: PeerMessageKind::Transaction,
+            payload,
+        })
+    }
+
+    /// Decode a transaction announcement with the caller's canonical limits.
+    /// Contextual validity remains the mempool's responsibility.
+    pub fn decode_transaction(
+        &self,
+        limits: crate::transaction_hash::TransactionEncodingLimits,
+    ) -> Result<crate::transaction::Transaction, PeerMessageError> {
+        if self.kind != PeerMessageKind::Transaction {
+            return Err(PeerMessageError::InvalidTransactionPayload);
+        }
+        crate::transaction::Transaction::deserialize(&self.payload, limits).map_err(|error| {
+            match error {
+                crate::transaction::TransactionError::EncodedTransactionTooLarge => {
+                    PeerMessageError::TransactionPayloadTooLarge
+                }
+                _ => PeerMessageError::InvalidTransactionPayload,
+            }
         })
     }
 }
