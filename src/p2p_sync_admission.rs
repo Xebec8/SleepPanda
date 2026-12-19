@@ -121,27 +121,32 @@ mod tests {
     use std::convert::Infallible;
 
     #[test]
-    fn accepts_matching_batch_cardinality_including_empty_batches() {
-        assert!(validate_batch_cardinality(0, 0).is_ok());
-        assert!(validate_batch_cardinality(3, 3).is_ok());
+    fn validates_batch_cardinality_across_small_count_matrix() {
+        for block_count in 0..=8 {
+            for transaction_batch_count in 0..=8 {
+                let result =
+                    validate_batch_cardinality(block_count, transaction_batch_count);
+                if block_count == transaction_batch_count {
+                    assert!(
+                        result.is_ok(),
+                        "matching counts should be accepted: {block_count}"
+                    );
+                } else {
+                    assert!(matches!(
+                        result,
+                        Err(NodeChainstateError::DecodedBatchLengthMismatch {
+                            block_count: reported_blocks,
+                            transaction_batch_count: reported_batches,
+                        }) if reported_blocks == block_count
+                            && reported_batches == transaction_batch_count
+                    ), "mismatch should report exact counts: blocks={block_count}, batches={transaction_batch_count}");
+                }
+            }
+        }
     }
 
     #[test]
-    fn reports_both_counts_when_batch_cardinality_differs() {
-        assert!(matches!(
-            validate_batch_cardinality(2, 1),
-            Err(NodeChainstateError::DecodedBatchLengthMismatch {
-                block_count: 2,
-                transaction_batch_count: 1,
-            })
-        ));
-        assert!(matches!(
-            validate_batch_cardinality(1, 2),
-            Err(NodeChainstateError::DecodedBatchLengthMismatch {
-                block_count: 1,
-                transaction_batch_count: 2,
-            })
-        ));
+    fn reports_batch_cardinality_mismatches_at_usize_boundaries() {
         assert!(matches!(
             validate_batch_cardinality(usize::MAX, 0),
             Err(NodeChainstateError::DecodedBatchLengthMismatch {
