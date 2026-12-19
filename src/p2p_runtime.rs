@@ -28,13 +28,19 @@ pub enum PeerRuntimeError {
 }
 
 impl From<PeerManagerError> for PeerRuntimeError {
-    fn from(error: PeerManagerError) -> Self { Self::Manager(error) }
+    fn from(error: PeerManagerError) -> Self {
+        Self::Manager(error)
+    }
 }
 impl From<PeerTcpError> for PeerRuntimeError {
-    fn from(error: PeerTcpError) -> Self { Self::Tcp(error) }
+    fn from(error: PeerTcpError) -> Self {
+        Self::Tcp(error)
+    }
 }
 impl From<PeerConnectionError> for PeerRuntimeError {
-    fn from(error: PeerConnectionError) -> Self { Self::Connection(error) }
+    fn from(error: PeerConnectionError) -> Self {
+        Self::Connection(error)
+    }
 }
 
 /// Coordinates socket ownership, peer admission, protocol progress, and
@@ -54,9 +60,10 @@ impl PeerTcpRuntime {
         write_chunk_bytes: usize,
     ) -> Result<Self, PeerRuntimeError> {
         if read_buffer_bytes == 0 || write_chunk_bytes == 0 {
-            return Err(PeerRuntimeError::Tcp(PeerTcpError::Io(
-                io::Error::new(io::ErrorKind::InvalidInput, "peer I/O limits must be nonzero"),
-            )));
+            return Err(PeerRuntimeError::Tcp(PeerTcpError::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "peer I/O limits must be nonzero",
+            ))));
         }
         Ok(Self {
             peers: PeerManager::new(local_nonce, max_peers)?,
@@ -120,8 +127,14 @@ impl PeerTcpRuntime {
     /// handshake nonce, and refresh activity after successful socket input.
     pub fn read_peer_once(&mut self, id: PeerId) -> Result<Vec<PeerMessage>, PeerRuntimeError> {
         let mut buffer = vec![0u8; self.read_buffer_bytes];
-        let stream = self.streams.get_mut(&id).ok_or(PeerRuntimeError::MissingStream)?;
-        let connection = self.peers.get_mut(id).ok_or(PeerRuntimeError::Manager(PeerManagerError::UnknownPeer))?;
+        let stream = self
+            .streams
+            .get_mut(&id)
+            .ok_or(PeerRuntimeError::MissingStream)?;
+        let connection = self
+            .peers
+            .get_mut(id)
+            .ok_or(PeerRuntimeError::Manager(PeerManagerError::UnknownPeer))?;
         let messages = match stream.read_once(connection, &mut buffer) {
             Ok(messages) => messages,
             Err(PeerTcpError::WouldBlock) => {
@@ -140,8 +153,14 @@ impl PeerTcpRuntime {
     /// Flush one bounded chunk. A zero return means no queued output or no
     /// socket write progress; callers should retry on a later writable event.
     pub fn flush_peer_once(&mut self, id: PeerId) -> Result<usize, PeerRuntimeError> {
-        let stream = self.streams.get_mut(&id).ok_or(PeerRuntimeError::MissingStream)?;
-        let connection = self.peers.get_mut(id).ok_or(PeerRuntimeError::Manager(PeerManagerError::UnknownPeer))?;
+        let stream = self
+            .streams
+            .get_mut(&id)
+            .ok_or(PeerRuntimeError::MissingStream)?;
+        let connection = self
+            .peers
+            .get_mut(id)
+            .ok_or(PeerRuntimeError::Manager(PeerManagerError::UnknownPeer))?;
         match stream.flush_writes(connection, self.write_chunk_bytes) {
             Ok(written) => {
                 if written > 0 {
@@ -149,9 +168,7 @@ impl PeerTcpRuntime {
                 }
                 Ok(written)
             }
-            Err(PeerTcpError::WouldBlock) => {
-                Err(PeerRuntimeError::Tcp(PeerTcpError::WouldBlock))
-            }
+            Err(PeerTcpError::WouldBlock) => Err(PeerRuntimeError::Tcp(PeerTcpError::WouldBlock)),
             Err(error) => {
                 self.disconnect(id);
                 Err(PeerRuntimeError::Tcp(error))
@@ -170,14 +187,21 @@ impl PeerTcpRuntime {
         max_block_bytes: usize,
         max_response_bytes: usize,
     ) -> Result<(), PeerRuntimeError> {
-        let request = message.decode_get_blocks()
+        let request = message
+            .decode_get_blocks()
             .map_err(PeerRuntimeError::Message)?;
         let response = crate::p2p_block_service::serve_getblocks(
-            store, &request, max_block_bytes, max_response_bytes,
-        ).map_err(PeerRuntimeError::BlockService)?;
+            store,
+            &request,
+            max_block_bytes,
+            max_response_bytes,
+        )
+        .map_err(PeerRuntimeError::BlockService)?;
         let outbound = PeerMessage::blocks(&response, max_response_bytes)
             .map_err(PeerRuntimeError::Message)?;
-        let connection = self.peers.get_mut(id)
+        let connection = self
+            .peers
+            .get_mut(id)
             .ok_or(PeerRuntimeError::Manager(PeerManagerError::UnknownPeer))?;
         connection.send(&outbound)?;
         Ok(())
@@ -202,14 +226,18 @@ impl PeerTcpRuntime {
         if self.peers.get(id).is_none() {
             return Err(PeerRuntimeError::Manager(PeerManagerError::UnknownPeer));
         }
-        let wire = message.decode_blocks(response_byte_limit, encoding_limits.max_block_bytes)
+        let wire = message
+            .decode_blocks(response_byte_limit, encoding_limits.max_block_bytes)
             .map_err(PeerRuntimeError::Message)?;
         let mut blocks = Vec::with_capacity(wire.blocks.len());
         for (_, body) in wire.blocks {
-            blocks.push(crate::block::Block::deserialize(&body, encoding_limits)
-                .map_err(PeerRuntimeError::BlockEncoding)?);
+            blocks.push(
+                crate::block::Block::deserialize(&body, encoding_limits)
+                    .map_err(PeerRuntimeError::BlockEncoding)?,
+            );
         }
-        let ordered = download_limits.order_response(request, &blocks, &block_id)
+        let ordered = download_limits
+            .order_response(request, &blocks, &block_id)
             .map_err(PeerRuntimeError::BlockBatch)?;
         Ok(ordered.into_iter().cloned().collect())
     }
@@ -229,8 +257,10 @@ impl PeerTcpRuntime {
         for block in blocks {
             let mut transactions = Vec::with_capacity(block.transactions.len());
             for payload in &block.transactions {
-                transactions.push(crate::transaction::Transaction::deserialize(payload, limits)
-                    .map_err(PeerRuntimeError::TransactionDecode)?);
+                transactions.push(
+                    crate::transaction::Transaction::deserialize(payload, limits)
+                        .map_err(PeerRuntimeError::TransactionDecode)?,
+                );
             }
             decoded.push(transactions);
         }
@@ -244,7 +274,9 @@ impl PeerTcpRuntime {
         handshake_timeout: Duration,
         idle_timeout: Duration,
     ) -> Vec<PeerId> {
-        let expired = self.peers.expire_peers(now, handshake_timeout, idle_timeout);
+        let expired = self
+            .peers
+            .expire_peers(now, handshake_timeout, idle_timeout);
         for id in &expired {
             if let Some(stream) = self.streams.remove(id) {
                 let _ = stream.shutdown();
@@ -260,11 +292,17 @@ impl PeerTcpRuntime {
         self.peers.disconnect(id)
     }
 
-    pub fn peer_manager(&self) -> &PeerManager { &self.peers }
+    pub fn peer_manager(&self) -> &PeerManager {
+        &self.peers
+    }
 
-    pub fn len(&self) -> usize { self.peers.len() }
+    pub fn len(&self) -> usize {
+        self.peers.len()
+    }
 
-    pub fn is_empty(&self) -> bool { self.peers.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.peers.is_empty()
+    }
 
     pub fn stream_ids(&self) -> impl Iterator<Item = PeerId> + '_ {
         self.streams.keys().copied()
@@ -285,25 +323,30 @@ mod tests {
         let session = PeerSessionConfig::new(
             FrameLimits::new(128).unwrap(),
             PeerMessageLimits::new(1, 125).unwrap(),
-        ).unwrap();
+        )
+        .unwrap();
         PeerConnection::new(
             session,
-            PeerHandshakeConfig { network_id: *b"SPND", local_nonce: nonce },
+            PeerHandshakeConfig {
+                network_id: *b"SPND",
+                local_nonce: nonce,
+            },
             1024,
-        ).unwrap()
+        )
+        .unwrap()
     }
 
     #[test]
     fn registers_tcp_peer_and_flushes_initial_handshake() {
-        let listener = PeerTcpListener::bind(
-            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), false,
-        ).unwrap();
+        let listener =
+            PeerTcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), false)
+                .unwrap();
         let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (server, address) = listener.accept().unwrap();
         let mut runtime = PeerTcpRuntime::new(7, 2, 256, 256).unwrap();
-        let id = runtime.add_stream(
-            server, connection(11), PeerDirection::Inbound, address,
-        ).unwrap();
+        let id = runtime
+            .add_stream(server, connection(11), PeerDirection::Inbound, address)
+            .unwrap();
 
         assert_eq!(runtime.len(), 1);
         assert!(runtime.flush_peer_once(id).unwrap() > 0);
@@ -314,16 +357,22 @@ mod tests {
 
     #[test]
     fn nonblocking_accept_pump_handles_empty_and_pending_listener() {
-        let listener = PeerTcpListener::bind(
-            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), true,
-        ).unwrap();
+        let listener =
+            PeerTcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), true)
+                .unwrap();
         let mut runtime = PeerTcpRuntime::new(7, 2, 256, 256).unwrap();
         assert_eq!(runtime.accept_one(&listener, connection(11)).unwrap(), None);
 
         let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let id = runtime.accept_one(&listener, connection(12)).unwrap().unwrap();
+        let id = runtime
+            .accept_one(&listener, connection(12))
+            .unwrap()
+            .unwrap();
         assert_eq!(runtime.len(), 1);
-        assert_eq!(runtime.peer_manager().direction(id), Some(PeerDirection::Inbound));
+        assert_eq!(
+            runtime.peer_manager().direction(id),
+            Some(PeerDirection::Inbound)
+        );
         assert!(runtime.flush_peer_once(id).unwrap() > 0);
         drop(client);
         runtime.disconnect(id);
@@ -331,33 +380,38 @@ mod tests {
 
     #[test]
     fn outbound_connect_registers_nonblocking_peer() {
-        let listener = PeerTcpListener::bind(
-            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), false,
-        ).unwrap();
+        let listener =
+            PeerTcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), false)
+                .unwrap();
         let mut runtime = PeerTcpRuntime::new(7, 2, 256, 256).unwrap();
-        let id = runtime.connect_outbound(
-            listener.local_addr().unwrap(),
-            Duration::from_secs(1),
-            connection(13),
-        ).unwrap();
+        let id = runtime
+            .connect_outbound(
+                listener.local_addr().unwrap(),
+                Duration::from_secs(1),
+                connection(13),
+            )
+            .unwrap();
         let (_accepted, _) = listener.accept().unwrap();
-        assert_eq!(runtime.peer_manager().direction(id), Some(PeerDirection::Outbound));
+        assert_eq!(
+            runtime.peer_manager().direction(id),
+            Some(PeerDirection::Outbound)
+        );
         assert!(runtime.flush_peer_once(id).unwrap() > 0);
         runtime.disconnect(id);
     }
 
     #[test]
     fn would_block_does_not_disconnect_peer() {
-        let listener = PeerTcpListener::bind(
-            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), false,
-        ).unwrap();
+        let listener =
+            PeerTcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), false)
+                .unwrap();
         let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (server, address) = listener.accept().unwrap();
         server.set_nonblocking(true).unwrap();
         let mut runtime = PeerTcpRuntime::new(7, 2, 256, 256).unwrap();
-        let id = runtime.add_stream(
-            server, connection(11), PeerDirection::Inbound, address,
-        ).unwrap();
+        let id = runtime
+            .add_stream(server, connection(11), PeerDirection::Inbound, address)
+            .unwrap();
 
         assert!(matches!(
             runtime.read_peer_once(id),
