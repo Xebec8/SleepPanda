@@ -27,7 +27,7 @@ See [`v1-activation-compatibility-approval-proposal.md`](v1-activation-compatibi
 
 The project owner approved the policy in `v1-activation-compatibility-approval-proposal.md` on 2026-12-19. V1 rules apply from each network's trusted genesis. V1 defines no generic signaling or peer-negotiated consensus activation. Every future consensus change requires a separately reviewed deployment specification, with a network-specific fixed candidate height and exact-parent-branch transition semantics (or a separately specified and reviewed alternative where fixed height is unsuitable). Unknown consensus and protocol versions fail closed; peers and software versions never select local consensus rules. Persistent chainstate MUST be bound to a canonical profile fingerprint and explicit storage schema; mismatches fail closed before replay or mutation. V1 has no automatic in-place database migration or downgrade.
 
-This approves policy only. Profile fingerprint encoding, storage schema/version implementation, compatibility vectors, migration procedures for any future version, and independent review remain open verification/engineering gates.
+This approves policy only. A proposed canonical fingerprint encoding and storage-binding contract is documented in `network-profile-fingerprint-proposal.md`. Owner approval, schema implementation, compatibility vectors, migration procedures for any future version, and independent review remain open verification/engineering gates.
 
 ## 3. Remaining decisions and verification gates
 
