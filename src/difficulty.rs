@@ -2,9 +2,10 @@
 //!
 //! This module isolates target arithmetic from block parsing and proof-of-work
 //! hashing. It is a testable 256-bit integer primitive with branch-aware
-//! timestamp selection helpers, not yet a complete consensus implementation.
-//! 2,016), with branch-local timestamp sampling and a nondecreasing timestamp
-//! requirement across the sampled span. Compact target encoding is not part of
+//! timestamp selection helpers, not yet a complete block-validation pipeline.
+//! The approved v1 boundary is Option A: candidate heights divisible by 2,016,
+//! with branch-local sampling and nondecreasing timestamps across the sampled
+//! span. Compact target encoding is not part of
 //! the fixed-width v1 header. Candidate timestamp validity is implemented
 //! separately in `timestamp.rs`.
 
