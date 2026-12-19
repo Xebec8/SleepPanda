@@ -3147,8 +3147,33 @@ mod tests {
         .unwrap();
         let expected_root = transaction_merkle_root(&[coinbase_id, txid]).unwrap();
 
-        let registry = NodeWorkRegistry::default();
         let timestamp = node.active_tip().timestamp + 1;
+        let (assembled_work, assembled_transactions) =
+            crate::mining_service::build_active_mempool_work(
+                &node,
+                &pool,
+                payout_script.clone(),
+                100_000,
+                timestamp,
+                timestamp,
+                41,
+                1,
+            )
+            .unwrap();
+        assert_eq!(
+            assembled_transactions
+                .iter()
+                .map(|transaction| transaction_id(
+                    transaction,
+                    node.validation_params().transaction_limits
+                )
+                .unwrap())
+                .collect::<Vec<_>>(),
+            vec![coinbase_id, txid]
+        );
+        assert_eq!(assembled_work.header.transaction_merkle_root, expected_root);
+
+        let registry = NodeWorkRegistry::default();
         let work = crate::mining_service::publish_active_mempool_work(
             &node,
             &registry,
