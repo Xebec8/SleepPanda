@@ -1,8 +1,9 @@
 //! Bridge bounded P2P block decoding into consensus-backed durable chainstate admission.
 //!
 //! This module assumes callers have already enforced the peer's requested block
-//! batch membership and wire/encoding budgets. It does not itself select peers
-//! or trigger a chain reorganization when a side branch becomes best.
+//! batch membership and wire/encoding budgets. Every successfully admitted block
+//! is followed by cumulative-work fork choice and, when warranted, a durable
+//! chain reorganization.
 
 use std::convert::Infallible;
 
@@ -12,13 +13,15 @@ use crate::pow::Hash256;
 use crate::pow_engine::PowEngine;
 use crate::transaction::Transaction;
 
-/// Durable admission result for one decoded block.
+/// Durable admission and chain-selection result for one decoded block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockAdmissionKind {
     /// Block extends the active tip and the active journal was advanced.
     ActiveTip,
-    /// Block was validated and indexed on a non-active branch.
+    /// Block was validated/indexed on a side branch that did not win fork choice.
     SideBranch,
+    /// Admission caused a greater-cumulative-work branch to become active.
+    Reorganized,
 }
 
 /// Compact outcome for a successfully admitted block.
@@ -29,12 +32,12 @@ pub struct BlockAdmission {
     pub kind: BlockAdmissionKind,
 }
 
-/// Consensus validate and durably admit a decoded network block.
+/// Consensus validate, durably admit, then select and activate the best-work tip.
 ///
 /// First attempts active-tip extension. Only the explicit parent-mismatch case
-/// falls back to side-branch admission; every other validation/storage failure
-/// is propagated unchanged. Side-branch admission stores the branch but does
-/// not automatically reorganize the active chain.
+/// falls back to side-branch admission; all other validation/storage failures
+/// propagate. Fork choice is cumulative proof of work and activation revalidates
+/// the candidate branch and commits its state transition to the journal.
 pub fn admit_decoded_block<E: PowEngine>(
     chainstate: &mut NodeChainstate,
     engine: &E,
@@ -42,12 +45,12 @@ pub fn admit_decoded_block<E: PowEngine>(
     transactions: &[Transaction],
     adjusted_time: u64,
 ) -> Result<BlockAdmission, NodeChainstateError<Infallible>> {
-    match chainstate.accept_block(engine, &block.header, transactions, adjusted_time) {
-        Ok((connected, _journal_sequence)) => Ok(BlockAdmission {
+    let mut outcome = match chainstate.accept_block(engine, &block.header, transactions, adjusted_time) {
+        Ok((connected, _journal_sequence)) => BlockAdmission {
             block_hash: connected.block_hash,
             height: connected.height,
             kind: BlockAdmissionKind::ActiveTip,
-        }),
+        },
         Err(NodeChainstateError::CandidateDoesNotExtendActiveTip) => {
             let connected = chainstate.accept_side_branch_block(
                 engine,
@@ -55,14 +58,23 @@ pub fn admit_decoded_block<E: PowEngine>(
                 transactions,
                 adjusted_time,
             )?;
-            Ok(BlockAdmission {
+            BlockAdmission {
                 block_hash: connected.block_hash,
                 height: connected.height,
                 kind: BlockAdmissionKind::SideBranch,
-            })
+            }
         }
-        Err(error) => Err(error),
+        Err(error) => return Err(error),
+    };
+
+    if chainstate
+        .reorganize_to_best_work_tip(engine, adjusted_time)?
+        .is_some()
+    {
+        outcome.kind = BlockAdmissionKind::Reorganized;
     }
+
+    Ok(outcome)
 }
 
 /// Admit a batch in its supplied order, stopping on the first invalid block.
