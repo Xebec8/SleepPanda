@@ -22,6 +22,8 @@ pub enum PeerRuntimeError {
     MissingStream,
     Message(crate::p2p_message::PeerMessageError),
     BlockService(crate::p2p_block_service::GetBlocksServeError),
+    BlockEncoding(crate::block::BlockEncodingError),
+    BlockBatch(crate::block_sync::BlockBatchError),
 }
 
 impl From<PeerManagerError> for PeerRuntimeError {
@@ -178,6 +180,37 @@ impl PeerTcpRuntime {
             .ok_or(PeerRuntimeError::Manager(PeerManagerError::UnknownPeer))?;
         connection.send(&outbound)?;
         Ok(())
+    }
+
+    /// Decode an inbound Blocks reply, enforce request membership/uniqueness,
+    /// and return bodies in the original requested order. Full consensus
+    /// admission and durable chainstate updates remain the caller's next step.
+    pub fn decode_blocks_response<F>(
+        &self,
+        id: PeerId,
+        request: &crate::block_sync::BlockBatchRequest,
+        message: &PeerMessage,
+        response_byte_limit: usize,
+        encoding_limits: crate::block::BlockEncodingLimits,
+        download_limits: crate::block_sync::BlockDownloadLimits,
+        block_id: F,
+    ) -> Result<Vec<crate::block::Block>, PeerRuntimeError>
+    where
+        F: Fn(&crate::block::Block) -> crate::pow::Hash256,
+    {
+        if self.peers.get(id).is_none() {
+            return Err(PeerRuntimeError::Manager(PeerManagerError::UnknownPeer));
+        }
+        let wire = message.decode_blocks(response_byte_limit, encoding_limits.max_block_bytes)
+            .map_err(PeerRuntimeError::Message)?;
+        let mut blocks = Vec::with_capacity(wire.blocks.len());
+        for (_, body) in wire.blocks {
+            blocks.push(crate::block::Block::deserialize(&body, encoding_limits)
+                .map_err(PeerRuntimeError::BlockEncoding)?);
+        }
+        let ordered = download_limits.order_response(request, &blocks, &block_id)
+            .map_err(PeerRuntimeError::BlockBatch)?;
+        Ok(ordered.into_iter().cloned().collect())
     }
 
     /// Enforce handshake and idle deadlines and close corresponding sockets.
