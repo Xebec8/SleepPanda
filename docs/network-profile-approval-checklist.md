@@ -12,7 +12,8 @@ Use the linked decision records for technical detail. Resolve these grouped deci
 - [x] Zero spendable genesis allocation approved for mainnet, testnet, and regtest; genesis adds zero to cumulative subsidy issuance and the ordinary 50 SPND initial subsidy begins at height 1.
 - [x] Genesis transaction structure approved: exactly one coinbase transaction with one zero-value provably unspendable output and no additional transactions; exact script bytes remain pending v1 script rules.
 - [x] Fixed genesis timestamps approved: mainnet `1798761600`, testnet `1798761601`, regtest `1798761602` (UTC 2027-01-01 00:00:00/01/02).
-- [ ] Finalize canonical coinbase serialization and unspendable script bytes; approve each genesis target, nonce, and reproducible genesis hash.
+- [x] Target policy approved: benchmark-calibrated mainnet/testnet targets for a 60-second interval; maximum 256-bit target reserved for regtest local mining only.
+- [ ] Benchmark and independently review numeric mainnet/testnet targets/PoW limits; finalize canonical coinbase serialization and unspendable script bytes; approve genesis nonces and reproducible hashes.
 - [ ] Verify genesis and cross-network signing vectors independently.
 
 Decision records: `network-id-assignment-record.md`, `genesis-profile-decision-record.md`.
