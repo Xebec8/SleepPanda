@@ -98,11 +98,14 @@ impl NodeConfig {
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
-        let mut args = args.into_iter().map(Into::into).peekable();
+        let mut args = args.into_iter().map(Into::into);
         let mut config_path = None;
         let mut operational = Vec::new();
 
         while let Some(option) = args.next() {
+            if option == "--help" || option == "-h" {
+                return Err(NodeConfigError::HelpRequested);
+            }
             if option == "--config" {
                 config_path = Some(args.next().ok_or(
                     NodeConfigError::MissingArgumentValue("--config"),
@@ -323,6 +326,18 @@ mod tests {
             ..NodeConfig::default()
         };
         assert_eq!(c.validate(), Err(NodeConfigError::ZeroOutboundAttempts));
+    }
+
+    #[test]
+    fn process_args_preserves_help_and_rejects_missing_config_path() {
+        assert_eq!(
+            NodeConfig::from_process_args(["--help"]),
+            Err(NodeConfigError::HelpRequested)
+        );
+        assert_eq!(
+            NodeConfig::from_process_args(["--config"]),
+            Err(NodeConfigError::MissingArgumentValue("--config"))
+        );
     }
 
     #[test]
