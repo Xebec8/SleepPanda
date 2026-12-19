@@ -9,7 +9,8 @@ Use the linked decision records for technical detail. Resolve these grouped deci
 
 - [x] Assign three distinct fixed 16-byte transaction-signature network IDs and distinct 4-byte P2P magic values (owner-approved 2026-12-19; exact constants and one-time derivation are in `network-id-assignment-record.md`).
 - [ ] Bind each approved network ID and magic to its canonical genesis identifier, profile version, and activation policy; publish independent positive/negative cross-network signing and handshake vectors.
-- [ ] Approve each genesis header, timestamp, nonce, transaction set, allocations, and reproducible genesis hash.
+- [x] Zero spendable genesis allocation approved for mainnet, testnet, and regtest; genesis adds zero to cumulative subsidy issuance and the ordinary 50 SPND initial subsidy begins at height 1.
+- [ ] Approve each genesis header, timestamp, nonce, exact coinbase encoding/transaction set, and reproducible genesis hash.
 - [ ] Verify genesis and cross-network signing vectors independently.
 
 Decision records: `network-id-assignment-record.md`, `genesis-profile-decision-record.md`.
@@ -55,6 +56,8 @@ Source baseline: Section 9 of `consensus-v1-spec.md`; implementation inventory i
 - [ ] Produce reproducible manifests and independent vectors for genesis, header hashing, PoW, difficulty, network separation, transaction authorization, issuance, cumulative work, and reorganization.
 - [ ] Obtain independent consensus/security review and resolve all findings.
 - [ ] Only then publish immutable mainnet/testnet/regtest profile artifacts and allow the daemon to select them.
+
+The zero-allocation approval does not decide the genesis coinbase's structural output or locking script; see `genesis-profile-decision-record.md`.
 
 ## Completion rule
 
