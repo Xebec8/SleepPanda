@@ -191,10 +191,22 @@ mod tests {
         assert_eq!(
             tracker.expire(now + Duration::from_secs(1), Duration::from_secs(1)),
             vec![
-                ExpiredTransactionRequest { peer_id: 1, transaction_id: low_id },
-                ExpiredTransactionRequest { peer_id: 1, transaction_id: high_id },
-                ExpiredTransactionRequest { peer_id: 2, transaction_id: low_id },
-                ExpiredTransactionRequest { peer_id: 2, transaction_id: high_id },
+                ExpiredTransactionRequest {
+                    peer_id: 1,
+                    transaction_id: low_id,
+                },
+                ExpiredTransactionRequest {
+                    peer_id: 1,
+                    transaction_id: high_id,
+                },
+                ExpiredTransactionRequest {
+                    peer_id: 2,
+                    transaction_id: low_id,
+                },
+                ExpiredTransactionRequest {
+                    peer_id: 2,
+                    transaction_id: high_id,
+                },
             ]
         );
     }
