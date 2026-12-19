@@ -53,6 +53,14 @@ pub struct TransactionAdmissionRelayOutcome {
 
 /// Outcome of serving one peer's bounded GetData transaction request.
 #[derive(Debug, Default)]
+pub struct InventoryRequestReport {
+    pub requested_transaction_ids: Vec<[u8; 32]>,
+    pub already_present_transaction_ids: Vec<[u8; 32]>,
+    pub queued: bool,
+}
+
+/// Outcome of comparing a peer inventory with the local mempool and queuing GetData.
+#[derive(Debug, Default)]
 pub struct GetDataServeReport {
     pub queued_transaction_ids: Vec<[u8; 32]>,
     pub unknown_transaction_ids: Vec<[u8; 32]>,
@@ -269,6 +277,51 @@ impl<E: PowEngine> NodeRuntime<E> {
             queued_peers,
             failed_peers,
         })
+    }
+
+    /// Compare a peer inventory with the local mempool and queue a bounded GetData request.
+    ///
+    /// The inventory codec rejects empty, duplicate, or oversized announcements.
+    /// This method requests only IDs not already present locally; response
+    /// validation, timeout/retry policy, and peer rate limiting remain caller-owned.
+    pub fn request_missing_transactions(
+        &mut self,
+        peer_id: u64,
+        inventory: &PeerMessage,
+        max_request_entries: usize,
+    ) -> Result<InventoryRequestReport, NodeRuntimeError> {
+        let peer = self
+            .peers
+            .peer_manager()
+            .get(peer_id)
+            .ok_or(NodeRuntimeError::UnknownPeer)?;
+        if peer.state() != PeerConnectionState::Established {
+            return Err(NodeRuntimeError::PeerNotEstablished);
+        }
+        let inventory = inventory
+            .decode_inventory()
+            .map_err(NodeRuntimeError::TransactionMessage)?;
+        let mut report = InventoryRequestReport::default();
+        let request_limit = max_request_entries.min(MAX_WIRE_TRANSACTION_INVENTORY_ENTRIES);
+        for transaction_id in inventory.transaction_ids {
+            if self.mempool.contains_transaction_id(&transaction_id) {
+                report.already_present_transaction_ids.push(transaction_id);
+            } else if report.requested_transaction_ids.len() < request_limit {
+                report.requested_transaction_ids.push(transaction_id);
+            }
+        }
+        if report.requested_transaction_ids.is_empty() {
+            return Ok(report);
+        }
+        let message = PeerMessage::get_data(&TransactionInventoryPayload {
+            transaction_ids: report.requested_transaction_ids.clone(),
+        })
+        .map_err(NodeRuntimeError::TransactionMessage)?;
+        self.peers
+            .queue_message(peer_id, &message)
+            .map_err(NodeRuntimeError::Peer)?;
+        report.queued = true;
+        Ok(report)
     }
 
     /// Serve requested transaction bodies from the current mempool.
