@@ -50,29 +50,53 @@ The lower-level `relay_transaction` method remains available when a caller
 needs to relay a transaction already admitted by another path; it uses the
 same per-transaction, per-destination-peer suppression cache and retry behavior.
 `PeerMessage::transaction` provides a bounded canonical transaction codec.
-The protocol codec now also defines bounded `Inventory` and `GetData`
+The protocol codec also defines bounded `Inventory` and `GetData`
 messages. Both carry a canonical non-empty list of unique 32-byte transaction
 IDs, capped at 50,000 entries; `PeerMessage::inventory` advertises IDs and
 `PeerMessage::get_data` requests bodies. Their decode methods reject the
 wrong message kind, duplicate IDs, malformed lengths, and excessive counts.
+
 `NodeRuntime::advertise_mempool` queues a bounded inventory to one
 established peer, using package-aware mempool selection under a byte budget
-and caller-supplied entry cap. `NodeRuntime::request_missing_transactions` decodes an Inventory message,
-compares its IDs with the local mempool, and queues a bounded GetData request
-for IDs not already present. Its report lists requested and already-present
-IDs and confirms whether the request was queued. `NodeRuntime::handle_peer_application_message` is the consolidated dispatch entry point for the three transaction-sync message kinds: Transaction is decoded, admitted, and relayed; Inventory is compared with the local mempool and answered with GetData; GetData is decoded and served from the mempool. Its outcome enum preserves the distinct report for each path. Other message kinds return an unsupported-application-message error and must be routed to their own handlers. The caller still owns outer frame limits, rate limiting, and driving queued socket writes.
+and caller-supplied entry cap. `NodeRuntime::request_missing_transactions`
+decodes an Inventory message, compares its IDs with the local mempool, and
+queues a bounded GetData request for IDs not already present. Its report lists
+requested and already-present IDs and confirms whether the request was queued.
+`NodeRuntime::handle_peer_application_message` is the consolidated dispatch
+entry point for the three transaction-sync message kinds: Transaction is
+decoded, admitted, and relayed; Inventory is compared with the local mempool
+and answered with GetData; GetData is decoded and served from the mempool.
+Its outcome enum preserves the distinct report for each path. Other message
+kinds return an unsupported-application-message error and must be routed to
+their own handlers. The caller still owns outer frame limits, rate limiting,
+and driving queued socket writes.
 
-`NodeRuntime::serve_get_data`
-handles a decoded request by queuing matching mempool transaction bodies to
-the requesting peer, subject to aggregate response-byte and per-transaction
-limits. Its report distinguishes queued IDs, unknown IDs, byte-budget
-omissions, and IDs left unsent after a write-queue failure. These methods
-provide the inventory comparison and request/response primitives, but
-request scheduling, timeout/retry policy, and full peer mempool synchronization
-remain the caller's responsibility. Transaction relay suppression is only a
-bounded local optimization; it is not a network-wide inventory or delivery
-acknowledgement protocol. The caller must also enforce inbound message
-size limits and peer-level rate limits.
+`NodeRuntime::serve_get_data` handles a decoded request by queuing matching
+mempool transaction bodies to the requesting peer, subject to aggregate
+response-byte and per-transaction limits. Its report distinguishes queued
+IDs, unknown IDs, byte-budget omissions, and IDs left unsent after a
+write-queue failure.
+
+## Pending transaction requests
+
+The new `p2p_tx_requests::PendingTransactionRequests` utility provides a
+bounded, transport-independent ledger for outstanding peer/transaction-ID
+requests. Callers record IDs only after the corresponding GetData message is
+successfully queued, complete an entry when that peer supplies the transaction,
+remove all entries when a peer disconnects, and expire entries using the
+application's chosen timeout. Expired entries are returned with their peer IDs
+so the event loop can choose a retry peer or apply a backoff policy. Capacity
+is explicit, duplicate requests do not refresh their original deadline, and
+the tracker does not silently evict live requests. It is not yet owned by
+`NodeRuntime`; wiring it into request dispatch and transaction response
+handling remains application integration work.
+
+These methods provide the inventory comparison and request/response
+primitives, but request scheduling, timeout/retry policy, and full peer mempool
+synchronization remain the caller's responsibility. Transaction relay
+suppression is only a bounded local optimization; it is not a network-wide
+inventory or delivery acknowledgement protocol. The caller must also enforce
+inbound message size limits and peer-level rate limits.
 
 ## Lifecycle and remaining application work
 
