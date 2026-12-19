@@ -3,8 +3,9 @@
 //! This module isolates target arithmetic from block parsing and proof-of-work
 //! hashing. It is a testable 256-bit integer primitive with branch-aware
 //! timestamp selection helpers, not yet a complete consensus implementation.
-//! Compact target encoding, median-time-past, and validated chain/reorg
-//! integration remain TODO.
+//! Network-specific retarget boundary semantics remain a launch decision;
+//! compact target encoding is not part of the fixed-width v1 header. Timestamp
+//! validity is implemented separately in `timestamp.rs`.
 
 /// Bitcoin-style retarget interval, measured in blocks.
 pub const RETARGET_INTERVAL: u64 = 2_016;
