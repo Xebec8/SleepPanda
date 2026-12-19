@@ -134,6 +134,38 @@ impl NodeConfig {
         Ok(config)
     }
 
+    /// Load file settings, then apply command-line values as overrides.
+    /// The argument iterator excludes the executable and config-file path.
+    pub fn from_config_and_args<I, S>(input: &str, args: I) -> Result<Self, NodeConfigError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        let mut config = Self::from_config_str(input)?;
+        let mut args = args.into_iter().map(Into::into);
+        while let Some(option) = args.next() {
+            if option == "--help" || option == "-h" {
+                return Err(NodeConfigError::HelpRequested);
+            }
+            let value = args.next().ok_or_else(|| match option.as_str() {
+                "--listen" => NodeConfigError::MissingArgumentValue("--listen"),
+                "--max-peers" => NodeConfigError::MissingArgumentValue("--max-peers"),
+                "--poll-ms" => NodeConfigError::MissingArgumentValue("--poll-ms"),
+                "--max-outbound" => NodeConfigError::MissingArgumentValue("--max-outbound"),
+                _ => NodeConfigError::UnknownArgument(option.clone()),
+            })?;
+            match option.as_str() {
+                "--listen" => config.listen_addr = value.parse().map_err(|_| NodeConfigError::InvalidListenAddress)?,
+                "--max-peers" => config.max_peers = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-peers"))?,
+                "--poll-ms" => config.poll_interval = Duration::from_millis(value.parse().map_err(|_| NodeConfigError::InvalidNumber("--poll-ms"))?),
+                "--max-outbound" => config.max_outbound_attempts = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-outbound"))?,
+                _ => return Err(NodeConfigError::UnknownArgument(option)),
+            }
+        }
+        config.validate()?;
+        Ok(config)
+    }
+
     pub fn validate(&self) -> Result<(), NodeConfigError> {
         if self.max_peers == 0 {
             return Err(NodeConfigError::ZeroMaxPeers);
