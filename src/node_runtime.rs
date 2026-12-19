@@ -82,8 +82,10 @@ mod relay_cache_tests {
         let oldest = [1; 32];
         cache.mark_queued(oldest, 10);
 
-        for value in 2..=(super::SEEN_TRANSACTION_CACHE_CAPACITY as u8) {
-            cache.mark_queued([value; 32], 10);
+        for value in 2..=(super::SEEN_TRANSACTION_CACHE_CAPACITY + 1) {
+            let mut transaction_id = [0; 32];
+            transaction_id[..8].copy_from_slice(&(value as u64).to_le_bytes());
+            cache.mark_queued(transaction_id, 10);
         }
 
         assert!(!cache.contains_peer(&oldest, 10));
