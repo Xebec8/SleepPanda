@@ -45,6 +45,16 @@ For every network, publish a machine-readable manifest and a human-readable revi
 
 Independent implementations must reproduce, byte-for-byte, the transaction IDs, Merkle root, serialized header, RandomX digest, and genesis identifier. Negative vectors must reject altered transaction order, altered output amount/script, changed timestamp/nonce/target, wrong network ID, and any noncanonical encoding. Startup must fail closed if a configured genesis manifest, computed identifier, or network identity does not match the compiled/approved profile.
 
+
+
+## Approved genesis RandomX key
+
+The project owner approved this deterministic genesis-only key rule on 2026-12-19:
+
+`genesis_key = SHA256("SleepPanda/RandomX/genesis-key/v1\\0" || network_id)`
+
+Here `network_id` is the exact 16-byte network-specific signing ID already approved in `network-id-assignment-record.md`; the domain string is the exact ASCII byte sequence including its terminating NUL. The resulting 32 digest bytes are used directly as the RandomX key. This rule applies only to height-zero genesis hashing. For every non-genesis candidate, the approved schedule remains unchanged: use the raw 32-byte identifier of the scheduled ancestor on the candidate's exact parent branch. No extra hashing or transformation is applied to that ancestor identifier.
+
 ## Current implementation gap
 
 `NodeChainstateConfig` requires the caller to provide a 32-byte genesis hash, while `NodeChainstate::recover_with_consensus` delegates genesis validation to a callback. This is a useful trust boundary, not a canonical network definition: a caller can currently supply values, but the repository does not establish which values are authoritative. A production daemon must load only a complete, approved, versioned network profile and verify its genesis manifest before opening chainstate.
