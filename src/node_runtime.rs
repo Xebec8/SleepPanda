@@ -175,9 +175,8 @@ impl<E: PowEngine> NodeRuntime<E> {
         }
         let message = PeerMessage::transaction(transaction, max_transaction_bytes)
             .map_err(NodeRuntimeError::TransactionMessage)?;
-        let (queued_peers, failed_peers) = self
-            .peers
-            .broadcast_message(&message, Some(origin_peer));
+        let (queued_peers, failed_peers) =
+            self.peers.broadcast_message(&message, Some(origin_peer));
         Ok(TransactionRelayReport {
             queued_peers,
             failed_peers,
