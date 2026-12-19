@@ -979,7 +979,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         let request_limit = max_request_entries
             .min(MAX_WIRE_TRANSACTION_INVENTORY_ENTRIES)
             .min(self.pending_requests.available_capacity());
-        let report = classify_inventory_requests(
+        let mut report = classify_inventory_requests(
             inventory.transaction_ids,
             request_limit,
             |transaction_id| self.mempool.contains_transaction_id(transaction_id),
