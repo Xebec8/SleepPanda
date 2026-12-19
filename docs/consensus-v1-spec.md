@@ -207,7 +207,6 @@ The project owner approved Option A and the complete arithmetic package on 2026-
 The following remain separate decisions or engineering launch gates and are not invented by this document:
 
 - confirmation of the proposed maximum 256-bit network proof-of-work limit (`ff` repeated 32 times) and its permitted use only as a development/initial profile; this value accepts every possible 256-bit digest and MUST NOT be treated as a secure public-network launch difficulty;
-- confirmation of the complete retarget boundary/sample-height convention and target spacing/retarget interval as one frozen difficulty profile;
 - exact RandomX release/build profile, key schedule, seed schedule, and cross-platform vectors;
 - genesis header, genesis transaction set, genesis timestamp, and fixed network-specific genesis identifiers;
 - 16-byte network identifier values;
