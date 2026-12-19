@@ -1,0 +1,144 @@
+//! Bounded tracking for outstanding peer transaction-body requests.
+//!
+//! This tracker is transport-agnostic: callers choose request timeouts, retry
+//! policy, and whether an expired request should be sent to another peer.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+/// A request that timed out and is eligible for caller-managed retry.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ExpiredTransactionRequest {
+    pub peer_id: u64,
+    pub transaction_id: [u8; 32],
+}
+
+/// Tracks outstanding GetData requests, keyed by source peer and transaction ID.
+#[derive(Debug)]
+pub struct PendingTransactionRequests {
+    capacity: usize,
+    requested_at: HashMap<(u64, [u8; 32]), Instant>,
+}
+
+impl PendingTransactionRequests {
+    /// Create a tracker with a hard upper bound on outstanding peer/ID pairs.
+    pub fn new(capacity: usize) -> Self {
+        Self { capacity, requested_at: HashMap::new() }
+    }
+
+    /// Record IDs after their GetData message has been successfully queued.
+    ///
+    /// Existing pairs are left unchanged, and IDs beyond available capacity
+    /// are omitted from the returned list.
+    pub fn record_queued(
+        &mut self,
+        peer_id: u64,
+        transaction_ids: &[[u8; 32]],
+        now: Instant,
+    ) -> Vec<[u8; 32]> {
+        let mut recorded = Vec::new();
+        for transaction_id in transaction_ids {
+            let key = (peer_id, *transaction_id);
+            if self.requested_at.contains_key(&key) {
+                continue;
+            }
+            if self.requested_at.len() >= self.capacity {
+                break;
+            }
+            self.requested_at.insert(key, now);
+            recorded.push(*transaction_id);
+        }
+        recorded
+    }
+
+    /// Mark a transaction response complete for the peer that supplied it.
+    pub fn complete(&mut self, peer_id: u64, transaction_id: &[u8; 32]) -> bool {
+        self.requested_at.remove(&(peer_id, *transaction_id)).is_some()
+    }
+
+    /// Return and remove requests whose age is at least the supplied timeout.
+    pub fn expire(&mut self, now: Instant, timeout: Duration) -> Vec<ExpiredTransactionRequest> {
+        let expired_keys: Vec<(u64, [u8; 32])> = self.requested_at.iter()
+            .filter_map(|(key, requested_at)| {
+                (now.saturating_duration_since(*requested_at) >= timeout).then_some(*key)
+            })
+            .collect();
+        for key in &expired_keys {
+            self.requested_at.remove(key);
+        }
+        expired_keys.into_iter().map(|(peer_id, transaction_id)| {
+            ExpiredTransactionRequest { peer_id, transaction_id }
+        }).collect()
+    }
+
+    /// Remove every outstanding request associated with a disconnected peer.
+    pub fn remove_peer(&mut self, peer_id: u64) -> usize {
+        let before = self.requested_at.len();
+        self.requested_at.retain(|(requested_peer, _), _| *requested_peer != peer_id);
+        before - self.requested_at.len()
+    }
+
+    pub fn contains(&self, peer_id: u64, transaction_id: &[u8; 32]) -> bool {
+        self.requested_at.contains_key(&(peer_id, *transaction_id))
+    }
+
+    pub fn len(&self) -> usize { self.requested_at.len() }
+
+    pub fn is_empty(&self) -> bool { self.requested_at.is_empty() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tracks_requests_per_peer_and_completes_only_matching_source() {
+        let now = Instant::now();
+        let mut tracker = PendingTransactionRequests::new(4);
+        let txid = [7; 32];
+        assert_eq!(tracker.record_queued(1, &[txid], now), vec![txid]);
+        assert!(tracker.contains(1, &txid));
+        assert!(!tracker.contains(2, &txid));
+        assert!(!tracker.complete(2, &txid));
+        assert!(tracker.complete(1, &txid));
+        assert!(tracker.is_empty());
+    }
+
+    #[test]
+    fn enforces_capacity_and_does_not_refresh_duplicate_requests() {
+        let now = Instant::now();
+        let mut tracker = PendingTransactionRequests::new(2);
+        let first = [1; 32];
+        let second = [2; 32];
+        let third = [3; 32];
+        assert_eq!(tracker.record_queued(4, &[first], now), vec![first]);
+        assert!(tracker.record_queued(4, &[first], now + Duration::from_secs(5)).is_empty());
+        assert_eq!(tracker.record_queued(4, &[second, third], now), vec![second]);
+        assert_eq!(tracker.len(), 2);
+    }
+
+    #[test]
+    fn expires_requests_at_timeout_and_allows_retry() {
+        let now = Instant::now();
+        let mut tracker = PendingTransactionRequests::new(2);
+        let txid = [9; 32];
+        tracker.record_queued(8, &[txid], now);
+        assert!(tracker.expire(now + Duration::from_secs(9), Duration::from_secs(10)).is_empty());
+        assert_eq!(
+            tracker.expire(now + Duration::from_secs(10), Duration::from_secs(10)),
+            vec![ExpiredTransactionRequest { peer_id: 8, transaction_id: txid }]
+        );
+        assert_eq!(tracker.record_queued(8, &[txid], now + Duration::from_secs(10)), vec![txid]);
+    }
+
+    #[test]
+    fn removes_all_requests_for_disconnected_peer() {
+        let now = Instant::now();
+        let mut tracker = PendingTransactionRequests::new(4);
+        tracker.record_queued(1, &[[1; 32], [2; 32]], now);
+        tracker.record_queued(2, &[[3; 32]], now);
+        assert_eq!(tracker.remove_peer(1), 2);
+        assert_eq!(tracker.len(), 1);
+        assert!(tracker.contains(2, &[3; 32]));
+    }
+}
