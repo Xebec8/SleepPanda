@@ -189,6 +189,8 @@ pub enum PeerApplicationMessageOutcome {
     Transaction(TransactionAdmissionRelayOutcome),
     Inventory(InventoryRequestReport),
     GetData(GetDataServeReport),
+    /// A GetBlocks request was served and its bounded Blocks response queued.
+    GetBlocksResponseQueued,
     /// An empty Ping was answered with an empty Pong queued to the peer.
     PingResponseQueued,
     /// An empty Pong was received; no response is required.
