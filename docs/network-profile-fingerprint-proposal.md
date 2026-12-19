@@ -47,4 +47,4 @@ Publish independent implementations/vectors proving:
 
 ## Open review points
 
-The schema's complete required-field list and key order must be published as a machine-readable schema; the initial storage schema identifier must be checked against actual storage formats; and the canonical serializer and vectors require independent implementation/review. This proposal does not make current draft manifests production-loadable and does not complete daemon storage binding.
+A proposed field order and type contract is documented in `network-profile-canonical-schema-v1.md`; it still needs owner approval and a machine-readable schema/validator. The initial storage schema identifier must be checked against actual storage formats, and the canonical serializer and vectors require independent implementation/review. This proposal does not make current draft manifests production-loadable and does not complete daemon storage binding.
