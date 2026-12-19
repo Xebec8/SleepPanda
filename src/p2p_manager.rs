@@ -315,6 +315,7 @@ mod tests {
             connection(11), PeerDirection::Inbound, address(1), start,
         ).unwrap();
         let idle = manager.add_peer_at(
+        deliver_remote_version(&mut manager, idle, 44);
             connection(12), PeerDirection::Outbound, address(2), start,
         ).unwrap();
 
