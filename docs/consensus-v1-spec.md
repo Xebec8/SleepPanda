@@ -216,8 +216,8 @@ The following remain separate decisions or engineering launch gates and are not 
 
 - confirmation of the proposed maximum 256-bit network proof-of-work limit (`ff` repeated 32 times) and its permitted use only as a development/initial profile; this value accepts every possible 256-bit digest and MUST NOT be treated as a secure public-network launch difficulty;
 - independent RandomX known-answer vectors, cross-platform light/full-memory equivalence, and documented build/flag reproducibility;
-- genesis header, genesis transaction set, genesis timestamp, and fixed network-specific genesis identifiers;
-- 16-byte network identifier values;
+- genesis header, genesis transaction set, genesis timestamp, and fixed network-specific genesis identifiers; zero spendable genesis allocation is approved for all three networks, with no genesis subsidy issuance and the ordinary initial subsidy schedule beginning at height 1;
+
 - numeric resource limits resulting from benchmark evidence;
 - committed coinbase extra-nonce representation compatible with the approved TxId rule;
 - activation/versioning rules and network upgrade policy;
@@ -241,3 +241,8 @@ Before a block can be accepted by a production node, the implementation must com
 10. staged UTXO/undo construction, cumulative-work update, and atomic persistence/fork-choice update.
 
 Each stage needs positive and negative tests, malformed-input/resource-exhaustion tests, fork-specific tests, and independent known-answer vectors. Existing modules are prototypes and must not be mistaken for a complete block acceptance pipeline.
+
+
+## 13. Genesis issuance and allocation
+
+The project owner approved zero spendable genesis allocation for mainnet, testnet, and regtest on 2026-12-19. A genesis block MUST NOT create spendable SPND value, and genesis contributes zero to cumulative subsidy issuance. The normal subsidy schedule applies beginning with the first ordinary block at height 1; that block is eligible for the 50 SPND initial subsidy, subject to the cumulative issuance cap and the ordinary coinbase reward rules. This decision does not prescribe the genesis coinbase's structural encoding, output count, zero-value output script, or any unspendable-output convention. Those details remain a separate consensus decision and MUST be fixed before canonical genesis bytes are generated.
