@@ -6,7 +6,7 @@
 
 | Area | Existing source value or behavior | Readiness |
 |---|---|---|
-| Network identity | `src/signing.rs` now uses the spec-required 16-byte network ID width. | Width is aligned. Exact distinct fixed values for mainnet, testnet, and regtest remain unselected; profile identity and compatibility policy are still launch gates. |
+| Network identity | `src/signing.rs` uses a 16-byte signing ID; the owner approved fixed signing IDs and separate 4-byte P2P magic values for mainnet, testnet, and regtest on 2026-12-19. | Exact constants are recorded in the consensus spec and network-ID decision record. Genesis/profile binding and independent cross-network signing/handshake vectors remain launch gates. |
 | Genesis | Chainstate opening requires a caller-supplied 32-byte genesis block hash; genesis validation is delegated to a caller callback. | No canonical genesis header, transaction set, timestamp, nonce, allocation, or independently reproducible genesis identifier is defined. |
 | Proof of work | Contextual validation accepts a caller-supplied PoW engine and network limit; block ID is the RandomX digest of the 116-byte header per the design baseline. | The spec discusses `ff…ff` as a development proposal only and warns it accepts every 256-bit digest. No secure launch limit or final RandomX build/profile is approved. |
 | Difficulty | Prototype constants: 2,016-block interval, 60-second spacing, 120,960-second target timespan, factor-4 clamp. | The spec's retarget decision record explicitly leaves the first retarget height, sampled endpoints, denominator, early-history handling, and clamp/rounding convention unapproved. The v1 header carries a full-width 32-byte target; compact-target encoding is not part of the v1 wire format. The nondecreasing-timestamp rule enforced across a retarget sample still needs explicit consensus approval (see `docs/difficulty-retarget-proposal.md`). |
@@ -54,7 +54,7 @@ For an efficient next pass, benchmark the seven consensus limits as one coordina
 
 ## Hard blockers before freezing a profile
 
-1. Select distinct fixed 16-byte network-ID values for mainnet, testnet, and regtest, map each to its canonical genesis/profile, and publish cross-implementation positive and cross-network-negative signing vectors using `docs/network-id-assignment-record.md`.
+1. Bind the owner-approved network IDs and P2P magic values to each canonical genesis/profile, and publish cross-implementation positive and cross-network-negative signing/handshake vectors using `docs/network-id-assignment-record.md`.
 2. Approve the complete difficulty boundary decision as one package using `docs/difficulty-retarget-proposal.md`: first retarget candidate height, later boundaries, sampled endpoints, timespan denominator, early-chain behavior, and clamp/rounding.
 3. Approve the complete RandomX profile using `docs/randomx-profile-decision-record.md`: upstream release/commit, build constraints, light/full-mode equivalence, key derivation and ancestor schedule, failure behavior, and cross-platform known-answer vectors.
 4. Define canonical per-network genesis block bytes, transaction sets, and allocation accounting using `docs/genesis-profile-decision-record.md`. Independently derive and verify each genesis identifier using the final PoW profile.
