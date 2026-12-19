@@ -93,11 +93,11 @@ pub fn publish_active_work(
     Ok(work)
 }
 
-/// Select transactions from a chain-bound mempool, derive their aggregate fee,
-/// build the coinbase, and publish a complete mining job.
-pub fn publish_active_mempool_work(
+/// Assemble a complete mining job and retain the exact transaction body
+/// represented by its merkle root. The caller may publish the work and keep
+/// this body until the job is accepted or invalidated.
+pub fn build_active_mempool_work(
     chainstate: &NodeChainstate,
-    registry: &NodeWorkRegistry,
     mempool: &Mempool,
     payout_script: Vec<u8>,
     max_transaction_bytes: usize,
@@ -105,7 +105,7 @@ pub fn publish_active_mempool_work(
     adjusted_time: u64,
     job_id: u64,
     max_attempts: u64,
-) -> Result<MiningWork, MiningServiceError> {
+) -> Result<(MiningWork, Vec<Transaction>), MiningServiceError> {
     if mempool
         .active_tip_hash()
         .is_some_and(|tip| tip != chainstate.active_tip().hash)
@@ -126,15 +126,47 @@ pub fn publish_active_mempool_work(
             .into_iter()
             .map(|entry| entry.transaction().clone()),
     );
-    publish_active_work(
-        chainstate,
-        registry,
+    let work = crate::mining_template::build_mining_work(
+        chainstate.index(),
+        chainstate.validation_params(),
+        chainstate.active_tip().hash,
         &transactions,
         timestamp,
         adjusted_time,
         job_id,
         max_attempts,
     )
+    .map_err(MiningServiceError::Template)?;
+    Ok((work, transactions))
+}
+
+/// Select transactions from a chain-bound mempool, derive their aggregate fee,
+/// build the coinbase, and publish a complete mining job.
+pub fn publish_active_mempool_work(
+    chainstate: &NodeChainstate,
+    registry: &NodeWorkRegistry,
+    mempool: &Mempool,
+    payout_script: Vec<u8>,
+    max_transaction_bytes: usize,
+    timestamp: u64,
+    adjusted_time: u64,
+    job_id: u64,
+    max_attempts: u64,
+) -> Result<MiningWork, MiningServiceError> {
+    let (work, _) = build_active_mempool_work(
+        chainstate,
+        mempool,
+        payout_script,
+        max_transaction_bytes,
+        timestamp,
+        adjusted_time,
+        job_id,
+        max_attempts,
+    )?;
+    registry
+        .publish(work.clone())
+        .map_err(MiningServiceError::Registry)?;
+    Ok(work)
 }
 
 /// Accept a miner candidate and refresh the mempool after the block commits.
