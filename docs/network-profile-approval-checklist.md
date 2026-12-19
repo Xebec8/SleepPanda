@@ -73,10 +73,10 @@ Source baseline: Section 9 of `consensus-v1-spec.md`; implementation inventory i
 - [ ] Obtain independent consensus/security review and resolve all findings.
 - [ ] Only then publish immutable mainnet/testnet/regtest profile artifacts and allow the daemon to select them.
 
-The genesis coinbase's exact structural encoding is approved and recorded in `genesis-profile-decision-record.md`; ordinary transaction spend-script semantics and committed mining extra-nonce remain separate open decisions.
+The genesis coinbase's exact structural encoding, ordinary spend-template policy, committed mining extra-nonce format, and activation/compatibility policy are approved. Their production implementation and independent vectors remain open.
 
 ## Completion rule
 
 Step 2 of the daemon roadmap is complete only when sections A–F are approved, implemented as a canonical immutable profile, and independently verified. Documentation-only checkmarks or prototype/test constants do not satisfy this gate.
 
-No local tests, benchmarks, cross-platform equivalence runs, or independent review are claimed by this checklist.
+No local tests, benchmarks, cross-platform equivalence runs, or independent review are claimed by this checklist. The eight numeric consensus resource limits remain unselected; see `v1-consensus-resource-limit-calibration-protocol.md`.
