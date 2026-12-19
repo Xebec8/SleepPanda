@@ -16,7 +16,7 @@ use crate::p2p_runtime::{PeerRuntimeError, PeerTcpRuntime};
 use crate::pow_engine::PowEngine;
 use crate::transaction::Transaction;
 use crate::transaction_hash::TransactionEncodingLimits;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Instant;
 
 const SEEN_TRANSACTION_CACHE_CAPACITY: usize = 10_000;
@@ -57,6 +57,7 @@ pub struct GetDataServeReport {
     pub queued_transaction_ids: Vec<[u8; 32]>,
     pub unknown_transaction_ids: Vec<[u8; 32]>,
     pub over_budget_transaction_ids: Vec<[u8; 32]>,
+    pub not_queued_transaction_ids: Vec<[u8; 32]>,
     pub bytes_queued: usize,
     pub queue_error: Option<PeerRuntimeError>,
 }
@@ -293,17 +294,19 @@ impl<E: PowEngine> NodeRuntime<E> {
             return Err(NodeRuntimeError::PeerNotEstablished);
         }
 
-        let entries = self.mempool.select(self.mempool.total_bytes());
+        let entries: HashMap<[u8; 32], Transaction> = self
+            .mempool
+            .select(self.mempool.total_bytes())
+            .into_iter()
+            .map(|entry| (entry.transaction_id(), entry.transaction().clone()))
+            .collect();
         let mut report = GetDataServeReport::default();
         for transaction_id in &request.transaction_ids {
-            let Some(entry) = entries
-                .iter()
-                .find(|entry| entry.transaction_id() == *transaction_id)
-            else {
+            let Some(transaction) = entries.get(transaction_id) else {
                 report.unknown_transaction_ids.push(*transaction_id);
                 continue;
             };
-            let message = PeerMessage::transaction(entry.transaction(), max_transaction_bytes)
+            let message = PeerMessage::transaction(transaction, max_transaction_bytes)
                 .map_err(NodeRuntimeError::TransactionMessage)?;
             let message_bytes = message.payload.len();
             if message_bytes > max_response_bytes.saturating_sub(report.bytes_queued) {
@@ -313,7 +316,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             if let Err(error) = self.peers.queue_message(peer_id, &message) {
                 report.queue_error = Some(error);
                 report
-                    .over_budget_transaction_ids
+                    .not_queued_transaction_ids
                     .extend(request.transaction_ids.iter().skip_while(|id| {
                         **id != *transaction_id
                     }).skip(1).copied());
