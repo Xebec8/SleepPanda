@@ -489,6 +489,51 @@ impl<E: PowEngine> NodeRuntime<E> {
         }
     }
 
+    /// Dispatch one established peer message to the node-level handler that owns it.
+    ///
+    /// GetBlocks is served from the supplied durable store. Transaction,
+    /// Inventory, GetData, Ping, and Pong use the consolidated application
+    /// dispatcher. Blocks responses remain request-bound and must be passed to
+    /// `admit_peer_blocks` with the original request and consensus context;
+    /// handshake messages remain owned by the peer connection state machine.
+    #[allow(clippy::too_many_arguments)]
+    pub fn handle_peer_message(
+        &mut self,
+        peer_id: u64,
+        message: &PeerMessage,
+        store: &BlockStore,
+        max_block_bytes: usize,
+        max_block_response_bytes: usize,
+        transaction_limits: TransactionEncodingLimits,
+        max_transaction_bytes: usize,
+        max_request_entries: usize,
+        max_transaction_response_bytes: usize,
+    ) -> Result<PeerApplicationMessageOutcome, NodeRuntimeError> {
+        match message.kind {
+            crate::p2p_message::PeerMessageKind::GetBlocks => {
+                self.handle_peer_getblocks_message(
+                    peer_id,
+                    message,
+                    store,
+                    max_block_bytes,
+                    max_block_response_bytes,
+                )?;
+                Ok(PeerApplicationMessageOutcome::GetBlocksResponseQueued)
+            }
+            crate::p2p_message::PeerMessageKind::Blocks => {
+                Err(NodeRuntimeError::UnsupportedApplicationMessage)
+            }
+            _ => self.handle_peer_application_message(
+                peer_id,
+                message,
+                transaction_limits,
+                max_transaction_bytes,
+                max_request_entries,
+                max_transaction_response_bytes,
+            ),
+        }
+    }
+
     fn broadcast_transaction_to_unseen_peers(
         &mut self,
         origin_peer: u64,
