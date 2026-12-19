@@ -834,7 +834,7 @@ mod tests {
         let first = header([9; 32]);
         let second = header([1; 32]);
         let third = header([2; 32]);
-        let id = |h: &BlockHeader| match h.previous_block_hash { [9; 32] => [1; 32], [1; 32] => [2; 32], _ => [3; 32] };
+        let id = |h: &BlockHeader| { if h.previous_block_hash == [9; 32] { [1; 32] } else if h.previous_block_hash == [1; 32] { [2; 32] } else { [3; 32] } };
         assert_eq!(limits.validate_batch_linkage(&[9; 32], &[first.clone(), second.clone(), third], id), Ok(()));
         let disconnected = header([8; 32]);
         assert_eq!(
