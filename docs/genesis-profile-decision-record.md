@@ -1,0 +1,59 @@
+# Genesis profile decision record
+
+**Status: unresolved launch gate; no canonical genesis block is defined.** This record turns the genesis requirements in `docs/consensus-v1-spec.md` into an explicit decision and verification checklist. It does not select timestamps, allocations, transaction bytes, nonces, or hashes.
+
+## What is already fixed by the approved v1 baseline
+
+- Genesis is height 0; its first child is height 1.
+- The block header is exactly 116 bytes, with the field layout and byte order specified in Section 2.1 of the consensus spec.
+- The block identifier is the RandomX digest of those exact 116 serialized header bytes, stored in natural byte order. The complete RandomX profile is still unapproved.
+- The header Merkle root commits to the ordered transaction TxIds using the domain-separated Merkle rule in Section 3.
+- Every block contains at least one transaction. A v1 coinbase is at transaction index zero and has the reserved null outpoint described in Section 4.
+- The genesis timestamp is fixed by the network's genesis definition. The spec does not provide its value.
+- Each network needs its own fixed genesis identity, mapped to its distinct 16-byte network ID.
+- The monetary schedule defines a 22,000,000 SPND subsidy-issuance cap, a 3,000,000 SPND initial tranche, 50 SPND initial subsidy, and 1 SPND later subsidy. These schedule constants do not by themselves define any genesis allocation.
+- Chainstate recovery currently accepts a trusted genesis hash and delegates genesis validation to a caller-provided validator. There is no canonical genesis constructor or production profile in `src/node_chainstate.rs`.
+
+## Decisions required for each network
+
+Mainnet, testnet, and regtest must each have a complete, immutable genesis manifest. The owner must approve:
+
+1. **Genesis transaction set:** exact ordered transactions and their canonical serialized bytes, including whether genesis contains only a coinbase or any additional transactions.
+2. **Genesis allocation policy:** every recipient/output and exact amount in atomic units; whether any value is allocated at genesis; vesting/lock restrictions if any; and how those amounts count against the 22,000,000 SPND lifetime issuance cap and 3,000,000 SPND initial tranche. Do not infer a premine or treat the first ordinary block subsidy as a genesis allocation.
+3. **Coinbase encoding:** exact input fields, unlocking-data bytes, output scripts/locking data, and output order. The committed extra-nonce rule remains a separate blocker and must be compatible with the approved TxId definition.
+4. **Header fields:** version, zero-parent representation, timestamp, target, and nonce. The timestamp must be a fixed integer Unix-second value, not generated at startup.
+5. **Proof-of-work procedure:** the final RandomX release/build profile, genesis key/seed interpretation, and an independently reproducible proof-of-work search/verification procedure. The proposed all-ones target is explicitly not a secure public-network launch difficulty.
+6. **Network binding:** the exact 16-byte network ID, profile version, genesis header bytes, and resulting 32-byte genesis identifier for that network.
+7. **Distribution and reproducibility:** the canonical manifest location, deterministic generation procedure, and independent implementation/vector review.
+
+Testnet and regtest may intentionally use different parameters or allocations, but their choices must be explicit and their network IDs and genesis identifiers must not collide with mainnet or each other.
+
+## Required derivation and acceptance checks
+
+For every network, publish a machine-readable manifest and a human-readable review record containing at least:
+
+- profile name and version;
+- fixed 16-byte network ID;
+- complete ordered genesis transaction encodings;
+- each genesis output's amount and locking data;
+- total genesis-created value and its issuance-accounting treatment;
+- exact 116-byte serialized header;
+- transaction IDs and independently calculated Merkle root;
+- RandomX profile identifier, key/seed inputs, and resulting 32-byte digest;
+- fixed genesis block identifier and expected target comparison;
+- explicit statement of whether genesis-created value is spendable, and under what rules.
+
+Independent implementations must reproduce, byte-for-byte, the transaction IDs, Merkle root, serialized header, RandomX digest, and genesis identifier. Negative vectors must reject altered transaction order, altered output amount/script, changed timestamp/nonce/target, wrong network ID, and any noncanonical encoding. Startup must fail closed if a configured genesis manifest, computed identifier, or network identity does not match the compiled/approved profile.
+
+## Current implementation gap
+
+`NodeChainstateConfig` requires the caller to provide a 32-byte genesis hash, while `NodeChainstate::recover_with_consensus` delegates genesis validation to a callback. This is a useful trust boundary, not a canonical network definition: a caller can currently supply values, but the repository does not establish which values are authoritative. A production daemon must load only a complete, approved, versioned network profile and verify its genesis manifest before opening chainstate.
+
+## Owner decisions still outstanding
+
+- Approve exact mainnet, testnet, and regtest genesis transaction sets and allocation policy.
+- Approve each network's fixed timestamp and complete header fields after the RandomX and difficulty profiles are frozen.
+- Approve the exact genesis manifest format and canonical source of truth.
+- Obtain independent byte-level and consensus review before treating any genesis identifier as authoritative.
+
+Until these decisions and the other profile blockers are resolved, no production genesis constants or `NetworkProfile::*` constructors should be added. Test fixtures are not production genesis definitions.
