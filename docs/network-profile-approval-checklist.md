@@ -19,6 +19,9 @@ Use the linked decision records for technical detail. Resolve these grouped deci
 
 Decision records: `network-id-assignment-record.md`, `genesis-profile-decision-record.md`.
 
+
+- [x] Genesis RandomX key rule approved: SHA-256 of the exact NUL-terminated domain `SleepPanda/RandomX/genesis-key/v1` concatenated with the network's 16-byte signing ID; raw 32-byte digest used as key. Ordinary candidate keys remain raw scheduled-ancestor block IDs.
+
 ## B. Proof of work and difficulty
 
 - [x] Core RandomX v1 profile approved on 2026-12-19: v2.0.1 commit `aaafe71322df6602c21a5c72937ac284724ae561`; exact 116-byte header input; raw 32-byte ancestor block ID key; 2,048-block epochs; 64-block activation lag; candidate-parent-branch selection; light/full-memory modes permitted only with byte-identical outputs; initialization/execution failure rejects validation and never falls back to another algorithm.
