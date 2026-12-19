@@ -145,7 +145,8 @@ pub struct HeadersPayload {
 impl GetHeadersPayload {
     pub fn encode(&self) -> Result<Vec<u8>, PeerMessageError> {
         if self.locator.is_empty() || self.locator.len() > MAX_WIRE_LOCATOR_ENTRIES
-            || self.max_headers == 0 || self.max_headers as usize > MAX_WIRE_HEADERS {
+            || self.max_headers == 0 || self.max_headers as usize > MAX_WIRE_HEADERS
+            || self.locator.iter().enumerate().any(|(position, hash)| self.locator[..position].contains(hash)) {
             return Err(PeerMessageError::InvalidSyncPayload);
         }
         let mut out = Vec::with_capacity(4 + self.locator.len() * 32);
@@ -166,6 +167,9 @@ impl GetHeadersPayload {
             let mut hash = [0u8; 32];
             hash.copy_from_slice(chunk);
             locator.push(hash);
+        }
+        if locator.iter().enumerate().any(|(position, hash)| locator[..position].contains(hash)) {
+            return Err(PeerMessageError::InvalidSyncPayload);
         }
         let offset = 2 + count * 32;
         let max_headers = u16::from_le_bytes([bytes[offset], bytes[offset + 1]]);
@@ -272,6 +276,18 @@ mod tests {
         let payload = GetHeadersPayload { locator: vec![[1; 32], [2; 32]], max_headers: 128 };
         assert_eq!(GetHeadersPayload::decode(&payload.encode().unwrap()), Ok(payload));
         assert_eq!(GetHeadersPayload::decode(&[0, 0, 1, 0]), Err(PeerMessageError::InvalidSyncPayload));
+    }
+
+    #[test]
+    fn getheaders_rejects_duplicate_locator_hashes_on_encode_and_decode() {
+        let payload = GetHeadersPayload { locator: vec![[4; 32], [4; 32]], max_headers: 8 };
+        assert_eq!(payload.encode(), Err(PeerMessageError::InvalidSyncPayload));
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&2u16.to_le_bytes());
+        bytes.extend_from_slice(&[4; 32]);
+        bytes.extend_from_slice(&[4; 32]);
+        bytes.extend_from_slice(&8u16.to_le_bytes());
+        assert_eq!(GetHeadersPayload::decode(&bytes), Err(PeerMessageError::InvalidSyncPayload));
     }
 
     #[test]
