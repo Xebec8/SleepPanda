@@ -45,7 +45,11 @@ impl PendingBlockRequests {
         true
     }
 
-    pub fn can_record(&self, peer_id: u64) -> bool {\n        self.capacity > self.requests.len() && !self.requests.contains_key(&peer_id)\n    }\n\n    pub fn get(&self, peer_id: u64) -> Option<&[[u8; 32]]> {
+    pub fn can_record(&self, peer_id: u64) -> bool {
+        self.capacity > self.requests.len() && !self.requests.contains_key(&peer_id)
+    }
+
+    pub fn get(&self, peer_id: u64) -> Option<&[[u8; 32]]> {
         self.requests.get(&peer_id).map(|request| request.block_ids.as_slice())
     }
 
