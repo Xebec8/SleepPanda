@@ -25,7 +25,9 @@
 - `src/node_chainstate.rs`: `NodeChainstateConfig` requires genesis hash, validation parameters, network ID, block limits, and block-store recovery limits; genesis validation is caller-supplied.
 - `src/block_validation.rs`: `BlockValidationParams` requires PoW limit, retarget interval, target timespan, adjustment factor, and transaction limits.
 - `src/difficulty.rs`: candidate retarget constants and prototype retarget arithmetic.
-- `docs/difficulty-retarget-proposal.md`: explicit Option A/Option B boundary comparison and proposed arithmetic package awaiting owner approval.\n- `docs/randomx-profile-decision-record.md`: audit of the pinned RandomX candidate, native build, light/full modes, key schedule, and required approval/vector matrix.
+- `docs/difficulty-retarget-proposal.md`: explicit Option A/Option B boundary comparison and proposed arithmetic package awaiting owner approval.
+- `docs/randomx-profile-decision-record.md`: audit of the pinned RandomX candidate, native build, light/full modes, key schedule, and required approval/vector matrix.
+- `docs/network-id-assignment-record.md`: assignment requirements and cross-network signing-vector matrix for the three fixed 16-byte IDs.
 - `src/timestamp.rs`: implemented branch-specific median-time-past and future-time checks.
 - `src/randomx_config.rs` and `src/randomx_schedule.rs`: pinned RandomX candidate and key schedule, both explicitly not frozen.
 - `src/signing.rs`: 16-byte network ID width and transaction signature domain, aligned with the approved v1 spec.
@@ -35,7 +37,7 @@
 
 ## Hard blockers before freezing a profile
 
-1. Select distinct fixed 16-byte network-ID values for mainnet, testnet, and regtest, and publish cross-implementation signing vectors for each.
+1. Select distinct fixed 16-byte network-ID values for mainnet, testnet, and regtest, map each to its canonical genesis/profile, and publish cross-implementation positive and cross-network-negative signing vectors using `docs/network-id-assignment-record.md`.
 2. Approve the complete difficulty boundary decision as one package using `docs/difficulty-retarget-proposal.md`: first retarget candidate height, later boundaries, sampled endpoints, timespan denominator, early-chain behavior, and clamp/rounding.
 3. Approve the complete RandomX profile using `docs/randomx-profile-decision-record.md`: upstream release/commit, build constraints, light/full-mode equivalence, key derivation and ancestor schedule, failure behavior, and cross-platform known-answer vectors.
 4. Define canonical genesis block bytes and all genesis allocations. Independently derive and verify the genesis identifier using the final PoW profile.
