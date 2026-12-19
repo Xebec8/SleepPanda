@@ -45,7 +45,7 @@ The v1 RandomX profile selection is approved as follows: upstream RandomX v2.0.1
 
 A header target MUST be nonzero, MUST NOT exceed the network proof-of-work limit, and MUST equal the independently calculated expected target for the candidate height and exact parent branch. A miner-supplied target is never authoritative.
 
-The proposed initial target is the network proof-of-work limit. The current proposal for that limit is the maximum unsigned 256-bit value, encoded as 32 bytes of `0xff` (`2^256 - 1`). This is a proposal for an initial development/network profile, not a mainnet security recommendation: at this value every possible 256-bit RandomX digest satisfies the `digest <= target` comparison, so the initial target provides no effective proof-of-work filtering. Do not activate a public network with this initial target without an explicit security review and a separately approved launch difficulty. The numeric limit remains subject to the launch gates in Section 11.2; the retarget-boundary semantics are specified normatively in Section 11.2.
+The owner-approved target-selection policy is: mainnet and testnet initial targets/network PoW limits MUST be calibrated from documented RandomX hashrate benchmarks on named reference hardware to target the 60-second block interval, then independently reviewed before activation. No numeric mainnet/testnet target or PoW limit is approved yet. Regtest uses the maximum unsigned 256-bit target, encoded as 32 bytes of `0xff` (`2^256 - 1`), for easy local mining only. At this value every possible 256-bit RandomX digest satisfies `digest <= target`; it MUST NOT be used for mainnet or testnet. Genesis target fields MUST equal their respective network's approved initial target/limit. The numeric mainnet/testnet values remain launch gates; retarget-boundary semantics are specified normatively in Section 11.2.
 
 ## 3. Transaction identifiers and Merkle commitment
 
@@ -218,7 +218,7 @@ The project owner approved Option A and the complete arithmetic package on 2026-
 
 The following remain separate decisions or engineering launch gates and are not invented by this document:
 
-- confirmation of the proposed maximum 256-bit network proof-of-work limit (`ff` repeated 32 times) and its permitted use only as a development/initial profile; this value accepts every possible 256-bit digest and MUST NOT be treated as a secure public-network launch difficulty;
+- benchmark and independent review of numeric mainnet/testnet initial targets and PoW limits for the 60-second block interval; regtest alone uses `ff` repeated 32 bytes as its intentionally trivial local-mining target;
 - independent RandomX known-answer vectors, cross-platform light/full-memory equivalence, and documented build/flag reproducibility;
 - genesis header, genesis transaction set, genesis timestamp, and fixed network-specific genesis identifiers; zero spendable genesis allocation is approved for all three networks, with no genesis subsidy issuance and the ordinary initial subsidy schedule beginning at height 1;
 
