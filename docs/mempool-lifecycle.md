@@ -79,6 +79,21 @@ smaller packages may still be considered.
   reservations. `clear` resets entries, reservations, byte accounting, and
   the active-tip binding.
 
+## P2P block-batch integration
+
+The P2P sync admission layer exposes `admit_decoded_batch_with_mempool` for
+callers that own a decoded, request-validated block batch and an active mempool.
+It admits blocks in order, then reconciles the pool immediately after each
+successful active-tip extension or reorganization. Side-branch-only admissions
+leave the pool unchanged. Reorganization reconciliation reads the connected and
+disconnected block bodies from durable storage using the exact committed plan.
+
+A batch is not an all-or-nothing transaction: if a later block fails, earlier
+blocks may already be committed. The helper nevertheless keeps the mempool
+synchronized with each successful commit before proceeding or returning an
+error. Callers should still enforce peer request membership and all wire,
+block-count, and byte budgets before invoking it.
+
 ## Integration boundary and limitations
 
 `publish_active_mempool_work` refuses a pool explicitly bound to a different
