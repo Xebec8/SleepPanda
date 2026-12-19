@@ -481,6 +481,25 @@ impl Mempool {
     /// revalidated against the new chain tip. The returned IDs identify entries
     /// that could not be retained (for example, because their inputs were spent
     /// by the newly connected block or a dependent entry became invalid).
+    /// Reconcile after a block connection using the block's transaction bodies.
+    ///
+    /// This derives transaction IDs using the active network's transaction
+    /// encoding limits, avoiding a caller-supplied ID list that could omit or
+    /// misidentify confirmed entries. The input should include every transaction
+    /// in the connected block (including its coinbase transaction).
+    pub fn reconcile_active_block_transactions(
+        &mut self,
+        chainstate: &NodeChainstate,
+        confirmed_transactions: &[Transaction],
+    ) -> Result<Vec<[u8; 32]>, TransactionHashError> {
+        let limits = chainstate.validation_params().transaction_limits;
+        let confirmed_ids = confirmed_transactions
+            .iter()
+            .map(|transaction| transaction_id(transaction, limits))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self.reconcile_active_block(chainstate, &confirmed_ids))
+    }
+
     pub fn reconcile_active_block(
         &mut self,
         chainstate: &NodeChainstate,
