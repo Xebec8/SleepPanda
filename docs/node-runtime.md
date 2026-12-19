@@ -40,10 +40,15 @@ The event loop must flush queued writes and decide when to retry failures.
 The lower-level `relay_transaction` method remains available when a caller
 needs to relay a transaction already admitted by another path.
 `PeerMessage::transaction` provides a bounded canonical transaction codec.
-This is direct full-transaction relay, not inventory-based gossip:
-duplicate suppression, announcement deduplication, and peer mempool
-synchronization remain separate work. The caller remains responsible for
-wire decoding, message-size enforcement, and peer-level rate limiting.
+This is direct full-transaction relay, not inventory-based gossip. The
+combined admission path keeps a bounded 10,000-entry recent transaction-ID
+cache and suppresses a repeat relay while an ID remains cached (for example,
+a transaction re-admitted after a chain reorganization). The mempool itself
+continues to enforce duplicate admission. This cache is in-memory and resets
+when the runtime is recreated; it is not a durable or peer-announcement-wide
+deduplication protocol. Inventory-based peer mempool synchronization remains
+separate work. The caller remains responsible for wire decoding, message-size
+enforcement, and peer-level rate limiting.
 
 ## Lifecycle and remaining application work
 
