@@ -1152,6 +1152,36 @@ impl<E: PowEngine> NodeRuntime<E> {
         &mut self.mempool
     }
 
+    /// Accept and register at most one inbound socket through the owned peer runtime.
+    ///
+    /// The listener should be nonblocking. The caller constructs the connection
+    /// with the node's configured network ID, nonce, frame/message limits, and
+    /// handshake policy. Returns None when no inbound socket is ready.
+    pub fn accept_peer_once(
+        &mut self,
+        listener: &crate::p2p_tcp::PeerTcpListener,
+        connection: crate::p2p_peer::PeerConnection,
+    ) -> Result<Option<u64>, NodeRuntimeError> {
+        self.peers
+            .accept_one(listener, connection)
+            .map_err(NodeRuntimeError::Peer)
+    }
+
+    /// Establish and register one outbound TCP peer with a bounded connect timeout.
+    ///
+    /// Connection construction remains caller-owned so network identity and
+    /// handshake configuration are not silently selected by this library.
+    pub fn connect_peer(
+        &mut self,
+        address: std::net::SocketAddr,
+        timeout: Duration,
+        connection: crate::p2p_peer::PeerConnection,
+    ) -> Result<u64, NodeRuntimeError> {
+        self.peers
+            .connect_outbound(address, timeout, connection)
+            .map_err(NodeRuntimeError::Peer)
+    }
+
     pub fn peers(&self) -> &PeerTcpRuntime {
         &self.peers
     }
