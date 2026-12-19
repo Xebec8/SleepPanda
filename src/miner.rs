@@ -383,6 +383,18 @@ mod tests {
         assert!(second.generation() > first.generation());
     }
 
+    struct RecordingEngine(std::sync::Mutex<Vec<u64>>);
+
+    impl PowEngine for RecordingEngine {
+        type Error = Infallible;
+
+        fn hash(&self, _key: &[u8], input: &[u8]) -> Result<Hash256, Self::Error> {
+            let nonce = u64::from_le_bytes(input[108..116].try_into().unwrap());
+            self.0.lock().unwrap().push(nonce);
+            Ok([0xff; 32])
+        }
+    }
+
     #[test]
     fn successive_batches_scan_disjoint_nonce_ranges() {
         let coordinator = MiningJobCoordinator::default();
@@ -391,13 +403,13 @@ mod tests {
             template(7, [1; 32]),
             [0xff; 32],
         );
-        let first = job.scan_batch(&ConstantDigest([0xff; 32]), 2).unwrap();
-        let second = job.scan_batch(&ConstantDigest([0xff; 32]), 2).unwrap();
+        let engine = RecordingEngine(std::sync::Mutex::new(Vec::new()));
+        let first = job.scan_batch(&engine, 2).unwrap();
+        let second = job.scan_batch(&engine, 2).unwrap();
 
         assert_eq!(first, MiningBatchOutcome::Exhausted { hashes_attempted: 2 });
         assert_eq!(second, MiningBatchOutcome::Exhausted { hashes_attempted: 2 });
-        // The cursor advances even when a batch has no solution. A digest
-        // engine can observe the serialized nonce to verify the next range.
+        assert_eq!(*engine.0.lock().unwrap(), vec![7, 8, 9, 10]);
     }
 
     #[test]
