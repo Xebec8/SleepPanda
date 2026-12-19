@@ -529,7 +529,12 @@ mod tests {
         loop {
             let _ = outbound.flush_peer_once(outbound_id);
             match inbound.read_peer_once(inbound_id) {
-                Err(PeerRuntimeError::Manager(crate::p2p_manager::PeerManagerError::SelfConnection)) => {
+                Err(PeerRuntimeError::Manager(crate::p2p_manager::PeerManagerError::SelfConnection))
+                | Err(PeerRuntimeError::Tcp(PeerTcpError::Connection(
+                    PeerConnectionError::Session(crate::p2p_session::PeerSessionError::Handshake(
+                        crate::p2p_handshake::HandshakeError::SelfConnection,
+                    )),
+                ))) => {
                     break;
                 }
                 Err(PeerRuntimeError::Tcp(PeerTcpError::WouldBlock)) | Ok(_) => {}
