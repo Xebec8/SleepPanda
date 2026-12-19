@@ -52,6 +52,9 @@ For an efficient next pass, benchmark the seven consensus limits as one coordina
 - `src/lib.rs`: issuance constants and subsidy function.
 - `src/transaction.rs`, `src/spend_validation.rs`, and `src/block_transaction_transition.rs`: transaction representation and validation/transition components requiring end-to-end conformance review.
 
+
+- Genesis-only RandomX key derivation is approved and recorded in the consensus spec; independent known-answer vectors for all three networks remain required. Ordinary block key derivation remains the raw scheduled-ancestor ID.
+
 ## Hard blockers before freezing a profile
 
 1. Bind the owner-approved network IDs and P2P magic values to each canonical genesis/profile, and publish cross-implementation positive and cross-network-negative signing/handshake vectors using `docs/network-id-assignment-record.md`.
