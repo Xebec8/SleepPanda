@@ -54,6 +54,7 @@ pub enum NodeChainstateError<E> {
     Recovery(BlockRecoveryError<E>),
     Validation(BlockValidationError),
     CandidateDoesNotExtendActiveTip,
+    DecodedBatchLengthMismatch { block_count: usize, transaction_batch_count: usize },
     ActiveTipMissingAfterCommit,
     Reorganization(ReorganizationCommitError<UtxoStoreError, ReorganizationBlockError>),
     ReorganizationStoreLock(crate::block_store::BlockStoreIoError),
@@ -229,6 +230,9 @@ impl NodeChainstate {
             }
             NodeChainstateError::CandidateDoesNotExtendActiveTip => {
                 NodeChainstateError::CandidateDoesNotExtendActiveTip
+            }
+            NodeChainstateError::DecodedBatchLengthMismatch { block_count, transaction_batch_count } => {
+                NodeChainstateError::DecodedBatchLengthMismatch { block_count, transaction_batch_count }
             }
             NodeChainstateError::ActiveTipMissingAfterCommit => {
                 NodeChainstateError::ActiveTipMissingAfterCommit
