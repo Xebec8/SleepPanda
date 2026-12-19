@@ -552,6 +552,48 @@ mod tests {
     }
 
     #[test]
+    fn transaction_message_round_trips_and_enforces_encoding_limits() {
+        let transaction = crate::transaction::Transaction {
+            version: 1,
+            inputs: vec![crate::transaction::TxInput {
+                previous_output: crate::transaction::OutPoint {
+                    transaction_id: [3; 32],
+                    output_index: 2,
+                },
+                unlocking_data: vec![4, 5],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![crate::transaction::TxOutput {
+                value: 42,
+                locking_script: vec![6, 7],
+            }],
+            lock_time: 0,
+        };
+        let limits = crate::transaction_hash::TransactionEncodingLimits {
+            max_encoded_bytes: 256,
+            max_inputs: 4,
+            max_outputs: 4,
+            max_locking_script_bytes: 32,
+            max_unlocking_data_bytes: 32,
+        };
+        let message = PeerMessage::transaction(&transaction, 256).unwrap();
+        assert_eq!(message.kind, PeerMessageKind::Transaction);
+        assert_eq!(message.decode_transaction(limits), Ok(transaction));
+        assert_eq!(
+            PeerMessage::transaction(
+                &crate::transaction::Transaction {
+                    version: 1,
+                    inputs: vec![],
+                    outputs: vec![],
+                    lock_time: 0,
+                },
+                1,
+            ),
+            Err(PeerMessageError::TransactionPayloadTooLarge)
+        );
+    }
+
+    #[test]
     fn rejects_zero_payload_limit() {
         assert_eq!(
             PeerMessageLimits::new(1, 0),
