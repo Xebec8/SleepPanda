@@ -554,23 +554,24 @@ impl<E: PowEngine> NodeRuntime<E> {
             .decode_block_transactions(peer_id, &blocks, transaction_limits)
             .map_err(NodeRuntimeError::Peer)?;
 
-        let admitted = crate::p2p_sync_admission::admit_decoded_batch_with_mempool(
+        let previous_tip = self.chainstate.active_tip().hash;
+        let admission_result = crate::p2p_sync_admission::admit_decoded_batch_with_mempool(
             &mut self.chainstate,
             &self.engine,
             &blocks,
             &decoded,
             adjusted_time,
             &mut self.mempool,
-        )
-        .map_err(NodeRuntimeError::Admission)?;
-        let received_ids: Vec<[u8; 32]> = blocks.iter().map(&block_id).collect();
-        self.pending_block_requests
-            .complete_blocks(peer_id, &received_ids);
-        if !admitted.0.is_empty() {
+        );
+        if self.chainstate.active_tip().hash != previous_tip {
             let _ = self.mining_registry.invalidate();
             self.mining_coordinator.cancel_active();
             self.active_mining_transactions.clear();
         }
+        let admitted = admission_result.map_err(NodeRuntimeError::Admission)?;
+        let received_ids: Vec<[u8; 32]> = blocks.iter().map(&block_id).collect();
+        self.pending_block_requests
+            .complete_blocks(peer_id, &received_ids);
         Ok(admitted)
     }
 
