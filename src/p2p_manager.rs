@@ -261,11 +261,24 @@ mod tests {
     }
 
     fn deliver_remote_version(manager: &mut PeerManager, id: PeerId, remote_nonce: u64) {
-        manager.get_mut(id).unwrap().start().unwrap();
+        let peer = manager.get_mut(id).unwrap();
+        peer.start().unwrap();
+        let local_version = peer.pending_write(128).unwrap().to_vec();
+        peer.record_written(local_version.len()).unwrap();
+
         let mut remote = connection(remote_nonce);
         remote.start().unwrap();
-        let version = remote.pending_write(128).unwrap().to_vec();
-        manager.get_mut(id).unwrap().receive(&version).unwrap();
+        let remote_version = remote.pending_write(128).unwrap().to_vec();
+        remote.record_written(remote_version.len()).unwrap();
+        remote.receive(&local_version).unwrap();
+        peer.receive(&remote_version).unwrap();
+
+        let local_verack = peer.pending_write(128).unwrap().to_vec();
+        peer.record_written(local_verack.len()).unwrap();
+        let remote_verack = remote.pending_write(128).unwrap().to_vec();
+        remote.record_written(remote_verack.len()).unwrap();
+        peer.receive(&remote_verack).unwrap();
+        remote.receive(&local_verack).unwrap();
     }
 
     #[test]
