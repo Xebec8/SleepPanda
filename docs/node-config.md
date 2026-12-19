@@ -24,10 +24,10 @@ validate the resulting configuration.
 
 `NodeConfig::from_config_and_args` loads config text first, then applies operational CLI options as overrides and validates the combined settings. `NodeConfig::from_config_path_and_args` provides the same behavior while reading UTF-8 config from disk; file-read failures are returned as `ConfigFileReadError`.\n\n`NodeConfig::from_process_args` is the process-facing parser. It accepts one `--config PATH` option anywhere among the arguments and routes remaining flags through the operational parser. Repeating `--config` is rejected with `DuplicateConfigPath`. If `--config` is omitted, settings start from defaults. For example:\n\n```rust\nlet config = NodeConfig::from_process_args([\n    "--config", "node.conf",\n    "--listen", "127.0.0.1:19000",\n    "--max-peers", "12",\n])?;\n```\n\nConfig keys are overridden by corresponding CLI flags. Supported operational flags are `--listen`, `--max-peers`, `--poll-ms`, and `--max-outbound`.
 
-The default is loopback-only to avoid exposing an experimental protocol on
-public interfaces unintentionally. This is configuration parsing and
-validation only: there is not yet a daemon or wiring from these values into
-`NodeRuntime`.
+`NodeConfig::bind_listener` binds the configured address and sets the returned
+TCP listener to nonblocking mode. The caller owns that listener and passes
+accepted connections into `NodeRuntime`; peer limits, outbound dialing, polling,
+and shutdown scheduling remain caller-owned. This is not yet a complete daemon.
 
 Consensus-critical settings (network ID, genesis, proof-of-work schedule,
 validation limits, and storage recovery policy) must come from a trusted frozen
