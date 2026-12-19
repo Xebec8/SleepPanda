@@ -23,9 +23,9 @@ use crate::p2p_runtime::{PeerRuntimeError, PeerTcpRuntime};
 use crate::p2p_tx_requests::{ExpiredTransactionRequest, PendingTransactionRequests};
 use crate::pow_engine::PowEngine;
 use crate::transaction::Transaction;
+use crate::transaction_hash::{transaction_id, TransactionEncodingLimits};
 use crate::work_protocol::{CandidateBlock, MiningWork};
 use crate::work_registry::NodeWorkRegistry;
-use crate::transaction_hash::{transaction_id, TransactionEncodingLimits};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
