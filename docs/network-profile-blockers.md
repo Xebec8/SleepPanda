@@ -19,6 +19,10 @@
 | Fork choice and persistence | Branch-aware chain selection and journaled state transitions exist. | The spec requires exact cumulative work with no wrap/saturation, plus atomic/recoverable reorganization. Full production composition and crash-recovery qualification remain launch gates. |
 | Activation and versioning | Header and transaction validation currently accept version 1 only; the P2P envelope independently requires protocol version 1; the handshake uses a separate four-byte network magic. | No consensus activation mechanism, upgrade/downgrade policy, version-dispatch rules, canonical profile-version binding, or storage migration contract is defined. See `docs/consensus-activation-versioning-decision-record.md`. |
 
+## Transaction spend-template decision
+
+The recommended minimal v1 spend-language decision is documented in [`v1-spend-template-approval-proposal.md`](v1-spend-template-approval-proposal.md). Owner approval is still required before treating the prototype single-key Ed25519 template as normative consensus.
+
 ## Resource-limit audit (source values are not launch parameters)
 
 The v1 spec requires benchmark-backed values for seven consensus validity limits: maximum serialized block bytes, maximum serialized transaction bytes, transactions per block, inputs and outputs per transaction, locking-script bytes, unlocking-data bytes, and coinbase-data bytes.
