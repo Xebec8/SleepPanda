@@ -20,6 +20,8 @@ pub enum PeerRuntimeError {
     Tcp(PeerTcpError),
     Connection(PeerConnectionError),
     MissingStream,
+    Message(crate::p2p_message::PeerMessageError),
+    BlockService(crate::p2p_block_service::GetBlocksServeError),
 }
 
 impl From<PeerManagerError> for PeerRuntimeError {
@@ -152,6 +154,30 @@ impl PeerTcpRuntime {
                 Err(PeerRuntimeError::Tcp(error))
             }
         }
+    }
+
+    /// Serve an incoming GetBlocks request from local storage and queue the
+    /// bounded Blocks response on the established peer's ordered write queue.
+    /// The caller remains responsible for driving flush_peer_once afterward.
+    pub fn handle_getblocks_message(
+        &mut self,
+        id: PeerId,
+        message: &PeerMessage,
+        store: &crate::block_store::BlockStore,
+        max_block_bytes: usize,
+        max_response_bytes: usize,
+    ) -> Result<(), PeerRuntimeError> {
+        let request = message.decode_get_blocks()
+            .map_err(PeerRuntimeError::Message)?;
+        let response = crate::p2p_block_service::serve_getblocks(
+            store, &request, max_block_bytes, max_response_bytes,
+        ).map_err(PeerRuntimeError::BlockService)?;
+        let outbound = PeerMessage::blocks(&response, max_response_bytes)
+            .map_err(PeerRuntimeError::Message)?;
+        let connection = self.peers.get_mut(id)
+            .ok_or(PeerRuntimeError::Manager(PeerManagerError::UnknownPeer))?;
+        connection.send(&outbound)?;
+        Ok(())
     }
 
     /// Enforce handshake and idle deadlines and close corresponding sockets.
