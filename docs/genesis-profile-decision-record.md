@@ -73,11 +73,24 @@ The project owner approved the following exact structural encoding on 2026-12-19
 
 This is an unspendable zero-value output and creates no spendable issuance. The coinbase's empty unlocking data is a genesis-specific fixed encoding; it does not define or replace the still-open committed extra-nonce format for ordinary mining templates. The canonical serializer determines the count and length fields; implementations MUST NOT introduce alternate encodings.
 
+## Approved canonical genesis manifest format
+
+The project owner approved one canonical JSON manifest per network at `networks/<network>/genesis-v1.json`, with `<network>` exactly `mainnet`, `testnet`, or `regtest`. The manifest is the version-controlled source of truth; generated Rust constants and runtime profile values must be derived from it, never maintained as independent competing definitions.
+
+The schema is fixed as follows:
+
+- UTF-8 JSON, deterministic pretty-printing, stable field order, and a trailing newline; no comments, duplicate keys, floating-point values, or unknown fields.
+- `schema_version` is integer `1`; `profile_version` is an explicit string; `network` is the exact directory name.
+- All byte strings are lowercase, even-length hexadecimal without a `0x` prefix. Numeric consensus values are unsigned decimal JSON integers. Timestamps are Unix seconds.
+- Required sections: `network_identity` (16-byte signing ID and 4-byte P2P magic), `consensus` (header version, genesis timestamp, previous ID, RandomX release/commit, genesis-key rule, ordinary key schedule, target/PoW-limit policy), `genesis_transaction` (canonical serialized transaction bytes, TxId), and `genesis_header` (serialized 116-byte header, Merkle root, target, nonce, RandomX digest, block ID).
+- Fields not yet approved or computed are explicitly `null`; each such field is listed in a top-level `unresolved_fields` array. A manifest containing any unresolved consensus or derived field is a draft and MUST NOT be loaded by a production node.
+- Derived fields are verified by recomputation. A mismatch, noncanonical encoding, unknown field, or unresolved required field MUST fail closed.
+
+The three manifests may be drafted now, but remain non-authoritative until targets, nonce search results, complete header/block identifiers, and independent vectors are finalized. Independent implementations must parse the schema and reproduce all derived values byte-for-byte.
+
 ## Owner decisions still outstanding
 
 - Benchmark and approve numeric mainnet/testnet targets; execute the approved ascending nonce search for each network and approve the resulting nonce and complete header; fixed timestamps and the canonical genesis coinbase encoding are approved as recorded above.
-- Benchmark and approve numeric mainnet/testnet targets; execute the approved ascending nonce search for each network and approve the resulting nonce and complete header; fixed timestamps are approved as recorded above.
-- Approve the exact genesis manifest format and canonical source of truth.
 - Obtain independent byte-level and consensus review before treating any genesis identifier as authoritative.
 
 Until these decisions and the other profile blockers are resolved, no production genesis constants or `NetworkProfile::*` constructors should be added. Test fixtures are not production genesis definitions.
