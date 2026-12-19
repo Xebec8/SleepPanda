@@ -34,6 +34,14 @@ pub struct BlockAdmission {
     pub kind: BlockAdmissionKind,
 }
 
+
+/// Errors while loading the stored block bodies needed for pool reconciliation.
+#[derive(Debug)]
+pub enum MempoolReconciliationError {
+    BlockBodies(crate::node_chainstate::ReorganizationBlockError),
+    TransactionIds(TransactionHashError),
+}
+
 /// Consensus validate, durably admit, then select and activate the best-work tip.
 ///
 /// First attempts active-tip extension. Only the explicit parent-mismatch case
@@ -103,6 +111,41 @@ pub fn reconcile_mempool_after_admission(
         )),
         BlockAdmissionKind::SideBranch => Ok(Vec::new()),
     }
+}
+
+
+/// Reconcile the pool from the committed branch-switch plan.
+///
+/// Disconnected blocks are read in reverse plan order (ancestor first), so
+/// transactions are reconsidered in dependency order. Transactions on the
+/// replacement branch are removed from the pool before the final revalidation.
+pub fn reconcile_mempool_for_reorganization(
+    chainstate: &NodeChainstate,
+    mempool: &mut Mempool,
+    plan: &crate::reorganization::ReorganizationPlan,
+) -> Result<Vec<[u8; 32]>, MempoolReconciliationError> {
+    let connected = chainstate
+        .transactions_for_blocks(&plan.connect)
+        .map_err(MempoolReconciliationError::BlockBodies)?;
+    let mut disconnected_hashes = plan.disconnect.clone();
+    disconnected_hashes.reverse();
+    let disconnected = chainstate
+        .transactions_for_blocks(&disconnected_hashes)
+        .map_err(MempoolReconciliationError::BlockBodies)?;
+
+    let mut dropped = mempool.reconcile_reorganization(chainstate, disconnected);
+    let confirmed_ids = connected
+        .iter()
+        .map(|transaction| crate::transaction_hash::transaction_id(
+            transaction,
+            chainstate.validation_params().transaction_limits,
+        ))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(MempoolReconciliationError::TransactionIds)?;
+    dropped.extend(mempool.reconcile_active_block(chainstate, &confirmed_ids));
+    dropped.sort();
+    dropped.dedup();
+    Ok(dropped)
 }
 
 fn validate_batch_cardinality(
