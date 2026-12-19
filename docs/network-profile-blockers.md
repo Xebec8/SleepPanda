@@ -15,9 +15,21 @@
 | Transactions and authorization | Domain-separated TxId/AuthId and Ed25519 signing-preimage code exist; the spec defines transaction structure, finality, and authorization design. | Complete script semantics/validation and the full block-acceptance composition must be verified against the spec. Do not infer completeness from the presence of signing primitives. |
 | Coinbase and mining | Coinbase validation primitives and 100-block maturity exist. | The spec identifies a missing committed coinbase extra-nonce representation: unlocking data is excluded from TxId/Merkle commitment, so production mining cannot rely on changing unlocking data alone after nonce exhaustion. |
 | Issuance | 22,000,000 SPND cap; 3,000,000 SPND initial tranche; 50 SPND initial subsidy and 1 SPND later subsidy, truncated at cap. | Arithmetic exists. Genesis issuance/allocation accounting and exact height-based activation must be pinned by the canonical genesis and independent vectors. |
-| Resource limits | Parsers and stores accept explicit bounded limits from callers. | The spec deliberately leaves numeric consensus/network limits unselected pending benchmarks on documented reference hardware. |
+| Resource limits | Block and transaction consensus limits are caller-supplied; peer framing and storage recovery have separate implementation safety caps. | No benchmark-backed consensus values are selected. Test fixture values must not be promoted to network parameters. The source audit is summarized below; in particular, the required maximum coinbase-data budget has no separately frozen profile value. |
 | Fork choice and persistence | Branch-aware chain selection and journaled state transitions exist. | The spec requires exact cumulative work with no wrap/saturation, plus atomic/recoverable reorganization. Full production composition and crash-recovery qualification remain launch gates. |
 | Activation and versioning | Header and transaction validation currently accept version 1 only; the P2P envelope independently requires protocol version 1; the handshake uses a separate four-byte network magic. | No consensus activation mechanism, upgrade/downgrade policy, version-dispatch rules, canonical profile-version binding, or storage migration contract is defined. See `docs/consensus-activation-versioning-decision-record.md`. |
+
+## Resource-limit audit (source values are not launch parameters)
+
+The v1 spec requires benchmark-backed values for seven consensus validity limits: maximum serialized block bytes, maximum serialized transaction bytes, transactions per block, inputs and outputs per transaction, locking-script bytes, unlocking-data bytes, and coinbase-data bytes.
+
+- `BlockEncodingLimits` and `TransactionEncodingLimits` are supplied by callers; there is no production network-profile default. Values such as 1,000,000-byte blocks, 10,000 transactions, and 10,000 inputs/outputs appear in tests and fixtures only.
+- The 4 MiB default peer frame, 101 locator entries, 2,000 wire headers, 50,000 transaction-inventory entries, and 128-block download batch are protocol/transport implementation caps, not the seven consensus block-validity parameters.
+- Block-store recovery defaults (1,000,000 records / 64 GiB) and UTXO snapshot, journal, undo, and record caps are local persistence/recovery safety limits. They need an operational resource-budget review, but are not substitutes for consensus limits.
+- Node configuration's 32-peer default and 8 outbound attempts are operational settings, not consensus rules.
+- No benchmark evidence on documented reference hardware was found in the audited source/docs. Do not infer launch values from tests, local storage caps, or peer framing defaults.
+
+For an efficient next pass, benchmark the seven consensus limits as one coordinated package and keep local per-peer, process-wide, disk, and recovery budgets in a separate operational policy. The coinbase extra-nonce decision must be settled alongside its byte budget so miners and validators enforce the same committed encoding.
 
 ## Source locations
 
