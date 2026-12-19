@@ -1,6 +1,6 @@
 # V1 committed coinbase extra-nonce proposal
 
-**Status: proposed for owner approval; not normative.** This proposal resolves the Merkle-commitment gap without changing the approved TxId rule or the v1 ordinary spend template.
+**Status: owner-approved v1 consensus rule (2026-12-19).** This proposal resolves the Merkle-commitment gap without changing the approved TxId rule or the v1 ordinary spend template.
 
 ## Recommended encoding
 
@@ -63,6 +63,6 @@ Publish exact full coinbase serialization, unsigned serialization, TxId, AuthId,
 
 This is part of the v1 coinbase format and must be frozen before mining activation. The 26-byte commitment script counts toward the existing locking-script, transaction, and block byte limits. The final network resource profile must explicitly accommodate it. The format does not change ordinary transaction signing, TxId/AuthId domains, or the exact genesis coinbase.
 
-## Owner decision requested
+## Approval status
 
-Approve or reject the dedicated second zero-value OP_RETURN output and the exact 26-byte encoding/counter rules above. This is a proposal only; no production code or consensus profile has been changed.
+The project owner approved the dedicated second zero-value OP_RETURN output and the exact 26-byte encoding/counter rules on 2026-12-19. This document records the normative v1 decision. Production code, independent vectors, and final resource-limit values remain outstanding.
