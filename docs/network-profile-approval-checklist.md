@@ -10,7 +10,8 @@ Use the linked decision records for technical detail. Resolve these grouped deci
 - [x] Assign three distinct fixed 16-byte transaction-signature network IDs and distinct 4-byte P2P magic values (owner-approved 2026-12-19; exact constants and one-time derivation are in `network-id-assignment-record.md`).
 - [ ] Bind each approved network ID and magic to its canonical genesis identifier, profile version, and activation policy; publish independent positive/negative cross-network signing and handshake vectors.
 - [x] Zero spendable genesis allocation approved for mainnet, testnet, and regtest; genesis adds zero to cumulative subsidy issuance and the ordinary 50 SPND initial subsidy begins at height 1.
-- [ ] Approve each genesis header, timestamp, nonce, exact coinbase encoding/transaction set, and reproducible genesis hash.
+- [x] Genesis transaction structure approved: exactly one coinbase transaction with one zero-value provably unspendable output and no additional transactions; exact script bytes remain pending v1 script rules.
+- [ ] Finalize canonical coinbase serialization and unspendable script bytes; approve each genesis header, timestamp, nonce, and reproducible genesis hash.
 - [ ] Verify genesis and cross-network signing vectors independently.
 
 Decision records: `network-id-assignment-record.md`, `genesis-profile-decision-record.md`.
