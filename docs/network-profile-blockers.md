@@ -21,7 +21,7 @@
 
 ## Proposed v1 format
 
-A concrete owner-approval proposal is documented in [`v1-coinbase-extra-nonce-approval-proposal.md`](v1-coinbase-extra-nonce-approval-proposal.md). It uses a dedicated second zero-value OP_RETURN output to commit a node-owned 64-bit extra nonce into the unsigned TxId/Merkle path. This remains a proposal, not an approved consensus rule.
+The owner-approved v1 rule is documented in [`v1-coinbase-extra-nonce-approval-proposal.md`](v1-coinbase-extra-nonce-approval-proposal.md): output 1 is a zero-value 26-byte OP_RETURN commitment (`6a18` + `SPND/CBExtra/v1\0` + little-endian u64); node-owned checked counter and immutable jobs; checked rollover after header nonce exhaustion; no wrap; restart invalidates prior jobs. Implementation, independent vectors, and resource-limit calibration remain open.
 
 ## Transaction spend-template decision
 
