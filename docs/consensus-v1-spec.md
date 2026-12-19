@@ -45,7 +45,7 @@ This identifies the block-ID rule, not the complete RandomX consensus profile. T
 
 A header target MUST be nonzero, MUST NOT exceed the network proof-of-work limit, and MUST equal the independently calculated expected target for the candidate height and exact parent branch. A miner-supplied target is never authoritative.
 
-The proposed initial target is the network proof-of-work limit. The current proposal for that limit is the maximum unsigned 256-bit value, encoded as 32 bytes of `0xff` (`2^256 - 1`). This is a proposal for an initial development/network profile, not a mainnet security recommendation: at this value every possible 256-bit RandomX digest satisfies the `digest <= target` comparison, so the initial target provides no effective proof-of-work filtering. Do not activate a public network with this initial target without an explicit security review and a separately approved launch difficulty. The numeric limit and complete retarget-boundary semantics remain subject to the launch gates in Section 11.
+The proposed initial target is the network proof-of-work limit. The current proposal for that limit is the maximum unsigned 256-bit value, encoded as 32 bytes of `0xff` (`2^256 - 1`). This is a proposal for an initial development/network profile, not a mainnet security recommendation: at this value every possible 256-bit RandomX digest satisfies the `digest <= target` comparison, so the initial target provides no effective proof-of-work filtering. Do not activate a public network with this initial target without an explicit security review and a separately approved launch difficulty. The numeric limit remains subject to the launch gates in Section 11.2; the retarget-boundary semantics are specified normatively in Section 11.2.
 
 ## 3. Transaction identifiers and Merkle commitment
 
@@ -189,7 +189,7 @@ A reorganization MUST disconnect the old branch and connect the new branch using
 
 ### 11.2 Parameters not settled by the ten approvals
 
-#### Retarget sampling decision record (not yet approved)
+#### Approved retarget sampling convention
 
 The approved v1 difficulty profile uses Option A, the Bitcoin-style boundary convention:
 
