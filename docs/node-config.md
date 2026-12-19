@@ -22,7 +22,19 @@ values, and invalid combinations return typed errors. Both parsing paths
 validate the resulting configuration.
 
 
-`NodeConfig::from_config_and_args` loads config text first, then applies operational CLI options as overrides and validates the combined settings. `NodeConfig::from_config_path_and_args` provides the same behavior while reading UTF-8 config from disk; file-read failures are returned as `ConfigFileReadError`.\n\n`NodeConfig::from_process_args` is the process-facing parser. It accepts one `--config PATH` option anywhere among the arguments and routes remaining flags through the operational parser. Repeating `--config` is rejected with `DuplicateConfigPath`. If `--config` is omitted, settings start from defaults. For example:\n\n```rust\nlet config = NodeConfig::from_process_args([\n    "--config", "node.conf",\n    "--listen", "127.0.0.1:19000",\n    "--max-peers", "12",\n])?;\n```\n\nConfig keys are overridden by corresponding CLI flags. Supported operational flags are `--listen`, `--max-peers`, `--poll-ms`, and `--max-outbound`.
+`NodeConfig::from_config_and_args` loads config text first, then applies operational CLI options as overrides and validates the combined settings. `NodeConfig::from_config_path_and_args` provides the same behavior while reading UTF-8 config from disk; file-read failures are returned as `ConfigFileReadError`.
+
+`NodeConfig::from_process_args` is the process-facing parser. It accepts one `--config PATH` option anywhere among the arguments and routes remaining flags through the operational parser. Repeating `--config` is rejected with `DuplicateConfigPath`. If `--config` is omitted, settings start from defaults. For example:
+
+```rust
+let config = NodeConfig::from_process_args([
+    "--config", "node.conf",
+    "--listen", "127.0.0.1:19000",
+    "--max-peers", "12",
+])?;
+```
+
+Config keys are overridden by corresponding CLI flags. Supported operational flags are `--listen`, `--max-peers`, `--poll-ms`, and `--max-outbound`.
 
 `NodeConfig::bind_listener` binds the configured address and sets the returned
 TCP listener to nonblocking mode. The caller owns that listener and passes
