@@ -57,6 +57,9 @@ For an efficient next pass, benchmark the seven consensus limits as one coordina
 
 ## Hard blockers before freezing a profile
 
+- Canonical genesis manifest format is approved: `networks/<network>/genesis-v1.json`, deterministic version-1 JSON with strict encoding, explicit unresolved fields for drafts, and fail-closed production loading. Manifests have not yet been created or independently verified.
+
+
 1. Bind the owner-approved network IDs and P2P magic values to each canonical genesis/profile, and publish cross-implementation positive and cross-network-negative signing/handshake vectors using `docs/network-id-assignment-record.md`.
 2. Approve the complete difficulty boundary decision as one package using `docs/difficulty-retarget-proposal.md`: first retarget candidate height, later boundaries, sampled endpoints, timespan denominator, early-chain behavior, and clamp/rounding.
 3. Approve the complete RandomX profile using `docs/randomx-profile-decision-record.md`: upstream release/commit, build constraints, light/full-mode equivalence, key derivation and ancestor schedule, failure behavior, and cross-platform known-answer vectors.
