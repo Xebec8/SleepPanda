@@ -3947,8 +3947,7 @@ mod tests {
         assert_eq!(plan.common_ancestor, genesis.hash);
         assert_eq!(plan.disconnect, vec![active_tip]);
         assert_eq!(plan.connect, vec![side.block_hash, connected.block_hash]);
-        assert_eq!(sequence, 1);
-        assert_eq!(node.active_tip().hash, connected.block_hash);
+        // The active block admission is sequence 1; the atomic reorganization\n        // is the second durable chainstate transition.\n        assert_eq!(sequence, 2);\n        assert_eq!(node.active_tip().hash, connected.block_hash);
         assert_eq!(node.active_tip().height, 2);
         fs::remove_dir_all(root).unwrap();
     }
