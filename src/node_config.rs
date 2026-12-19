@@ -76,25 +76,44 @@ mod tests {
 
     #[test]
     fn rejects_zero_peer_limit() {
-        let config = NodeConfig { max_peers: 0, ..NodeConfig::default() };
+        let config = NodeConfig {
+            max_peers: 0,
+            ..NodeConfig::default()
+        };
         assert_eq!(config.validate(), Err(NodeConfigError::ZeroMaxPeers));
     }
 
     #[test]
     fn rejects_zero_poll_interval() {
-        let config = NodeConfig { poll_interval: Duration::ZERO, ..NodeConfig::default() };
+        let config = NodeConfig {
+            poll_interval: Duration::ZERO,
+            ..NodeConfig::default()
+        };
         assert_eq!(config.validate(), Err(NodeConfigError::ZeroPollInterval));
     }
 
     #[test]
     fn rejects_zero_outbound_attempts() {
-        let config = NodeConfig { max_outbound_attempts: 0, ..NodeConfig::default() };
-        assert_eq!(config.validate(), Err(NodeConfigError::ZeroOutboundAttempts));
+        let config = NodeConfig {
+            max_outbound_attempts: 0,
+            ..NodeConfig::default()
+        };
+        assert_eq!(
+            config.validate(),
+            Err(NodeConfigError::ZeroOutboundAttempts)
+        );
     }
 
     #[test]
     fn outbound_limit_cannot_exceed_peer_limit() {
-        let config = NodeConfig { max_peers: 4, max_outbound_attempts: 5, ..NodeConfig::default() };
-        assert_eq!(config.validate(), Err(NodeConfigError::OutboundAttemptsExceedPeerLimit));
+        let config = NodeConfig {
+            max_peers: 4,
+            max_outbound_attempts: 5,
+            ..NodeConfig::default()
+        };
+        assert_eq!(
+            config.validate(),
+            Err(NodeConfigError::OutboundAttemptsExceedPeerLimit)
+        );
     }
 }
