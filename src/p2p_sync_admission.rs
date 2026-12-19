@@ -36,7 +36,6 @@ pub struct BlockAdmission {
     pub reorganization: Option<crate::reorganization::ReorganizationPlan>,
 }
 
-
 /// Errors while loading the stored block bodies needed for pool reconciliation.
 #[derive(Debug)]
 pub enum MempoolReconciliationError {
@@ -58,29 +57,30 @@ pub fn admit_decoded_block<E: PowEngine>(
     transactions: &[Transaction],
     adjusted_time: u64,
 ) -> Result<BlockAdmission, NodeChainstateError<Infallible>> {
-    let mut outcome = match chainstate.accept_block(engine, &block.header, transactions, adjusted_time) {
-        Ok((connected, _journal_sequence)) => BlockAdmission {
-            block_hash: connected.block_hash,
-            height: connected.height,
-            kind: BlockAdmissionKind::ActiveTip,
-            reorganization: None,
-        },
-        Err(NodeChainstateError::CandidateDoesNotExtendActiveTip) => {
-            let connected = chainstate.accept_side_branch_block(
-                engine,
-                &block.header,
-                transactions,
-                adjusted_time,
-            )?;
-            BlockAdmission {
+    let mut outcome =
+        match chainstate.accept_block(engine, &block.header, transactions, adjusted_time) {
+            Ok((connected, _journal_sequence)) => BlockAdmission {
                 block_hash: connected.block_hash,
                 height: connected.height,
-                kind: BlockAdmissionKind::SideBranch,
+                kind: BlockAdmissionKind::ActiveTip,
                 reorganization: None,
+            },
+            Err(NodeChainstateError::CandidateDoesNotExtendActiveTip) => {
+                let connected = chainstate.accept_side_branch_block(
+                    engine,
+                    &block.header,
+                    transactions,
+                    adjusted_time,
+                )?;
+                BlockAdmission {
+                    block_hash: connected.block_hash,
+                    height: connected.height,
+                    kind: BlockAdmissionKind::SideBranch,
+                    reorganization: None,
+                }
             }
-        }
-        Err(error) => return Err(error),
-    };
+            Err(error) => return Err(error),
+        };
 
     if let Some((plan, _journal_sequence)) =
         chainstate.reorganize_to_best_work_tip(engine, adjusted_time)?
@@ -106,18 +106,15 @@ pub fn reconcile_mempool_after_admission(
     disconnected_transactions: impl IntoIterator<Item = Transaction>,
 ) -> Result<Vec<[u8; 32]>, TransactionHashError> {
     match kind {
-        BlockAdmissionKind::ActiveTip => mempool.reconcile_active_block_transactions(
-            chainstate,
-            newly_connected_transactions,
-        ),
-        BlockAdmissionKind::Reorganized => Ok(mempool.reconcile_reorganization(
-            chainstate,
-            disconnected_transactions,
-        )),
+        BlockAdmissionKind::ActiveTip => {
+            mempool.reconcile_active_block_transactions(chainstate, newly_connected_transactions)
+        }
+        BlockAdmissionKind::Reorganized => {
+            Ok(mempool.reconcile_reorganization(chainstate, disconnected_transactions))
+        }
         BlockAdmissionKind::SideBranch => Ok(Vec::new()),
     }
 }
-
 
 /// Reconcile the pool directly from a block-admission result.
 ////
@@ -136,9 +133,10 @@ pub fn reconcile_mempool_for_admission(
             .map_err(MempoolReconciliationError::TransactionIds),
         BlockAdmissionKind::SideBranch => Ok(Vec::new()),
         BlockAdmissionKind::Reorganized => {
-            let plan = admission.reorganization.as_ref().ok_or(
-                MempoolReconciliationError::MissingReorganizationPlan,
-            )?;
+            let plan = admission
+                .reorganization
+                .as_ref()
+                .ok_or(MempoolReconciliationError::MissingReorganizationPlan)?;
             reconcile_mempool_for_reorganization(chainstate, mempool, plan)
         }
     }
@@ -166,10 +164,12 @@ pub fn reconcile_mempool_for_reorganization(
     let mut dropped = mempool.reconcile_reorganization(chainstate, disconnected);
     let confirmed_ids = connected
         .iter()
-        .map(|transaction| crate::transaction_hash::transaction_id(
-            transaction,
-            chainstate.validation_params().transaction_limits,
-        ))
+        .map(|transaction| {
+            crate::transaction_hash::transaction_id(
+                transaction,
+                chainstate.validation_params().transaction_limits,
+            )
+        })
         .collect::<Result<Vec<_>, _>>()
         .map_err(MempoolReconciliationError::TransactionIds)?;
     dropped.extend(mempool.reconcile_active_block(chainstate, &confirmed_ids));
@@ -214,7 +214,6 @@ pub fn admit_decoded_batch<E: PowEngine>(
     Ok(outcomes)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::validate_batch_cardinality;
@@ -225,8 +224,7 @@ mod tests {
     fn validates_batch_cardinality_across_small_count_matrix() {
         for block_count in 0..=8 {
             for transaction_batch_count in 0..=8 {
-                let result =
-                    validate_batch_cardinality(block_count, transaction_batch_count);
+                let result = validate_batch_cardinality(block_count, transaction_batch_count);
                 if block_count == transaction_batch_count {
                     assert!(
                         result.is_ok(),
