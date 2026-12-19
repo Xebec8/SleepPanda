@@ -33,8 +33,8 @@ not relay.
 It encodes the bounded transaction message before mutating the mempool, then
 admits the transaction and queues it to established peers other than the
 origin. Its result contains the transaction ID and a per-peer relay report.
-Queue-capacity failures after admission are reported in that result; they do
-not disguise the successful mempool admission as a failed operation. Relay
+Per-peer queue failures after admission are preserved in the relay report;
+they do not disguise the successful mempool admission as a failed operation. Relay
 suppression is tracked per transaction and destination peer in a bounded,
 runtime-local cache: peers that accepted a queue entry are not sent the same
 announcement again, while peers whose queues rejected it remain eligible for
