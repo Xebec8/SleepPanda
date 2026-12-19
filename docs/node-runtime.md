@@ -79,17 +79,20 @@ write-queue failure.
 
 ## Pending transaction requests
 
-The new `p2p_tx_requests::PendingTransactionRequests` utility provides a
-bounded, transport-independent ledger for outstanding peer/transaction-ID
-requests. Callers record IDs only after the corresponding GetData message is
-successfully queued, complete an entry when that peer supplies the transaction,
-remove all entries when a peer disconnects, and expire entries using the
-application's chosen timeout. Expired entries are returned with their peer IDs
-so the event loop can choose a retry peer or apply a backoff policy. Capacity
-is explicit, duplicate requests do not refresh their original deadline, and
-the tracker does not silently evict live requests. It is not yet owned by
-`NodeRuntime`; wiring it into request dispatch and transaction response
-handling remains application integration work.
+The new `NodeRuntime` owns a bounded
+`p2p_tx_requests::PendingTransactionRequests` ledger for outstanding
+peer/transaction-ID requests. `request_missing_transactions` limits new
+GetData requests to available tracker capacity and records IDs only after the
+message is successfully queued. When a Transaction response is decoded and
+admitted, all outstanding requests for that transaction ID are completed,
+even if a different peer supplied the body. `expire_transaction_requests`
+returns timed-out entries with their source peer IDs so the event loop can
+choose an alternate peer or apply a backoff policy. Duplicate requests to the
+same peer do not refresh their original deadline, and the tracker does not
+silently evict live requests. `expire_peers` also removes requests associated
+with peers it closes; applications that close peers through another path must
+call `remove_peer_transaction_requests` themselves. The timeout value,
+retry selection, and backoff remain application policy.
 
 These methods provide the inventory comparison and request/response
 primitives, but request scheduling, timeout/retry policy, and full peer mempool
