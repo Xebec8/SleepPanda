@@ -4753,8 +4753,14 @@ mod tests {
         let mut receiver = mempool_test_node(&receiver_root);
         let genesis = *source.active_tip();
         assert_eq!(*receiver.active_tip(), genesis);
-        source.block_store.put_block(&genesis.hash, &genesis_block(), limits()).unwrap();
-        receiver.block_store.put_block(&genesis.hash, &genesis_block(), limits()).unwrap();
+        source
+            .block_store
+            .put_block(&genesis.hash, &genesis_block(), limits())
+            .unwrap();
+        receiver
+            .block_store
+            .put_block(&genesis.hash, &genesis_block(), limits())
+            .unwrap();
 
         let coinbase = |lock_time| Transaction {
             version: 1,
@@ -4769,52 +4775,73 @@ mod tests {
             }],
             lock_time,
         };
-        let make_header = |parent: [u8; 32], tx: &Transaction, timestamp: u64, nonce: u64| {
-            BlockHeader {
+        let make_header =
+            |parent: [u8; 32], tx: &Transaction, timestamp: u64, nonce: u64| BlockHeader {
                 version: 1,
                 previous_block_hash: parent,
-                transaction_merkle_root: transaction_merkle_root(&[
-                    transaction_id(tx, validation().transaction_limits).unwrap(),
-                ])
+                transaction_merkle_root: transaction_merkle_root(&[transaction_id(
+                    tx,
+                    validation().transaction_limits,
+                )
+                .unwrap()])
                 .unwrap(),
                 timestamp,
                 target: [0xff; 32],
                 nonce,
-            }
-        };
+            };
 
         // The source node builds a two-block branch from the shared genesis.
         let source_first_tx = coinbase(101);
         let source_first = make_header(genesis.hash, &source_first_tx, genesis.timestamp + 1, 1);
         let first_connected = source
-            .accept_block(&NoncePow, &source_first, &[source_first_tx.clone()], source_first.timestamp)
-            .unwrap().0;
+            .accept_block(
+                &NoncePow,
+                &source_first,
+                &[source_first_tx.clone()],
+                source_first.timestamp,
+            )
+            .unwrap()
+            .0;
         let source_second_tx = coinbase(102);
-        let source_second = make_header(first_connected.block_hash, &source_second_tx, source_first.timestamp + 1, 2);
+        let source_second = make_header(
+            first_connected.block_hash,
+            &source_second_tx,
+            source_first.timestamp + 1,
+            2,
+        );
         source
-            .accept_block(&NoncePow, &source_second, &[source_second_tx.clone()], source_second.timestamp)
+            .accept_block(
+                &NoncePow,
+                &source_second,
+                &[source_second_tx.clone()],
+                source_second.timestamp,
+            )
             .unwrap();
 
         // The receiver independently mines a competing one-block branch.
         let receiver_tx = coinbase(201);
         let receiver_header = make_header(genesis.hash, &receiver_tx, genesis.timestamp + 2, 3);
         receiver
-            .accept_block(&NoncePow, &receiver_header, &[receiver_tx], receiver_header.timestamp)
+            .accept_block(
+                &NoncePow,
+                &receiver_header,
+                &[receiver_tx],
+                receiver_header.timestamp,
+            )
             .unwrap();
         let receiver_fork_tip = receiver.active_tip().hash;
 
         // Simulate the ordered block batch received from the source peer.
-        let (accepted, reorganization) =
-            crate::block_sync::accept_side_branch_batch_and_reorganize(
-                &mut receiver,
-                &NoncePow,
-                &[
-                    (&source_first, &[source_first_tx][..]),
-                    (&source_second, &[source_second_tx][..]),
-                ],
-                source_second.timestamp,
-            )
-            .unwrap();
+        let (accepted, reorganization) = crate::block_sync::accept_side_branch_batch_and_reorganize(
+            &mut receiver,
+            &NoncePow,
+            &[
+                (&source_first, &[source_first_tx][..]),
+                (&source_second, &[source_second_tx][..]),
+            ],
+            source_second.timestamp,
+        )
+        .unwrap();
 
         assert_eq!(accepted.len(), 2);
         let (plan, _) = reorganization.expect("the two-block peer branch has greater work");
