@@ -40,6 +40,7 @@ pub mod p2p_session;
 pub mod p2p_sync_admission;
 pub mod p2p_tcp;
 pub mod p2p_transport;
+pub mod p2p_tx_requests;
 pub mod p2p_write_queue;
 pub mod pow;
 pub mod pow_engine;
