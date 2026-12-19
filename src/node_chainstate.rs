@@ -15,7 +15,9 @@ use std::path::{Path, PathBuf};
 
 use crate::block::{Block, BlockEncodingLimits};
 use crate::block_index::{BranchBlockIndex, IndexedBlock};
-use crate::block_recovery::{recover_validated_chainstate_from_journal_with_recovery_limits, BlockRecoveryError};
+use crate::block_recovery::{
+    recover_validated_chainstate_from_journal_with_recovery_limits, BlockRecoveryError,
+};
 use crate::block_store::{BlockStore, BlockStoreRecoveryLimits};
 use crate::block_validation::{
     validate_and_connect_block, validate_store_and_commit_block, BlockValidationError,
@@ -54,7 +56,10 @@ pub enum NodeChainstateError<E> {
     Recovery(BlockRecoveryError<E>),
     Validation(BlockValidationError),
     CandidateDoesNotExtendActiveTip,
-    DecodedBatchLengthMismatch { block_count: usize, transaction_batch_count: usize },
+    DecodedBatchLengthMismatch {
+        block_count: usize,
+        transaction_batch_count: usize,
+    },
     ActiveTipMissingAfterCommit,
     Reorganization(ReorganizationCommitError<UtxoStoreError, ReorganizationBlockError>),
     ReorganizationStoreLock(crate::block_store::BlockStoreIoError),
@@ -231,9 +236,13 @@ impl NodeChainstate {
             NodeChainstateError::CandidateDoesNotExtendActiveTip => {
                 NodeChainstateError::CandidateDoesNotExtendActiveTip
             }
-            NodeChainstateError::DecodedBatchLengthMismatch { block_count, transaction_batch_count } => {
-                NodeChainstateError::DecodedBatchLengthMismatch { block_count, transaction_batch_count }
-            }
+            NodeChainstateError::DecodedBatchLengthMismatch {
+                block_count,
+                transaction_batch_count,
+            } => NodeChainstateError::DecodedBatchLengthMismatch {
+                block_count,
+                transaction_batch_count,
+            },
             NodeChainstateError::ActiveTipMissingAfterCommit => {
                 NodeChainstateError::ActiveTipMissingAfterCommit
             }
@@ -802,10 +811,16 @@ mod tests {
         let store = BlockStore::open(root.join("blocks")).unwrap();
         let journal = root.join("chainstate.wal");
         let genesis = [7; 32];
-        store.put_block(&genesis, &genesis_block(), limits()).unwrap();
+        store
+            .put_block(&genesis, &genesis_block(), limits())
+            .unwrap();
         ChainstateJournal::initialize_v2_checkpoint(
             &journal,
-            ChainTip { height: 0, hash: genesis, cumulative_subsidy_issued: 0 },
+            ChainTip {
+                height: 0,
+                hash: genesis,
+                cumulative_subsidy_issued: 0,
+            },
             &UtxoSet::new(),
         )
         .unwrap();
@@ -3898,7 +3913,9 @@ mod tests {
         let root = root();
         let mut node = mempool_test_node(&root);
         let genesis = *node.active_tip();
-        node.block_store.put_block(&genesis.hash, &genesis_block(), limits()).unwrap();
+        node.block_store
+            .put_block(&genesis.hash, &genesis_block(), limits())
+            .unwrap();
 
         let coinbase = |lock_time| Transaction {
             version: 1,
@@ -3907,15 +3924,21 @@ mod tests {
                 unlocking_data: vec![],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput { value: 500_000_000, locking_script: vec![0x51] }],
+            outputs: vec![TxOutput {
+                value: 500_000_000,
+                locking_script: vec![0x51],
+            }],
             lock_time,
         };
         let header = |parent, tx: &Transaction, timestamp, nonce| BlockHeader {
             version: 1,
             previous_block_hash: parent,
-            transaction_merkle_root: transaction_merkle_root(&[
-                transaction_id(tx, validation().transaction_limits).unwrap()
-            ]).unwrap(),
+            transaction_merkle_root: transaction_merkle_root(&[transaction_id(
+                tx,
+                validation().transaction_limits,
+            )
+            .unwrap()])
+            .unwrap(),
             timestamp,
             target: [0xff; 32],
             nonce,
@@ -3923,24 +3946,31 @@ mod tests {
 
         let active_tx = coinbase(1);
         let active_header = header(genesis.hash, &active_tx, genesis.timestamp + 1, 1);
-        node.accept_block(&NoncePow, &active_header, &[active_tx], active_header.timestamp).unwrap();
+        node.accept_block(
+            &NoncePow,
+            &active_header,
+            &[active_tx],
+            active_header.timestamp,
+        )
+        .unwrap();
         let active_tip = node.active_tip().hash;
 
         let side_tx = coinbase(2);
         let side_header = header(genesis.hash, &side_tx, genesis.timestamp + 2, 2);
-        let side = node.accept_side_branch_block(
-            &NoncePow, &side_header, &[side_tx], side_header.timestamp
-        ).unwrap();
+        let side = node
+            .accept_side_branch_block(&NoncePow, &side_header, &[side_tx], side_header.timestamp)
+            .unwrap();
 
         let extending_tx = coinbase(3);
-        let extending_header = header(
-            side.block_hash, &extending_tx, side_header.timestamp + 1, 3
-        );
-        let (connected, reorganization) =
-            crate::block_sync::accept_side_branch_and_reorganize(
-                &mut node, &NoncePow, &extending_header, &[extending_tx],
-                extending_header.timestamp,
-            ).unwrap();
+        let extending_header = header(side.block_hash, &extending_tx, side_header.timestamp + 1, 3);
+        let (connected, reorganization) = crate::block_sync::accept_side_branch_and_reorganize(
+            &mut node,
+            &NoncePow,
+            &extending_header,
+            &[extending_tx],
+            extending_header.timestamp,
+        )
+        .unwrap();
 
         assert_eq!(connected.block_hash, [3; 32]);
         let (plan, sequence) = reorganization.expect("greater-work branch should reorganize");
@@ -3968,7 +3998,9 @@ mod tests {
         let root = root();
         let mut node = mempool_test_node(&root);
         let genesis = *node.active_tip();
-        node.block_store.put_block(&genesis.hash, &genesis_block(), limits()).unwrap();
+        node.block_store
+            .put_block(&genesis.hash, &genesis_block(), limits())
+            .unwrap();
 
         let invalid_tx = Transaction {
             version: 1,
@@ -3977,7 +4009,10 @@ mod tests {
                 unlocking_data: vec![],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput { value: 500_000_000, locking_script: vec![0x51] }],
+            outputs: vec![TxOutput {
+                value: 500_000_000,
+                locking_script: vec![0x51],
+            }],
             lock_time: 9,
         };
         let invalid_header = BlockHeader {
@@ -3991,10 +4026,17 @@ mod tests {
         };
         let initial_tip = *node.active_tip();
         let result = crate::block_sync::accept_side_branch_and_reorganize(
-            &mut node, &NoncePow, &invalid_header, &[invalid_tx], invalid_header.timestamp,
+            &mut node,
+            &NoncePow,
+            &invalid_header,
+            &[invalid_tx],
+            invalid_header.timestamp,
         );
 
-        assert!(result.is_err(), "malformed side-branch block must be rejected");
+        assert!(
+            result.is_err(),
+            "malformed side-branch block must be rejected"
+        );
         assert_eq!(*node.active_tip(), initial_tip);
         assert!(node.index().get(&[2; 32]).is_none());
         assert!(node.block_store.get_block(&[2; 32], limits()).is_err());
