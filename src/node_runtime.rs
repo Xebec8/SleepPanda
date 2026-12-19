@@ -4,7 +4,7 @@
 //! configuration. The caller must open chainstate using trusted, frozen
 //! network parameters and drive the TCP runtime from its event loop.
 
-use crate::block::{BlockAdmission, BlockEncodingLimits};
+use crate::block::BlockEncodingLimits;
 use crate::block_sync::{BlockBatchRequest, BlockDownloadLimits};
 use crate::mempool::Mempool;
 use crate::node_chainstate::NodeChainstate;
@@ -12,7 +12,6 @@ use crate::p2p_message::PeerMessage;
 use crate::p2p_peer::PeerConnectionState;
 use crate::p2p_runtime::{PeerRuntimeError, PeerTcpRuntime};
 use crate::pow_engine::PowEngine;
-use crate::transaction::Transaction;
 use crate::transaction_hash::TransactionEncodingLimits;
 use std::time::Instant;
 
