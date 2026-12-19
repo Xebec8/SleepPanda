@@ -37,6 +37,10 @@ Queue-capacity or send failures after admission are reported in that result;
 they do not disguise the successful mempool admission as a failed operation.
 The event loop must flush queued writes and decide when to retry failures.
 
+`handle_peer_transaction_message` is the inbound wire-message path: it checks
+that the source is established, decodes the Transaction payload with caller
+limits, then uses the combined admission-and-relay path. The caller remains
+responsible for bounding the outer frame and enforcing peer-level rate limits.
 The lower-level `relay_transaction` method remains available when a caller
 needs to relay a transaction already admitted by another path.
 `PeerMessage::transaction` provides a bounded canonical transaction codec.
