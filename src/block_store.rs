@@ -294,7 +294,9 @@ impl BlockStore {
         let mut total_bytes = 0u64;
         for id in &identifiers {
             let size = fs::metadata(self.block_path(id))?.len();
-            total_bytes = total_bytes.checked_add(size).ok_or(BlockStoreError::LengthOverflow)?;
+            total_bytes = total_bytes
+                .checked_add(size)
+                .ok_or(BlockStoreError::LengthOverflow)?;
             if total_bytes > recovery_limits.max_total_bytes {
                 return Err(BlockStoreError::RecoveryByteLimit.into());
             }
@@ -515,7 +517,6 @@ mod tests {
         ))
     }
 
-
     #[test]
     fn recovery_rejects_aggregate_block_count_and_byte_budget_excess() {
         let path = directory();
@@ -539,7 +540,9 @@ mod tests {
                     max_total_bytes: u64::MAX,
                 },
             ),
-            Err(BlockStoreIoError::Format(BlockStoreError::RecoveryBlockCountLimit))
+            Err(BlockStoreIoError::Format(
+                BlockStoreError::RecoveryBlockCountLimit
+            ))
         ));
 
         let aggregate_size = fs::metadata(store.block_path(&genesis)).unwrap().len()
@@ -553,7 +556,9 @@ mod tests {
                     max_total_bytes: aggregate_size - 1,
                 },
             ),
-            Err(BlockStoreIoError::Format(BlockStoreError::RecoveryByteLimit))
+            Err(BlockStoreIoError::Format(
+                BlockStoreError::RecoveryByteLimit
+            ))
         ));
 
         // Exact boundary passes the aggregate gate and proceeds to decode;
