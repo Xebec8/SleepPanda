@@ -73,21 +73,20 @@ impl Default for PeerMessageLimits {
     fn default() -> Self {
         Self {
             protocol_version: PEER_PROTOCOL_VERSION,
-            max_payload_bytes: crate::p2p_transport::DEFAULT_MAX_FRAME_BYTES
-                - MESSAGE_HEADER_BYTES,
+            max_payload_bytes: crate::p2p_transport::DEFAULT_MAX_FRAME_BYTES - MESSAGE_HEADER_BYTES,
         }
     }
 }
 
 impl PeerMessageLimits {
-    pub fn new(
-        protocol_version: u16,
-        max_payload_bytes: usize,
-    ) -> Result<Self, PeerMessageError> {
+    pub fn new(protocol_version: u16, max_payload_bytes: usize) -> Result<Self, PeerMessageError> {
         if max_payload_bytes == 0 {
             return Err(PeerMessageError::ZeroPayloadLimit);
         }
-        Ok(Self { protocol_version, max_payload_bytes })
+        Ok(Self {
+            protocol_version,
+            max_payload_bytes,
+        })
     }
 
     /// Encode a message envelope. Framing is added by p2p_transport.
@@ -132,7 +131,6 @@ impl PeerMessageLimits {
     }
 }
 
-
 /// Bounded wire request for a contiguous header batch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GetHeadersPayload {
@@ -148,20 +146,31 @@ pub struct HeadersPayload {
 
 impl GetHeadersPayload {
     pub fn encode(&self) -> Result<Vec<u8>, PeerMessageError> {
-        if self.locator.is_empty() || self.locator.len() > MAX_WIRE_LOCATOR_ENTRIES
-            || self.max_headers == 0 || self.max_headers as usize > MAX_WIRE_HEADERS
-            || self.locator.iter().enumerate().any(|(position, hash)| self.locator[..position].contains(hash)) {
+        if self.locator.is_empty()
+            || self.locator.len() > MAX_WIRE_LOCATOR_ENTRIES
+            || self.max_headers == 0
+            || self.max_headers as usize > MAX_WIRE_HEADERS
+            || self
+                .locator
+                .iter()
+                .enumerate()
+                .any(|(position, hash)| self.locator[..position].contains(hash))
+        {
             return Err(PeerMessageError::InvalidSyncPayload);
         }
         let mut out = Vec::with_capacity(4 + self.locator.len() * 32);
         out.extend_from_slice(&(self.locator.len() as u16).to_le_bytes());
-        for hash in &self.locator { out.extend_from_slice(hash); }
+        for hash in &self.locator {
+            out.extend_from_slice(hash);
+        }
         out.extend_from_slice(&self.max_headers.to_le_bytes());
         Ok(out)
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, PeerMessageError> {
-        if bytes.len() < 4 { return Err(PeerMessageError::InvalidSyncPayload); }
+        if bytes.len() < 4 {
+            return Err(PeerMessageError::InvalidSyncPayload);
+        }
         let count = u16::from_le_bytes([bytes[0], bytes[1]]) as usize;
         if count == 0 || count > MAX_WIRE_LOCATOR_ENTRIES || bytes.len() != 4 + count * 32 {
             return Err(PeerMessageError::InvalidSyncPayload);
@@ -172,7 +181,11 @@ impl GetHeadersPayload {
             hash.copy_from_slice(chunk);
             locator.push(hash);
         }
-        if locator.iter().enumerate().any(|(position, hash)| locator[..position].contains(hash)) {
+        if locator
+            .iter()
+            .enumerate()
+            .any(|(position, hash)| locator[..position].contains(hash))
+        {
             return Err(PeerMessageError::InvalidSyncPayload);
         }
         let offset = 2 + count * 32;
@@ -180,7 +193,10 @@ impl GetHeadersPayload {
         if max_headers == 0 || max_headers as usize > MAX_WIRE_HEADERS {
             return Err(PeerMessageError::InvalidSyncPayload);
         }
-        Ok(Self { locator, max_headers })
+        Ok(Self {
+            locator,
+            max_headers,
+        })
     }
 }
 
@@ -190,12 +206,17 @@ impl PeerMessage {
         request: &crate::p2p_getblocks::GetBlocksPayload,
     ) -> Result<Self, PeerMessageError> {
         let payload = request.encode().map_err(|error| match error {
-            crate::p2p_getblocks::GetBlocksPayloadError::InvalidPayload =>
-                PeerMessageError::InvalidBlockRequestPayload,
-            crate::p2p_getblocks::GetBlocksPayloadError::TooManyBlockIds =>
-                PeerMessageError::TooManyBlockRequestIds,
+            crate::p2p_getblocks::GetBlocksPayloadError::InvalidPayload => {
+                PeerMessageError::InvalidBlockRequestPayload
+            }
+            crate::p2p_getblocks::GetBlocksPayloadError::TooManyBlockIds => {
+                PeerMessageError::TooManyBlockRequestIds
+            }
         })?;
-        Ok(Self { kind: PeerMessageKind::GetBlocks, payload })
+        Ok(Self {
+            kind: PeerMessageKind::GetBlocks,
+            payload,
+        })
     }
 
     /// Decode a GetBlocks envelope into a typed request, rejecting other kinds.
@@ -206,39 +227,54 @@ impl PeerMessage {
             return Err(PeerMessageError::InvalidBlockRequestPayload);
         }
         crate::p2p_getblocks::GetBlocksPayload::decode(&self.payload).map_err(|error| match error {
-            crate::p2p_getblocks::GetBlocksPayloadError::InvalidPayload =>
-                PeerMessageError::InvalidBlockRequestPayload,
-            crate::p2p_getblocks::GetBlocksPayloadError::TooManyBlockIds =>
-                PeerMessageError::TooManyBlockRequestIds,
+            crate::p2p_getblocks::GetBlocksPayloadError::InvalidPayload => {
+                PeerMessageError::InvalidBlockRequestPayload
+            }
+            crate::p2p_getblocks::GetBlocksPayloadError::TooManyBlockIds => {
+                PeerMessageError::TooManyBlockRequestIds
+            }
         })
     }
 }
 
-
 impl PeerMessage {
     /// Construct a Blocks envelope from a bounded typed body response.
-    pub fn blocks(response: &crate::p2p_blocks::BlocksPayload, max_response_bytes: usize)
-        -> Result<Self, PeerMessageError>
-    {
-        let payload = response.encode(max_response_bytes).map_err(|error| match error {
-            crate::p2p_blocks::BlocksPayloadError::TooManyBlocks => PeerMessageError::BlocksPayloadTooLarge,
-            crate::p2p_blocks::BlocksPayloadError::PayloadTooLarge => PeerMessageError::BlocksPayloadTooLarge,
-            _ => PeerMessageError::InvalidBlocksPayload,
-        })?;
-        Ok(Self { kind: PeerMessageKind::Blocks, payload })
+    pub fn blocks(
+        response: &crate::p2p_blocks::BlocksPayload,
+        max_response_bytes: usize,
+    ) -> Result<Self, PeerMessageError> {
+        let payload = response
+            .encode(max_response_bytes)
+            .map_err(|error| match error {
+                crate::p2p_blocks::BlocksPayloadError::TooManyBlocks => {
+                    PeerMessageError::BlocksPayloadTooLarge
+                }
+                crate::p2p_blocks::BlocksPayloadError::PayloadTooLarge => {
+                    PeerMessageError::BlocksPayloadTooLarge
+                }
+                _ => PeerMessageError::InvalidBlocksPayload,
+            })?;
+        Ok(Self {
+            kind: PeerMessageKind::Blocks,
+            payload,
+        })
     }
 
     /// Decode a Blocks envelope into typed block IDs and serialized bodies.
-    pub fn decode_blocks(&self, max_response_bytes: usize, max_block_bytes: usize)
-        -> Result<crate::p2p_blocks::BlocksPayload, PeerMessageError>
-    {
+    pub fn decode_blocks(
+        &self,
+        max_response_bytes: usize,
+        max_block_bytes: usize,
+    ) -> Result<crate::p2p_blocks::BlocksPayload, PeerMessageError> {
         if self.kind != PeerMessageKind::Blocks {
             return Err(PeerMessageError::InvalidBlocksPayload);
         }
         crate::p2p_blocks::BlocksPayload::decode(&self.payload, max_response_bytes, max_block_bytes)
             .map_err(|error| match error {
                 crate::p2p_blocks::BlocksPayloadError::TooManyBlocks
-                | crate::p2p_blocks::BlocksPayloadError::PayloadTooLarge => PeerMessageError::BlocksPayloadTooLarge,
+                | crate::p2p_blocks::BlocksPayloadError::PayloadTooLarge => {
+                    PeerMessageError::BlocksPayloadTooLarge
+                }
                 _ => PeerMessageError::InvalidBlocksPayload,
             })
     }
@@ -269,22 +305,36 @@ impl HeadersPayload {
         }
         let mut out = Vec::with_capacity(2 + self.headers.len() * crate::header::BLOCK_HEADER_SIZE);
         out.extend_from_slice(&(self.headers.len() as u16).to_le_bytes());
-        for header in &self.headers { out.extend_from_slice(&header.serialize()); }
+        for header in &self.headers {
+            out.extend_from_slice(&header.serialize());
+        }
         Ok(out)
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, PeerMessageError> {
-        if bytes.len() < 2 { return Err(PeerMessageError::InvalidSyncPayload); }
+        if bytes.len() < 2 {
+            return Err(PeerMessageError::InvalidSyncPayload);
+        }
         let count = u16::from_le_bytes([bytes[0], bytes[1]]) as usize;
-        if count > MAX_WIRE_HEADERS { return Err(PeerMessageError::SyncPayloadTooLarge); }
-        let expected = 2usize.checked_add(count.checked_mul(crate::header::BLOCK_HEADER_SIZE)
-            .ok_or(PeerMessageError::InvalidSyncPayload)?)
+        if count > MAX_WIRE_HEADERS {
+            return Err(PeerMessageError::SyncPayloadTooLarge);
+        }
+        let expected = 2usize
+            .checked_add(
+                count
+                    .checked_mul(crate::header::BLOCK_HEADER_SIZE)
+                    .ok_or(PeerMessageError::InvalidSyncPayload)?,
+            )
             .ok_or(PeerMessageError::InvalidSyncPayload)?;
-        if bytes.len() != expected { return Err(PeerMessageError::InvalidSyncPayload); }
+        if bytes.len() != expected {
+            return Err(PeerMessageError::InvalidSyncPayload);
+        }
         let mut headers = Vec::with_capacity(count);
         for chunk in bytes[2..].chunks_exact(crate::header::BLOCK_HEADER_SIZE) {
-            headers.push(crate::header::BlockHeader::deserialize(chunk)
-                .map_err(|_| PeerMessageError::InvalidSyncPayload)?);
+            headers.push(
+                crate::header::BlockHeader::deserialize(chunk)
+                    .map_err(|_| PeerMessageError::InvalidSyncPayload)?,
+            );
         }
         Ok(Self { headers })
     }
@@ -327,62 +377,103 @@ mod tests {
             kind: PeerMessageKind::Ping,
             payload: vec![1, 2, 3],
         };
-        assert_eq!(limits.encode(&message), Err(PeerMessageError::PayloadTooLarge));
+        assert_eq!(
+            limits.encode(&message),
+            Err(PeerMessageError::PayloadTooLarge)
+        );
         assert_eq!(
             limits.decode(&[1, 0, PeerMessageKind::Ping as u8, 1, 2, 3]),
             Err(PeerMessageError::PayloadTooLarge)
         );
     }
 
-
     #[test]
     fn getheaders_payload_round_trips_and_rejects_invalid_locator() {
-        let payload = GetHeadersPayload { locator: vec![[1; 32], [2; 32]], max_headers: 128 };
-        assert_eq!(GetHeadersPayload::decode(&payload.encode().unwrap()), Ok(payload));
-        assert_eq!(GetHeadersPayload::decode(&[0, 0, 1, 0]), Err(PeerMessageError::InvalidSyncPayload));
+        let payload = GetHeadersPayload {
+            locator: vec![[1; 32], [2; 32]],
+            max_headers: 128,
+        };
+        assert_eq!(
+            GetHeadersPayload::decode(&payload.encode().unwrap()),
+            Ok(payload)
+        );
+        assert_eq!(
+            GetHeadersPayload::decode(&[0, 0, 1, 0]),
+            Err(PeerMessageError::InvalidSyncPayload)
+        );
     }
 
     #[test]
     fn getheaders_rejects_duplicate_locator_hashes_on_encode_and_decode() {
-        let payload = GetHeadersPayload { locator: vec![[4; 32], [4; 32]], max_headers: 8 };
+        let payload = GetHeadersPayload {
+            locator: vec![[4; 32], [4; 32]],
+            max_headers: 8,
+        };
         assert_eq!(payload.encode(), Err(PeerMessageError::InvalidSyncPayload));
         let mut bytes = Vec::new();
         bytes.extend_from_slice(&2u16.to_le_bytes());
         bytes.extend_from_slice(&[4; 32]);
         bytes.extend_from_slice(&[4; 32]);
         bytes.extend_from_slice(&8u16.to_le_bytes());
-        assert_eq!(GetHeadersPayload::decode(&bytes), Err(PeerMessageError::InvalidSyncPayload));
+        assert_eq!(
+            GetHeadersPayload::decode(&bytes),
+            Err(PeerMessageError::InvalidSyncPayload)
+        );
     }
 
     #[test]
     fn headers_payload_round_trips_canonical_headers() {
         let header = crate::header::BlockHeader {
-            version: 1, previous_block_hash: [2; 32], transaction_merkle_root: [3; 32],
-            timestamp: 4, target: [5; 32], nonce: 6,
+            version: 1,
+            previous_block_hash: [2; 32],
+            transaction_merkle_root: [3; 32],
+            timestamp: 4,
+            target: [5; 32],
+            nonce: 6,
         };
-        let payload = HeadersPayload { headers: vec![header] };
-        assert_eq!(HeadersPayload::decode(&payload.encode().unwrap()), Ok(payload));
-        assert_eq!(HeadersPayload::decode(&[1, 0]), Err(PeerMessageError::InvalidSyncPayload));
+        let payload = HeadersPayload {
+            headers: vec![header],
+        };
+        assert_eq!(
+            HeadersPayload::decode(&payload.encode().unwrap()),
+            Ok(payload)
+        );
+        assert_eq!(
+            HeadersPayload::decode(&[1, 0]),
+            Err(PeerMessageError::InvalidSyncPayload)
+        );
     }
 
     #[test]
     fn decoded_headers_validate_contiguous_linkage_before_advancing_locator() {
         let anchor = [1; 32];
         let first = crate::header::BlockHeader {
-            version: 1, previous_block_hash: anchor, transaction_merkle_root: [7; 32],
-            timestamp: 4, target: [5; 32], nonce: 6,
+            version: 1,
+            previous_block_hash: anchor,
+            transaction_merkle_root: [7; 32],
+            timestamp: 4,
+            target: [5; 32],
+            nonce: 6,
         };
         let first_id = [7; 32];
         let second = crate::header::BlockHeader {
-            version: 1, previous_block_hash: first_id, transaction_merkle_root: [11; 32],
-            timestamp: 9, target: [5; 32], nonce: 10,
+            version: 1,
+            previous_block_hash: first_id,
+            transaction_merkle_root: [11; 32],
+            timestamp: 9,
+            target: [5; 32],
+            nonce: 10,
         };
-        let payload = HeadersPayload { headers: vec![first, second] };
-        let next = payload.validate_against(
-            &anchor,
-            &crate::block_sync::HeaderSyncLimits::new(2).unwrap(),
-            |header| header.transaction_merkle_root,
-        ).unwrap();
+        let payload = HeadersPayload {
+            headers: vec![first, second],
+        };
+        let next = payload
+            .validate_against(
+                &anchor,
+                &crate::block_sync::HeaderSyncLimits::new(2).unwrap(),
+                |header| header.transaction_merkle_root,
+            )
+            .unwrap();
         assert_eq!(next, [11; 32]);
 
         let mut malformed = payload.clone();
@@ -399,12 +490,20 @@ mod tests {
 
     #[test]
     fn blocks_message_envelope_round_trips_typed_response() {
-        let response = crate::p2p_blocks::BlocksPayload { blocks: vec![([9; 32], vec![1, 2, 3])] };
+        let response = crate::p2p_blocks::BlocksPayload {
+            blocks: vec![([9; 32], vec![1, 2, 3])],
+        };
         let message = PeerMessage::blocks(&response, 128).unwrap();
         assert_eq!(message.kind, PeerMessageKind::Blocks);
         assert_eq!(message.decode_blocks(128, 16), Ok(response));
-        let wrong_kind = PeerMessage { kind: PeerMessageKind::Ping, payload: message.payload };
-        assert_eq!(wrong_kind.decode_blocks(128, 16), Err(PeerMessageError::InvalidBlocksPayload));
+        let wrong_kind = PeerMessage {
+            kind: PeerMessageKind::Ping,
+            payload: message.payload,
+        };
+        assert_eq!(
+            wrong_kind.decode_blocks(128, 16),
+            Err(PeerMessageError::InvalidBlocksPayload)
+        );
     }
 
     #[test]
