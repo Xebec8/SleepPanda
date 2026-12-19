@@ -29,10 +29,14 @@ validity, authorization, fee calculation, conflict checks, and chain binding
 to `Mempool::admit` using the runtime's current chainstate.
 
 The caller remains responsible for wire decoding, message-size enforcement,
-and peer-level rate limiting. This method only admits locally; it does not
-broadcast or relay transactions to other peers. Relay inventory, duplicate
-suppression across peers, retry/backpressure policy, and peer mempool
-synchronization remain separate work.
+and peer-level rate limiting. `PeerMessage::transaction` provides a bounded
+canonical transaction announcement codec. `relay_transaction` queues that
+announcement to every established peer except the origin, and returns the
+peers whose bounded write queues accepted it separately from peers that
+reported backpressure or another send error. The event loop must flush queued
+writes and decide when to retry failures. This is direct transaction relay,
+not inventory-based gossip: duplicate suppression, announcement deduplication,
+and peer mempool synchronization remain separate work.
 
 ## Lifecycle and remaining application work
 
