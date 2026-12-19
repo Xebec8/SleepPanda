@@ -30,6 +30,7 @@ pub enum NodeRuntimeError {
     Admission(crate::p2p_sync_admission::BatchAdmissionError),
     TransactionAdmission(MempoolError),
     TransactionMessage(crate::p2p_message::PeerMessageError),
+    UnsupportedApplicationMessage,
 }
 
 /// Outcome of queuing a transaction announcement to established peers.
@@ -68,6 +69,14 @@ pub struct GetDataServeReport {
     pub not_queued_transaction_ids: Vec<[u8; 32]>,
     pub bytes_queued: usize,
     pub queue_error: Option<PeerRuntimeError>,
+}
+
+/// Result of dispatching a supported transaction-sync application message.
+#[derive(Debug)]
+pub enum PeerApplicationMessageOutcome {
+    Transaction(TransactionAdmissionRelayOutcome),
+    Inventory(InventoryRequestReport),
+    GetData(GetDataServeReport),
 }
 
 /// The in-process integration point for the network-facing node services.
@@ -266,6 +275,59 @@ impl<E: PowEngine> NodeRuntime<E> {
             .decode_transaction(transaction_limits)
             .map_err(NodeRuntimeError::TransactionMessage)?;
         self.admit_peer_transaction_and_relay(peer_id, transaction, max_transaction_bytes)
+    }
+
+    /// Dispatch a decoded application envelope for transaction synchronization.
+    ///
+    /// Transaction, Inventory, and GetData messages are routed to their bounded
+    /// admission/relay or request/response paths. Handshake, block-sync, and
+    /// control messages are intentionally left to their respective handlers.
+    /// The caller must enforce outer frame limits and peer-level rate limits.
+    #[allow(clippy::too_many_arguments)]
+    pub fn handle_peer_application_message(
+        &mut self,
+        peer_id: u64,
+        message: &PeerMessage,
+        transaction_limits: TransactionEncodingLimits,
+        max_transaction_bytes: usize,
+        max_request_entries: usize,
+        max_response_bytes: usize,
+    ) -> Result<PeerApplicationMessageOutcome, NodeRuntimeError> {
+        let peer = self
+            .peers
+            .peer_manager()
+            .get(peer_id)
+            .ok_or(NodeRuntimeError::UnknownPeer)?;
+        if peer.state() != PeerConnectionState::Established {
+            return Err(NodeRuntimeError::PeerNotEstablished);
+        }
+
+        match message.kind {
+            crate::p2p_message::PeerMessageKind::Transaction => self
+                .handle_peer_transaction_message(
+                    peer_id,
+                    message,
+                    transaction_limits,
+                    max_transaction_bytes,
+                )
+                .map(PeerApplicationMessageOutcome::Transaction),
+            crate::p2p_message::PeerMessageKind::Inventory => self
+                .request_missing_transactions(peer_id, message, max_request_entries)
+                .map(PeerApplicationMessageOutcome::Inventory),
+            crate::p2p_message::PeerMessageKind::GetData => {
+                let request = message
+                    .decode_get_data()
+                    .map_err(NodeRuntimeError::TransactionMessage)?;
+                self.serve_get_data(
+                    peer_id,
+                    &request,
+                    max_response_bytes,
+                    max_transaction_bytes,
+                )
+                .map(PeerApplicationMessageOutcome::GetData)
+            }
+            _ => Err(NodeRuntimeError::UnsupportedApplicationMessage),
+        }
     }
 
     fn remember_transaction_id(&mut self, transaction_id: [u8; 32]) {
