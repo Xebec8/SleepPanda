@@ -16,7 +16,8 @@ Decision records: `network-id-assignment-record.md`, `genesis-profile-decision-r
 
 ## B. Proof of work and difficulty
 
-- [ ] Approve the exact RandomX upstream revision, build/flag policy, light/full validation behavior, 32-byte key derivation, epoch length, activation lag, and failure semantics.
+- [x] Core RandomX v1 profile approved on 2026-12-19: v2.0.1 commit `aaafe71322df6602c21a5c72937ac284724ae561`; exact 116-byte header input; raw 32-byte ancestor block ID key; 2,048-block epochs; 64-block activation lag; candidate-parent-branch selection; light/full-memory modes permitted only with byte-identical outputs; initialization/execution failure rejects validation and never falls back to another algorithm.
+- [ ] Publish independent header/RandomX/key-epoch/fork vectors; verify light/full equivalence across Linux, macOS, Windows; document reproducible builds and complete independent review.
 - [x] Difficulty: Option A approved on 2026-12-19; 2,016-block boundaries, 60-second spacing, 120,960-second denominator, [30,240, 483,840] clamp, floor division, zero-result rejection, no early retarget, missing-history rejection, exact-parent-branch sampling, and nondecreasing timestamps across every adjacent sampled block are normative v1 rules.
 - [x] Regression coverage pins the first two retarget boundaries and exercises distinct results on a fork-specific boundary.
 - [ ] Publish independent difficulty vectors.
