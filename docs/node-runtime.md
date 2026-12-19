@@ -54,7 +54,9 @@ established peer, using package-aware mempool selection under a byte budget
 and caller-supplied entry cap. `NodeRuntime::request_missing_transactions` decodes an Inventory message,
 compares its IDs with the local mempool, and queues a bounded GetData request
 for IDs not already present. Its report lists requested and already-present
-IDs and confirms whether the request was queued. `NodeRuntime::serve_get_data`
+IDs and confirms whether the request was queued. `NodeRuntime::handle_peer_application_message` is the consolidated dispatch entry point for the three transaction-sync message kinds: Transaction is decoded, admitted, and relayed; Inventory is compared with the local mempool and answered with GetData; GetData is decoded and served from the mempool. Its outcome enum preserves the distinct report for each path. Other message kinds return an unsupported-application-message error and must be routed to their own handlers. The caller still owns outer frame limits, rate limiting, and driving queued socket writes.
+
+`NodeRuntime::serve_get_data`
 handles a decoded request by queuing matching mempool transaction bodies to
 the requesting peer, subject to aggregate response-byte and per-transaction
 limits. Its report distinguishes queued IDs, unknown IDs, byte-budget
