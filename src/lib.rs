@@ -27,6 +27,7 @@ pub mod miner;
 pub mod mining_service;
 pub mod mining_template;
 pub mod node_chainstate;
+pub mod node_config;
 pub mod node_runtime;
 pub mod p2p_block_requests;
 pub mod p2p_block_service;
