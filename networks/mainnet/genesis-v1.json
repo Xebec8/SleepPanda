@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "profile_version": "v1",
+  "network": "mainnet",
+  "status": "draft",
+  "network_identity": {
+    "signing_network_id": "1f05f4b25881dd13b269b674da8e3296",
+    "p2p_magic": "2fe36333"
+  },
+  "consensus": {
+    "header_version": 1,
+    "genesis_height": 0,
+    "genesis_timestamp_unix_seconds": 1798761600,
+    "previous_block_id": "0000000000000000000000000000000000000000000000000000000000000000",
+    "header_length_bytes": 116,
+    "block_identifier": "RandomX digest of exact serialized header bytes; stored in natural byte order",
+    "proof_of_work": {
+      "algorithm": "RandomX v2.0.1",
+      "upstream_commit": "aaafe71322df6602c21a5c72937ac284724ae561",
+      "genesis_key_derivation": "SHA256(ASCII bytes 'SleepPanda/RandomX/genesis-key/v1' || 0x00 || 16-byte signing_network_id)",
+      "target": null,
+      "target_policy": "benchmark-calibrated for 60-second blocks; numeric target and network PoW limit unresolved"
+    },
+    "ordinary_randomx_key_schedule": {
+      "epoch_length_blocks": 2048,
+      "activation_lag_blocks": 64,
+      "key": "raw 32-byte scheduled ancestor block ID on candidate parent branch"
+    }
+  },
+  "genesis_transaction": {
+    "count": 1,
+    "version": 1,
+    "serialized_transaction_hex": "01000000010000000000000000000000000000000000000000000000000000000000000000000000ffffffff00000000ffffffff010000000000000000000000010000006a00000000",
+    "txid": null,
+    "structure": "one null-outpoint input; empty unlocking data; final sequence; one zero-value OP_RETURN output; lock_time 0"
+  },
+  "genesis_header": {
+    "serialized_header": null,
+    "merkle_root": null,
+    "target": null,
+    "nonce": null,
+    "randomx_digest": null,
+    "block_id": null
+  },
+  "unresolved_fields": [
+    "genesis_transaction.txid",
+    "genesis_header.merkle_root",
+    "genesis_header.target (mainnet/testnet only)",
+    "genesis_header.nonce",
+    "genesis_header.serialized_header",
+    "genesis_header.randomx_digest",
+    "genesis_header.block_id"
+  ]
+}
