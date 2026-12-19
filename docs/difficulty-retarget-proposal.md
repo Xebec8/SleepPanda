@@ -31,7 +31,25 @@ For either boundary convention, the following choices must be approved together 
 8. **Timestamp ordering:** sampled timestamps must be nondecreasing along the selected branch. The existing helper checks every adjacent timestamp between the sampled endpoints, not only the endpoints.
 9. **Fork behavior:** sample only ancestors of the candidate's exact parent; never use timestamps from the active tip or another branch.
 
-This package describes the current arithmetic implementation except for the choice between A and B. It is a proposal, not a statement that these parameters are frozen. In particular, the current source uses a floor-divided lower clamp bound and floor division for the calculated target.
+This package describes the current arithmetic implementation except for the choice between A and B and the explicit consensus decision on nondecreasing timestamps throughout the sampled span. It is a proposal, not a statement that these parameters are frozen. In particular, the current source uses a floor-divided lower clamp bound and floor division for the calculated target.
+
+## Implementation audit (current `main`)
+
+The current implementation was checked against the proposal without selecting either option:
+
+- `retarget_start_height` implements Option A: retarget when candidate height is divisible by the interval, sampling the candidate's parent and the ancestor at `candidate_height - interval`.
+- `retarget_for_candidate_branch` checks that the supplied parent is exactly one height before the candidate and resolves the timestamp span from that parent's ancestry. It does not consult a competing active tip.
+- `BranchBlockIndex::timestamp_span` checks every adjacent timestamp between the selected endpoints for nondecreasing order, then uses the endpoint difference. This is stronger than checking only that the final elapsed span is nonnegative.
+- `clamp_timespan_with_params` uses a floor-divided lower bound, raised to at least one second, and a saturating multiplication for the upper bound. With the proposed values this yields 30,240 and 483,840 seconds.
+- `retarget_with_params` calculates the integer quotient with floor division, caps a result above the proof-of-work limit, and rejects a zero result. It rejects zero parameters and invalid/over-limit prior targets.
+- Before the first boundary, the expected target is inherited unchanged from the parent. At a boundary, absent ancestry or nonmonotonic sampled timestamps fail validation; there is no shortened-window fallback.
+- The v1 header stores a full-width 32-byte target. Compact-target encoding is not part of the approved 116-byte header format; it should not be listed as a missing v1 wire feature.
+
+### Consensus point requiring explicit owner decision
+
+The nondecreasing-timestamp check across *every adjacent block in the retarget sample* is observable consensus behavior in the current code. The approved v1 timestamp rule defines median-time-past and a future-time bound, but does not separately state that each block timestamp must be greater than or equal to its immediate parent's timestamp. Decide whether to retain this additional retarget-window restriction, remove it, or define a different deterministic sampling rule. Do not silently treat the helper's implementation detail as approved consensus.
+
+The current prototype also does not encode Option B. Selecting Option B requires changing the boundary selection and adding independent tests before any network profile can depend on it.
 
 ## Recommendation for review
 
