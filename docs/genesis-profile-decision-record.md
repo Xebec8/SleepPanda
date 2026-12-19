@@ -6,7 +6,7 @@
 
 - Genesis is height 0; its first child is height 1.
 - The block header is exactly 116 bytes, with the field layout and byte order specified in Section 2.1 of the consensus spec.
-- The block identifier is the RandomX digest of those exact 116 serialized header bytes, stored in natural byte order. The complete RandomX profile is still unapproved.
+- The block identifier is the RandomX digest of those exact 116 serialized header bytes, stored in natural byte order. The core RandomX v1 profile is approved; independent vectors, cross-platform equivalence, reproducible-build evidence, and independent review remain verification gates.
 - The header Merkle root commits to the ordered transaction TxIds using the domain-separated Merkle rule in Section 3.
 - Every block contains at least one transaction. A v1 coinbase is at transaction index zero and has the reserved null outpoint described in Section 4.
 - The genesis timestamp is fixed by the network's genesis definition. The spec does not provide its value.
