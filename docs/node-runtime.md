@@ -72,6 +72,16 @@ decodes an Inventory message, compares its IDs with the local mempool, and
 queues a bounded GetData request for IDs not already present or already
 outstanding to that same peer. Its report separates requested, already-present,
 and already-requested IDs and confirms whether the request was queued.
+`NodeRuntime::read_and_dispatch_peer_once` provides a single nonblocking
+socket-read/event-loop step: it reads the currently available peer frames and
+dispatches supported messages through `handle_peer_message`. The returned
+report separates successful outcomes, intact Blocks responses awaiting their
+request context, and other unhandled messages paired with their errors. One
+malformed or unsupported application message therefore does not prevent later
+frames in the same read batch from being processed. The caller still owns
+request matching and consensus admission for Blocks responses, retry or peer
+penalty policy for unhandled messages, and flushing queued writes.
+
 `NodeRuntime::handle_peer_message` is the top-level dispatch entry point for
 already-decoded messages from an established peer. It routes GetBlocks to the
 bounded block-store serving path and routes Transaction, Inventory, GetData,
