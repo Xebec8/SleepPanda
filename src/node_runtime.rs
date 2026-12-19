@@ -1140,7 +1140,18 @@ impl<E: PowEngine> NodeRuntime<E> {
         self.pending_requests.remove_peer(peer_id)
     }
 
-    /// Close every registered peer and release all peer-scoped request/relay state.\n    /// Returns the IDs that were connected at shutdown initiation. This is a\n    /// transport shutdown primitive; durable chainstate remains owned by its store.\n    pub fn shutdown_peers(&mut self) -> Vec<u64> {\n        let peer_ids: Vec<u64> = self.peers.peer_manager().peer_ids().collect();\n        for peer_id in &peer_ids {\n            self.disconnect_peer(*peer_id);\n        }\n        peer_ids\n    }\n\n    pub fn chainstate(&self) -> &NodeChainstate {
+    /// Close every registered peer and release all peer-scoped request/relay state.
+    /// Returns the IDs that were connected at shutdown initiation. This is a
+    /// transport shutdown primitive; durable chainstate remains owned by its store.
+    pub fn shutdown_peers(&mut self) -> Vec<u64> {
+        let peer_ids: Vec<u64> = self.peers.peer_manager().peer_ids().collect();
+        for peer_id in &peer_ids {
+            self.disconnect_peer(*peer_id);
+        }
+        peer_ids
+    }
+
+    pub fn chainstate(&self) -> &NodeChainstate {
         &self.chainstate
     }
 
