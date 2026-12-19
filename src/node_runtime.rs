@@ -1084,7 +1084,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         for peer_id in peer_ids {
             match self.peers.flush_peer_once(peer_id) {
                 Ok(bytes_written) => report.bytes_written.push((peer_id, bytes_written)),
-                Err(error) => report.failed_peers.push((peer_id, error)),
+                Err(error) => report.failed_peers.push((peer_id, NodeRuntimeError::Peer(error))),
             }
         }
         report
