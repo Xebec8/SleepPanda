@@ -1,0 +1,15 @@
+# Node runtime polling
+
+`NodeRuntime::poll_peers_once` is the bounded, nonblocking peer-I/O pass for an application-owned event loop.
+
+Each call:
+
+1. Snapshots the currently registered peer IDs.
+2. Attempts one read per peer and dispatches decoded application messages.
+3. Admits Blocks responses only against the tracked request IDs, using the supplied network-specific block-ID function and adjusted time.
+4. Attempts one bounded output flush for every registered peer after reads, so responses and relay messages queued during dispatch can begin writing in the same pass.
+5. Returns per-peer read/dispatch failures and flush outcomes rather than aborting the whole pass for one peer.
+
+The application still owns listener binding and accepting inbound connections, outbound peer selection/connection, timer and retry scheduling, and shutdown policy. In particular, a production configuration must supply frozen network parameters, trusted genesis and block-ID derivation, storage paths, and appropriate protocol/consensus limits. The poll method does not itself establish a runnable daemon or make the protocol production-ready.
+
+A caller should invoke the pass on its event-loop cadence, inspect `PeerPollReport`, and use the existing peer/request expiry APIs to enforce configured timeouts. A read-side `WouldBlock` is surfaced in `read_failures` as a retryable transport condition; output `WouldBlock` appears in `flush.failed_peers` and does not prevent other peers from being flushed.
