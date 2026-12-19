@@ -577,10 +577,7 @@ mod tests {
         // Respond over the same established TCP connection with bounded block
         // bodies, then decode and verify the received wire payload at the client.
         let block_bodies = crate::p2p_blocks::BlocksPayload {
-            blocks: vec![
-                ([42; 32], vec![1, 2, 3, 4]),
-                ([43; 32], vec![5, 6, 7, 8]),
-            ],
+            blocks: vec![([42; 32], vec![1, 2, 3, 4]), ([43; 32], vec![5, 6, 7, 8])],
         };
         let response = PeerMessage::blocks(&block_bodies, 256).unwrap();
         inbound.queue_message(inbound_id, &response).unwrap();
