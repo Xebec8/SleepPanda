@@ -852,8 +852,9 @@ mod tests {
             if h.previous_block_hash == [9; 32] { [1; 32] }
             else { [9; 32] }
         };
+        let repeats_anchor = |_: &BlockHeader| [9; 32];
         assert_eq!(
-            limits.validate_batch_linkage(&[9; 32], &[first.clone()], id),
+            limits.validate_batch_linkage(&[9; 32], &[first.clone()], repeats_anchor),
             Err(HeaderBatchError::DuplicateHeaderIdentifier)
         );
         assert_eq!(
