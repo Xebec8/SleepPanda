@@ -8,10 +8,12 @@
 use std::convert::Infallible;
 
 use crate::block::Block;
+use crate::mempool::Mempool;
 use crate::node_chainstate::{NodeChainstate, NodeChainstateError};
 use crate::pow::Hash256;
 use crate::pow_engine::PowEngine;
 use crate::transaction::Transaction;
+use crate::transaction_hash::TransactionHashError;
 
 /// Durable admission and chain-selection result for one decoded block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +77,32 @@ pub fn admit_decoded_block<E: PowEngine>(
     }
 
     Ok(outcome)
+}
+
+/// Update the transaction pool after the durable admission/fork-choice result.
+///
+/// For a reorganization, callers provide transactions from every newly connected
+/// block and transactions recovered from every disconnected block. For a normal
+/// active-tip extension, the connected block's transactions suffice. A side
+/// branch that did not become active leaves the pool unchanged.
+pub fn reconcile_mempool_after_admission(
+    chainstate: &NodeChainstate,
+    mempool: &mut Mempool,
+    kind: BlockAdmissionKind,
+    newly_connected_transactions: &[Transaction],
+    disconnected_transactions: impl IntoIterator<Item = Transaction>,
+) -> Result<Vec<[u8; 32]>, TransactionHashError> {
+    match kind {
+        BlockAdmissionKind::ActiveTip => mempool.reconcile_active_block_transactions(
+            chainstate,
+            newly_connected_transactions,
+        ),
+        BlockAdmissionKind::Reorganized => Ok(mempool.reconcile_reorganization(
+            chainstate,
+            disconnected_transactions,
+        )),
+        BlockAdmissionKind::SideBranch => Ok(Vec::new()),
+    }
 }
 
 fn validate_batch_cardinality(
