@@ -233,6 +233,12 @@ The following remain separate decisions or engineering launch gates and are not 
 
 These items MUST be resolved and independently tested before mainnet activation. This document is an approved design baseline, not a claim that a complete node or launch-ready consensus implementation exists.
 
+
+
+## 15. Genesis RandomX key
+
+For height-zero genesis hashing only, implementations MUST derive the 32-byte RandomX key as `SHA256("SleepPanda/RandomX/genesis-key/v1\\0" || network_id)`, where `network_id` is the network's exact approved 16-byte signing ID and the domain is the literal ASCII bytes including the trailing NUL. Use the 32 digest bytes directly as the key. This special case does not alter the ordinary block key schedule: non-genesis candidates use the raw 32-byte identifier of the scheduled ancestor on the candidate's exact parent branch, without additional hashing or transformation. Implementations MUST publish independent known-answer vectors for all three network IDs and genesis headers.
+
 ## 12. Required implementation and review gates
 
 Before a block can be accepted by a production node, the implementation must compose, in a deterministic order:
