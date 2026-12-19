@@ -90,8 +90,8 @@ even if a different peer supplied the body. `expire_transaction_requests`
 returns timed-out entries with their source peer IDs so the event loop can
 choose an alternate peer or apply a backoff policy. Duplicate requests to the
 same peer do not refresh their original deadline, and the tracker does not
-silently evict live requests. `expire_peers` also removes requests associated
-with peers it closes. For explicit disconnects, prefer
+silently evict live requests. `expire_peers` also removes requests and
+relay-deduplication entries associated with peers it closes. For explicit disconnects, prefer
 `NodeRuntime::disconnect_peer`: it closes the peer and clears both pending
 request entries and relay-deduplication state. If the application disconnects
 through `peers_mut()` instead, it must call
