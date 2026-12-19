@@ -497,7 +497,9 @@ impl<E: PowEngine> NodeRuntime<E> {
             if self.mempool.contains_transaction_id(&transaction_id) {
                 report.already_present_transaction_ids.push(transaction_id);
             } else if self.pending_requests.contains(peer_id, &transaction_id) {
-                report.already_requested_transaction_ids.push(transaction_id);
+                report
+                    .already_requested_transaction_ids
+                    .push(transaction_id);
             } else if report.requested_transaction_ids.len() < request_limit {
                 report.requested_transaction_ids.push(transaction_id);
             }
