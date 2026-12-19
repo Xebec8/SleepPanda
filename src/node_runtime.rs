@@ -50,6 +50,13 @@ impl TransactionRelayCache {
             }
         }
     }
+
+    fn remove_peer(&mut self, peer_id: u64) {
+        self.peers_by_transaction.retain(|_, peers| {
+            peers.remove(&peer_id);
+            !peers.is_empty()
+        });
+    }
 }
 
 #[cfg(test)]
@@ -177,8 +184,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         Self {
             engine,
             chainstate,
-            mempool,
-            peers,
+            mempool,            peers,
             relay_cache: TransactionRelayCache::default(),
             pending_requests: PendingTransactionRequests::new(PENDING_TRANSACTION_REQUEST_CAPACITY),
         }
@@ -357,8 +363,7 @@ impl<E: PowEngine> NodeRuntime<E> {
     #[allow(clippy::too_many_arguments)]
     pub fn handle_peer_application_message(
         &mut self,
-        peer_id: u64,
-        message: &PeerMessage,
+        peer_id: u64,        message: &PeerMessage,
         transaction_limits: TransactionEncodingLimits,
         max_transaction_bytes: usize,
         max_request_entries: usize,
@@ -537,8 +542,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         max_response_bytes: usize,
         max_transaction_bytes: usize,
     ) -> Result<GetDataServeReport, NodeRuntimeError> {
-        request
-            .encode()
+        request            .encode()
             .map_err(NodeRuntimeError::TransactionMessage)?;
         let peer = self
             .peers
@@ -657,6 +661,20 @@ impl<E: PowEngine> NodeRuntime<E> {
     }
 
     /// Clear pending transaction requests when an application closes a peer.
+    ///
+    /// Prefer this method over disconnecting through `peers_mut()`: it also
+    /// releases request-tracker entries and relay-deduplication state for the
+    /// disconnected peer.
+    pub fn disconnect_peer(&mut self, peer_id: u64) -> bool {
+        let disconnected = self.peers.disconnect(peer_id);
+        if disconnected {
+            self.pending_requests.remove_peer(peer_id);
+            self.relay_cache.remove_peer(peer_id);
+        }
+        disconnected
+    }
+
+    /// Clear pending transaction requests when the transport is closed elsewhere.
     pub fn remove_peer_transaction_requests(&mut self, peer_id: u64) -> usize {
         self.pending_requests.remove_peer(peer_id)
     }
