@@ -9,6 +9,7 @@ pub const PEER_PROTOCOL_VERSION: u16 = 1;
 pub const MESSAGE_HEADER_BYTES: usize = 3;
 pub const MAX_WIRE_LOCATOR_ENTRIES: usize = 101;
 pub const MAX_WIRE_HEADERS: usize = 2_000;
+pub const MAX_WIRE_TRANSACTION_INVENTORY_ENTRIES: usize = 50_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -22,6 +23,8 @@ pub enum PeerMessageKind {
     Ping = 7,
     Pong = 8,
     Transaction = 9,
+    Inventory = 10,
+    GetData = 11,
 }
 
 impl TryFrom<u8> for PeerMessageKind {
@@ -38,6 +41,8 @@ impl TryFrom<u8> for PeerMessageKind {
             7 => Ok(Self::Ping),
             8 => Ok(Self::Pong),
             9 => Ok(Self::Transaction),
+            10 => Ok(Self::Inventory),
+            11 => Ok(Self::GetData),
             _ => Err(PeerMessageError::UnknownMessageKind),
         }
     }
@@ -65,6 +70,8 @@ pub enum PeerMessageError {
     BlocksPayloadTooLarge,
     InvalidTransactionPayload,
     TransactionPayloadTooLarge,
+    InvalidTransactionInventory,
+    TransactionInventoryTooLarge,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -148,6 +155,57 @@ pub struct HeadersPayload {
     pub headers: Vec<crate::header::BlockHeader>,
 }
 
+/// Bounded list of transaction identifiers used by inventory announcements
+/// and GetData requests. The two message kinds share this canonical codec.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TransactionInventoryPayload {
+    pub transaction_ids: Vec<[u8; 32]>,
+}
+
+impl TransactionInventoryPayload {
+    pub fn encode(&self) -> Result<Vec<u8>, PeerMessageError> {
+        if self.transaction_ids.is_empty()
+            || self.transaction_ids.len() > MAX_WIRE_TRANSACTION_INVENTORY_ENTRIES
+            || self.transaction_ids.iter().enumerate().any(|(i, id)| {
+                self.transaction_ids[..i].contains(id)
+            })
+        {
+            return Err(PeerMessageError::InvalidTransactionInventory);
+        }
+        let mut out = Vec::with_capacity(4 + self.transaction_ids.len() * 32);
+        out.extend_from_slice(&(self.transaction_ids.len() as u32).to_le_bytes());
+        for id in &self.transaction_ids {
+            out.extend_from_slice(id);
+        }
+        Ok(out)
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, PeerMessageError> {
+        if bytes.len() < 4 {
+            return Err(PeerMessageError::InvalidTransactionInventory);
+        }
+        let count = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
+        if count > MAX_WIRE_TRANSACTION_INVENTORY_ENTRIES {
+            return Err(PeerMessageError::TransactionInventoryTooLarge);
+        }
+        if count == 0 || bytes.len() != 4 + count * 32 {
+            return Err(PeerMessageError::InvalidTransactionInventory);
+        }
+        let mut transaction_ids = Vec::with_capacity(count);
+        for chunk in bytes[4..].chunks_exact(32) {
+            let mut id = [0u8; 32];
+            id.copy_from_slice(chunk);
+            transaction_ids.push(id);
+        }
+        if transaction_ids.iter().enumerate().any(|(i, id)| {
+            transaction_ids[..i].contains(id)
+        }) {
+            return Err(PeerMessageError::InvalidTransactionInventory);
+        }
+        Ok(Self { transaction_ids })
+    }
+}
+
 impl GetHeadersPayload {
     pub fn encode(&self) -> Result<Vec<u8>, PeerMessageError> {
         if self.locator.is_empty()
@@ -205,6 +263,36 @@ impl GetHeadersPayload {
 }
 
 impl PeerMessage {
+    /// Advertise transaction identifiers without sending transaction bodies.
+    pub fn inventory(payload: &TransactionInventoryPayload) -> Result<Self, PeerMessageError> {
+        Ok(Self {
+            kind: PeerMessageKind::Inventory,
+            payload: payload.encode()?,
+        })
+    }
+
+    /// Request transaction bodies for previously advertised identifiers.
+    pub fn get_data(payload: &TransactionInventoryPayload) -> Result<Self, PeerMessageError> {
+        Ok(Self {
+            kind: PeerMessageKind::GetData,
+            payload: payload.encode()?,
+        })
+    }
+
+    pub fn decode_inventory(&self) -> Result<TransactionInventoryPayload, PeerMessageError> {
+        if self.kind != PeerMessageKind::Inventory {
+            return Err(PeerMessageError::InvalidTransactionInventory);
+        }
+        TransactionInventoryPayload::decode(&self.payload)
+    }
+
+    pub fn decode_get_data(&self) -> Result<TransactionInventoryPayload, PeerMessageError> {
+        if self.kind != PeerMessageKind::GetData {
+            return Err(PeerMessageError::InvalidTransactionInventory);
+        }
+        TransactionInventoryPayload::decode(&self.payload)
+    }
+
     /// Construct a transaction announcement carrying one canonical full
     /// transaction encoding. The caller supplies the protocol byte budget.
     pub fn transaction(
@@ -548,6 +636,56 @@ mod tests {
         assert_eq!(
             wrong_kind.decode_blocks(128, 16),
             Err(PeerMessageError::InvalidBlocksPayload)
+        );
+    }
+
+    #[test]
+    fn transaction_inventory_and_getdata_round_trip_with_bounds_and_deduplication() {
+        let payload = TransactionInventoryPayload {
+            transaction_ids: vec![[1; 32], [2; 32]],
+        };
+        let inventory = PeerMessage::inventory(&payload).unwrap();
+        assert_eq!(inventory.kind, PeerMessageKind::Inventory);
+        assert_eq!(inventory.decode_inventory(), Ok(payload.clone()));
+        let get_data = PeerMessage::get_data(&payload).unwrap();
+        assert_eq!(get_data.kind, PeerMessageKind::GetData);
+        assert_eq!(get_data.decode_get_data(), Ok(payload));
+
+        let duplicate = TransactionInventoryPayload {
+            transaction_ids: vec![[3; 32], [3; 32]],
+        };
+        assert_eq!(
+            duplicate.encode(),
+            Err(PeerMessageError::InvalidTransactionInventory)
+        );
+        assert_eq!(
+            TransactionInventoryPayload::decode(&[0, 0, 0, 0]),
+            Err(PeerMessageError::InvalidTransactionInventory)
+        );
+        let wrong_kind = PeerMessage {
+            kind: PeerMessageKind::Ping,
+            payload: vec![1, 0, 0, 0],
+        };
+        assert_eq!(
+            wrong_kind.decode_get_data(),
+            Err(PeerMessageError::InvalidTransactionInventory)
+        );
+    }
+
+    #[test]
+    fn transaction_inventory_rejects_trailing_bytes_and_excessive_count() {
+        let mut trailing = vec![1, 0, 0, 0];
+        trailing.extend_from_slice(&[7; 32]);
+        trailing.push(0);
+        assert_eq!(
+            TransactionInventoryPayload::decode(&trailing),
+            Err(PeerMessageError::InvalidTransactionInventory)
+        );
+        assert_eq!(
+            TransactionInventoryPayload::decode(
+                &(MAX_WIRE_TRANSACTION_INVENTORY_ENTRIES as u32 + 1).to_le_bytes()
+            ),
+            Err(PeerMessageError::TransactionInventoryTooLarge)
         );
     }
 
