@@ -213,6 +213,18 @@ pub struct NodeRuntime<E: PowEngine> {
     pending_requests: PendingTransactionRequests,
 }
 
+/// Results from reading and dispatching one peer socket read.
+///
+/// Block responses are retained for the caller because admission requires the
+/// original request and network consensus context. Other dispatch failures
+/// retain their original messages for policy or diagnostics.
+#[derive(Debug, Default)]
+pub struct PeerReadDispatchReport {
+    pub outcomes: Vec<PeerApplicationMessageOutcome>,
+    pub block_responses: Vec<PeerMessage>,
+    pub unhandled_messages: Vec<(PeerMessage, NodeRuntimeError)>,
+}
+
 impl<E: PowEngine> NodeRuntime<E> {
     pub fn new(
         engine: E,
@@ -530,6 +542,51 @@ impl<E: PowEngine> NodeRuntime<E> {
                 max_transaction_response_bytes,
             ),
         }
+    }
+
+    /// Read available frames from one peer and dispatch every supported message.
+    ///
+    /// This is a single nonblocking event-loop step, not a background task. A
+    /// transport WouldBlock is returned as a peer error. Blocks responses are
+    /// returned intact in `block_responses` so the caller can match each one
+    /// with its outstanding `BlockBatchRequest` and invoke `admit_peer_blocks`.
+    /// Other per-message failures are retained alongside their original frame;
+    /// successful messages continue to be processed rather than aborting the batch.
+    #[allow(clippy::too_many_arguments)]
+    pub fn read_and_dispatch_peer_once(
+        &mut self,
+        peer_id: u64,
+        store: &BlockStore,
+        max_block_bytes: usize,
+        max_block_response_bytes: usize,
+        transaction_limits: TransactionEncodingLimits,
+        max_transaction_bytes: usize,
+        max_request_entries: usize,
+        max_transaction_response_bytes: usize,
+    ) -> Result<PeerReadDispatchReport, NodeRuntimeError> {
+        let messages = self.peers.read_peer_once(peer_id).map_err(NodeRuntimeError::Peer)?;
+        let mut report = PeerReadDispatchReport::default();
+        for message in messages {
+            if message.kind == crate::p2p_message::PeerMessageKind::Blocks {
+                report.block_responses.push(message);
+                continue;
+            }
+            match self.handle_peer_message(
+                peer_id,
+                &message,
+                store,
+                max_block_bytes,
+                max_block_response_bytes,
+                transaction_limits,
+                max_transaction_bytes,
+                max_request_entries,
+                max_transaction_response_bytes,
+            ) {
+                Ok(outcome) => report.outcomes.push(outcome),
+                Err(error) => report.unhandled_messages.push((message, error)),
+            }
+        }
+        Ok(report)
     }
 
     fn broadcast_transaction_to_unseen_peers(
