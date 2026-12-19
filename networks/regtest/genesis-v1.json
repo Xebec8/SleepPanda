@@ -19,7 +19,8 @@
       "upstream_commit": "aaafe71322df6602c21a5c72937ac284724ae561",
       "genesis_key_derivation": "SHA256(ASCII bytes 'SleepPanda/RandomX/genesis-key/v1' || 0x00 || 16-byte signing_network_id)",
       "target": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-      "target_policy": "maximum uint256 target; regtest only"
+      "target_policy": "maximum uint256 target; regtest only",
+      "network_pow_limit": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
     },
     "ordinary_randomx_key_schedule": {
       "epoch_length_blocks": 2048,
