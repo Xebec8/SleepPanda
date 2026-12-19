@@ -140,6 +140,7 @@ pub enum NodeRuntimeError {
     TransactionAdmission(MempoolError),
     TransactionMessage(crate::p2p_message::PeerMessageError),
     UnsupportedApplicationMessage,
+    InvalidControlMessage,
 }
 
 /// Outcome of queuing a transaction announcement to established peers.
@@ -187,6 +188,10 @@ pub enum PeerApplicationMessageOutcome {
     Transaction(TransactionAdmissionRelayOutcome),
     Inventory(InventoryRequestReport),
     GetData(GetDataServeReport),
+    /// An empty Ping was answered with an empty Pong queued to the peer.
+    PingResponseQueued,
+    /// An empty Pong was received; no response is required.
+    PongReceived,
 }
 
 /// The in-process integration point for the network-facing node services.
@@ -427,6 +432,25 @@ impl<E: PowEngine> NodeRuntime<E> {
                     .map_err(NodeRuntimeError::TransactionMessage)?;
                 self.serve_get_data(peer_id, &request, max_response_bytes, max_transaction_bytes)
                     .map(PeerApplicationMessageOutcome::GetData)
+            }
+            crate::p2p_message::PeerMessageKind::Ping => {
+                if !message.payload.is_empty() {
+                    return Err(NodeRuntimeError::InvalidControlMessage);
+                }
+                let pong = PeerMessage {
+                    kind: crate::p2p_message::PeerMessageKind::Pong,
+                    payload: Vec::new(),
+                };
+                self.peers
+                    .queue_message(peer_id, &pong)
+                    .map_err(NodeRuntimeError::Peer)?;
+                Ok(PeerApplicationMessageOutcome::PingResponseQueued)
+            }
+            crate::p2p_message::PeerMessageKind::Pong => {
+                if !message.payload.is_empty() {
+                    return Err(NodeRuntimeError::InvalidControlMessage);
+                }
+                Ok(PeerApplicationMessageOutcome::PongReceived)
             }
             _ => Err(NodeRuntimeError::UnsupportedApplicationMessage),
         }
