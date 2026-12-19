@@ -1,6 +1,6 @@
 # Genesis profile decision record
 
-**Status: partial owner decisions recorded; no canonical genesis block is defined.** This record turns the genesis requirements in `docs/consensus-v1-spec.md` into an explicit decision and verification checklist. It does not select timestamps, allocations, transaction bytes, nonces, or hashes.
+**Status: partial owner decisions recorded; no canonical genesis block is defined.** This record turns the genesis requirements in `docs/consensus-v1-spec.md` into an explicit decision and verification checklist. It records approved timestamps, allocation, target-selection policy, and nonce-search procedure, but does not define final transaction bytes, numeric mainnet/testnet targets, or genesis hashes.
 
 ## What is already fixed by the approved v1 baseline
 
@@ -22,7 +22,7 @@ Mainnet, testnet, and regtest must each have a complete, immutable genesis manif
 2. **Genesis allocation policy (approved):** zero spendable genesis allocation is approved for all three networks. The approved single zero-value unspendable coinbase output creates no spendable value, and genesis contributes zero to cumulative subsidy issuance. The first ordinary block at height 1 follows the normal 50 SPND initial subsidy schedule.
 3. **Coinbase encoding:** the genesis structure is approved as one coinbase transaction with one zero-value, provably unspendable output and no other transactions. Exact canonical script bytes and remaining input/unlocking-data encoding are still open. The committed extra-nonce rule remains a separate blocker and must be compatible with the approved TxId definition.
 4. **Header fields:** version 1 and a 32-byte all-zero previous-block identifier are fixed by the v1 header/genesis convention. The owner approved fixed timestamps: mainnet `1798761600`, testnet `1798761601`, regtest `1798761602` (UTC 2027-01-01 00:00:00, 00:00:01, and 00:00:02 respectively). Target policy is approved: mainnet/testnet initial targets and PoW limits are to be calibrated from documented RandomX hashrate benchmarks for the 60-second block interval; regtest uses the maximum 256-bit target (`ff` repeated 32 bytes) for easy local mining. Final mainnet/testnet numeric targets and nonce values remain unresolved. Timestamp values MUST be serialized as unsigned 64-bit little-endian Unix seconds.
-5. **Proof-of-work procedure:** the final RandomX release/build profile, genesis key/seed interpretation, and an independently reproducible proof-of-work search/verification procedure. The all-ones target is permitted only for regtest/easy local mining; it MUST NOT be used for mainnet or testnet. Mainnet/testnet initial targets must be benchmark-calibrated and independently reviewed.
+5. **Proof-of-work procedure:** the final RandomX release/build profile and genesis key/seed interpretation. Genesis nonce search is approved: for each network, start at nonce zero and test successive unsigned 64-bit values in ascending order against that network's approved target; choose the first valid nonce. Do not wrap. If the nonce space is exhausted, fail and revisit the profile rather than silently changing another header field. The all-ones target is permitted only for regtest/easy local mining; it MUST NOT be used for mainnet or testnet. Mainnet/testnet initial targets must be benchmark-calibrated and independently reviewed.
 6. **Network binding:** the exact 16-byte network ID, profile version, genesis header bytes, and resulting 32-byte genesis identifier for that network.
 7. **Distribution and reproducibility:** the canonical manifest location, deterministic generation procedure, and independent implementation/vector review.
 
@@ -52,7 +52,7 @@ Independent implementations must reproduce, byte-for-byte, the transaction IDs, 
 ## Owner decisions still outstanding
 
 - Finalize canonical genesis coinbase bytes and provably unspendable script encoding under the approved structure; zero spendable genesis allocation and the one-coinbase/one-zero-value-unspendable-output structure are approved.
-- Approve each network's target, nonce, and final complete header; fixed timestamps are approved as recorded above.
+- Benchmark and approve numeric mainnet/testnet targets; execute the approved ascending nonce search for each network and approve the resulting nonce and complete header; fixed timestamps are approved as recorded above.
 - Approve the exact genesis manifest format and canonical source of truth.
 - Obtain independent byte-level and consensus review before treating any genesis identifier as authoritative.
 
