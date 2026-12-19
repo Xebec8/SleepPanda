@@ -1,6 +1,6 @@
 # Transaction and script validation decision record
 
-**Status: partially implemented prototype; not yet a complete, frozen consensus rule set.** This audit compares the current transaction path with the approved v1 baseline in `docs/consensus-v1-spec.md`. It records what code currently enforces and what must be approved or completed; it does not silently promote prototype behavior into consensus.
+**Status: v1 spend-template policy approved; implementation and independent verification remain open.** This audit compares the current transaction path with the approved v1 baseline in `docs/consensus-v1-spec.md`. It records what code currently enforces and what must be approved or completed; it does not silently promote prototype behavior into consensus.
 
 ## Implemented components found
 
@@ -13,20 +13,18 @@
 | Block transaction structure | `src/block_transactions.rs` enforces transaction version 1, coinbase position/null outpoint, ordinary input/output presence, reserved-outpoint exclusion, lock_time zero, and final sequences. | Confirm exact coinbase unlocking-data constraints once the numeric resource profile and committed extra-nonce format are approved. |
 | UTXO transition | `src/block_transaction_transition.rs` stages ordinary transactions in order, verifies authorization, applies same-block dependencies sequentially, calculates fees, and commits only after preflight succeeds. Contextual mode enforces coinbase maturity. | This component explicitly leaves canonical TxId derivation, Merkle checks, block limits, and other block-context validation to callers. End-to-end composition must be proven rather than inferred from this module alone. |
 
-## Owner decision proposal
+## Owner-approved spend-template decision
 
-The minimal v1 spend-language proposal is [`v1-spend-template-approval-proposal.md`](v1-spend-template-approval-proposal.md). It recommends freezing the existing single-key Ed25519 template only, with unknown scripts rejected and no general script VM in v1. This is a proposal, not owner approval; the implementation and independent conformance gates remain open.
+The minimal v1 spend-language proposal is [`v1-spend-template-approval-proposal.md`](v1-spend-template-approval-proposal.md). It recommends freezing the existing single-key Ed25519 template only, with unknown scripts rejected and no general script VM in v1. The project owner approved this exact template and signature-message format on 2026-12-19. Production implementation and independent conformance gates remain open.
 
-## Consensus decisions still required
+## Remaining implementation and verification gates
 
-1. **Normative locking conditions:** approve whether v1 supports only the current single-key Ed25519 template or a defined script language. Specify exact locking bytes, public-key encoding, unlocking-data format, signature rules, failure behavior, and version/upgrade policy.
-2. **Signature message:** freeze the exact preimage fields, byte order, domain separation, network binding, input-index semantics, and previous-output commitment. The existing code is a candidate implementation; independent vectors must pin every byte.
-3. **Transaction versions and finality:** the approved spec requires ordinary transactions to have `lock_time == 0` and every input sequence equal to `0xffffffff`; the structural validator implements these rules. Confirm the supported transaction version and coinbase-specific exceptions in the canonical profile.
-4. **Coinbase authorization exception:** coinbase input is not signature-authorized. Define the final committed extra-nonce/template mutation format without changing the approved TxId commitment implicitly.
-5. **Value and issuance accounting:** ensure all ordinary input/output sums, fee totals, subsidy deltas, coinbase outputs, and cumulative issuance use checked arithmetic and the exact parent-branch state. Genesis allocation treatment is separately unresolved in `docs/genesis-profile-decision-record.md`.
-6. **Resource policy:** select and benchmark maximum block/transaction bytes, input/output counts, locking-script bytes, unlocking-data bytes, and coinbase data bytes. Apply identical limits before allocation and across every ingress/egress path.
-7. **Complete composition:** the production acceptance path must derive TxIds itself, verify transaction order and Merkle root, enforce exact-branch UTXO and maturity rules, validate scripts/signatures, calculate fees and reward cap, and stage an atomic state transition. Callers must not be able to supply arbitrary transaction IDs or bypass a validation stage.
-8. **Independent conformance:** publish positive and negative vectors for canonical encodings, TxId/AuthId, signature preimages, valid/invalid signatures, malformed scripts, duplicate/missing inputs, double spends, same-block dependencies, finality, fees, coinbase reward limits, and maturity boundaries. Obtain independent review.
+1. **Transaction versions and finality:** the approved spec requires ordinary transactions to have `lock_time == 0` and every input sequence equal to `0xffffffff`; the structural validator implements these rules. Confirm the supported transaction version and coinbase-specific exceptions in the canonical profile.
+2. **Coinbase authorization exception:** coinbase input is not signature-authorized; enforce the separately approved committed extra-nonce format.
+3. **Value and issuance accounting:** ensure all ordinary input/output sums, fee totals, subsidy deltas, coinbase outputs, and cumulative issuance use checked arithmetic and the exact parent-branch state. Genesis allocation treatment is separately unresolved in `docs/genesis-profile-decision-record.md`.
+4. **Resource policy:** select and benchmark maximum block/transaction bytes, input/output counts, locking-script bytes, unlocking-data bytes, and coinbase data bytes. Apply identical limits before allocation and across every ingress/egress path.
+5. **Complete composition:** the production acceptance path must derive TxIds itself, verify transaction order and Merkle root, enforce exact-branch UTXO and maturity rules, validate scripts/signatures, calculate fees and reward cap, and stage an atomic state transition. Callers must not be able to supply arbitrary transaction IDs or bypass a validation stage.
+6. **Independent conformance:** publish positive and negative vectors for canonical encodings, TxId/AuthId, signature preimages, valid/invalid signatures, malformed scripts, duplicate/missing inputs, double spends, same-block dependencies, finality, fees, coinbase reward limits, and maturity boundaries. Obtain independent review.
 
 ## Specific audit findings and cautions
 
