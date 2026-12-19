@@ -27,7 +27,7 @@ The owner-approved v1 rule is documented in [`v1-coinbase-extra-nonce-approval-p
 
 ## Owner approval proposal
 
-See [`v1-activation-compatibility-approval-proposal.md`](v1-activation-compatibility-approval-proposal.md) for the recommended v1-from-genesis policy, fixed-height future deployments, fail-closed unknown-version handling, peer downgrade rules, and profile-bound storage refusal. This is a proposal only; owner approval is pending.
+See [`v1-activation-compatibility-approval-proposal.md`](v1-activation-compatibility-approval-proposal.md) for the recommended v1-from-genesis policy, fixed-height future deployments, fail-closed unknown-version handling, peer downgrade rules, and profile-bound storage refusal. This policy is owner-approved; production implementation and independent vectors remain outstanding.
 
 ## Transaction spend-template decision
 
@@ -35,7 +35,7 @@ The recommended minimal v1 spend-language decision is documented in [`v1-spend-t
 
 ## Resource-limit audit (source values are not launch parameters)
 
-The v1 spec requires benchmark-backed values for seven consensus validity limits: maximum serialized block bytes, maximum serialized transaction bytes, transactions per block, inputs and outputs per transaction, locking-script bytes, unlocking-data bytes, and coinbase-data bytes.
+The v1 spec requires benchmark-backed values for eight consensus validity limits: maximum serialized block bytes, maximum serialized transaction bytes, transactions per block, maximum inputs per transaction, maximum outputs per transaction, locking-script bytes, unlocking-data bytes, and coinbase-data bytes. The coordinated procedure is `docs/v1-consensus-resource-limit-calibration-protocol.md`.
 
 - `BlockEncodingLimits` and `TransactionEncodingLimits` are supplied by callers; there is no production network-profile default. Values such as 1,000,000-byte blocks, 10,000 transactions, and 10,000 inputs/outputs appear in tests and fixtures only.
 - The 4 MiB default peer frame, 101 locator entries, 2,000 wire headers, 50,000 transaction-inventory entries, and 128-block download batch are protocol/transport implementation caps, not the seven consensus block-validity parameters.
@@ -43,7 +43,7 @@ The v1 spec requires benchmark-backed values for seven consensus validity limits
 - Node configuration's 32-peer default and 8 outbound attempts are operational settings, not consensus rules.
 - No benchmark evidence on documented reference hardware was found in the audited source/docs. Do not infer launch values from tests, local storage caps, or peer framing defaults.
 
-For an efficient next pass, benchmark the seven consensus limits as one coordinated package and keep local per-peer, process-wide, disk, and recovery budgets in a separate operational policy. The coinbase extra-nonce decision must be settled alongside its byte budget so miners and validators enforce the same committed encoding.
+Benchmark all eight consensus limits as one coordinated package and keep local per-peer, process-wide, disk, and recovery budgets in a separate operational policy. The coinbase extra-nonce format is approved and its 26-byte commitment must be included in the coinbase byte budget.
 
 ## Source locations
 
