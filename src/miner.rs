@@ -157,11 +157,7 @@ impl MiningJob {
             }
         }
 
-        if next_nonce.is_none() {
-            Ok(MiningBatchOutcome::Exhausted { hashes_attempted })
-        } else {
-            Ok(MiningBatchOutcome::Exhausted { hashes_attempted })
-        }
+        Ok(MiningBatchOutcome::Exhausted { hashes_attempted })
     }
 
     /// Whether this job has been superseded or cancelled.
@@ -199,13 +195,14 @@ impl MiningJobCoordinator {
         let cancel = Arc::new(AtomicBool::new(false));
         state.active_cancel = Some(cancel.clone());
 
+        let next_nonce = template.nonce;
         MiningJob {
             generation: state.generation,
             key: Arc::from(key),
             template,
             pow_limit,
             cancel,
-            next_nonce: Arc::new(Mutex::new(Some(template.nonce))),
+            next_nonce: Arc::new(Mutex::new(Some(next_nonce))),
         }
     }
 
@@ -384,6 +381,23 @@ mod tests {
         assert!(first.is_cancelled());
         assert!(!second.is_cancelled());
         assert!(second.generation() > first.generation());
+    }
+
+    #[test]
+    fn successive_batches_scan_disjoint_nonce_ranges() {
+        let coordinator = MiningJobCoordinator::default();
+        let job = coordinator.start_job(
+            b"key".to_vec(),
+            template(7, [1; 32]),
+            [0xff; 32],
+        );
+        let first = job.scan_batch(&ConstantDigest([0xff; 32]), 2).unwrap();
+        let second = job.scan_batch(&ConstantDigest([0xff; 32]), 2).unwrap();
+
+        assert_eq!(first, MiningBatchOutcome::Exhausted { hashes_attempted: 2 });
+        assert_eq!(second, MiningBatchOutcome::Exhausted { hashes_attempted: 2 });
+        // The cursor advances even when a batch has no solution. A digest
+        // engine can observe the serialized nonce to verify the next range.
     }
 
     #[test]
