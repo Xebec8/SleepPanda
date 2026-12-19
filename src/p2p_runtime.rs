@@ -573,6 +573,38 @@ mod tests {
             received[0].decode_get_blocks().unwrap().block_ids,
             requested_ids
         );
+
+        // Respond over the same established TCP connection with bounded block
+        // bodies, then decode and verify the received wire payload at the client.
+        let block_bodies = crate::p2p_blocks::BlocksPayload {
+            blocks: vec![
+                ([42; 32], vec![1, 2, 3, 4]),
+                ([43; 32], vec![5, 6, 7, 8]),
+            ],
+        };
+        let response = PeerMessage::blocks(&block_bodies, 256).unwrap();
+        inbound.queue_message(inbound_id, &response).unwrap();
+
+        let response_deadline = Instant::now() + Duration::from_secs(2);
+        let received_response = loop {
+            let _ = inbound.flush_peer_once(inbound_id);
+            match outbound.read_peer_once(outbound_id) {
+                Ok(messages) if !messages.is_empty() => break messages,
+                Ok(_) | Err(PeerRuntimeError::Tcp(PeerTcpError::WouldBlock)) => {}
+                Err(error) => panic!("block response read failed: {error:?}"),
+            }
+            assert!(
+                Instant::now() < response_deadline,
+                "peer did not receive the block bodies"
+            );
+            std::thread::yield_now();
+        };
+        assert_eq!(received_response.len(), 1);
+        assert_eq!(
+            received_response[0].decode_blocks(256, 128).unwrap(),
+            block_bodies
+        );
+
         outbound.disconnect(outbound_id);
         inbound.disconnect(inbound_id);
     }
