@@ -60,8 +60,9 @@ wrong message kind, duplicate IDs, malformed lengths, and excessive counts.
 established peer, using package-aware mempool selection under a byte budget
 and caller-supplied entry cap. `NodeRuntime::request_missing_transactions`
 decodes an Inventory message, compares its IDs with the local mempool, and
-queues a bounded GetData request for IDs not already present. Its report lists
-requested and already-present IDs and confirms whether the request was queued.
+queues a bounded GetData request for IDs not already present or already
+outstanding to that same peer. Its report separates requested, already-present,
+and already-requested IDs and confirms whether the request was queued.
 `NodeRuntime::handle_peer_application_message` is the consolidated dispatch
 entry point for the three transaction-sync message kinds: Transaction is
 decoded, admitted, and relayed; Inventory is compared with the local mempool
