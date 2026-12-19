@@ -29,6 +29,7 @@ pub mod mining_template;
 pub mod node_chainstate;
 pub mod pow;
 pub mod pow_engine;
+pub mod p2p_getblocks;
 pub mod p2p_handshake;
 pub mod p2p_message;
 pub mod p2p_manager;
