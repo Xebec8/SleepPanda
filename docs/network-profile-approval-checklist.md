@@ -38,7 +38,7 @@ Decision records: `randomx-profile-decision-record.md`, `difficulty-retarget-pro
 
 ## C. Transaction validity and mining
 
-- [x] Approve v1 ordinary spend template: exact 48-byte `SPND/Ed25519/v1\\0` + raw Ed25519 public key locking script; exact 64-byte canonical Ed25519 signature; network-bound SIGHASH_ALL preimage with exact fields in Section 14; unsupported scripts fail closed; no general script VM (owner-approved 2026-12-19).\n- [x] Approve canonical genesis coinbase encoding: version 1; one null-outpoint input with empty unlocking data and final sequence; one zero-value output with exact one-byte `OP_RETURN` (`6a`) script; lock time zero; no other genesis transactions. Ordinary spend-script rules remain open.
+- [x] Approve v1 ordinary spend template: exact 48-byte `SPND/Ed25519/v1\\0` + raw Ed25519 public key locking script; exact 64-byte canonical Ed25519 signature; network-bound SIGHASH_ALL preimage with exact fields in Section 14; unsupported scripts fail closed; no general script VM (owner-approved 2026-12-19).\n- [x] Approve canonical genesis coinbase encoding: version 1; one null-outpoint input with empty unlocking data and final sequence; one zero-value output with exact one-byte `OP_RETURN` (`6a`) script; lock time zero; no other genesis transactions. Ordinary spend-template rules are approved in Section 14; implementation and independent vectors remain open.
 - [ ] Implement and independently verify complete block-validation composition: derive TxIds/Merkle roots internally and atomically apply branch-specific UTXO, maturity, signature, fee, and reward rules.
 - [x] Approve committed coinbase extra-nonce encoding and rollover: output 1 is a zero-value 26-byte `6a18` + `SPND/CBExtra/v1\0` + little-endian u64 commitment; node-owned checked counter, immutable worker jobs, checked rollover, no wrap, and restart invalidation (owner-approved 2026-12-19).
 - [ ] Implement and independently vector-test the approved extra-nonce format/rollover; fix coinbase-data size with the benchmarked resource package; publish positive/negative authorization, issuance, fee, and mining vectors.
@@ -49,7 +49,7 @@ Decision records: `transaction-script-validation-decision-record.md`, `coinbase-
 
 ## Owner approval proposal
 
-See [`v1-activation-compatibility-approval-proposal.md`](v1-activation-compatibility-approval-proposal.md) for the recommended v1-from-genesis policy, fixed-height future deployments, fail-closed unknown-version handling, peer downgrade rules, and profile-bound storage refusal. This is a proposal only; owner approval is pending.
+The v1-from-genesis activation, fixed-height future deployments, fail-closed unknown-version handling, peer compatibility, and profile-bound storage refusal policy is approved; implementation and independent vectors remain open. See `consensus-activation-versioning-decision-record.md`.
 
 ## D. Activation, compatibility, and persistence
 
