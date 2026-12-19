@@ -4,9 +4,7 @@
 //! handshake state machine. A socket adapter only needs to write returned
 //! outbound frames and pass received bytes to feed().
 
-use crate::p2p_handshake::{
-    HandshakeError, HandshakeState, PeerHandshake, PeerHandshakeConfig,
-};
+use crate::p2p_handshake::{HandshakeError, HandshakeState, PeerHandshake, PeerHandshakeConfig};
 use crate::p2p_message::{
     PeerMessage, PeerMessageError, PeerMessageKind, PeerMessageLimits, MESSAGE_HEADER_BYTES,
 };
@@ -33,7 +31,10 @@ impl PeerSessionConfig {
         {
             return Err(PeerSessionError::IncompatibleLimits);
         }
-        Ok(Self { frame_limits, message_limits })
+        Ok(Self {
+            frame_limits,
+            message_limits,
+        })
     }
 }
 
@@ -77,8 +78,8 @@ impl PeerSession {
         config: PeerSessionConfig,
         handshake_config: PeerHandshakeConfig,
     ) -> Result<Self, PeerSessionError> {
-        let decoder = FrameStreamDecoder::new(config.frame_limits)
-            .map_err(PeerSessionError::Frame)?;
+        let decoder =
+            FrameStreamDecoder::new(config.frame_limits).map_err(PeerSessionError::Frame)?;
         Ok(Self {
             config,
             decoder,
@@ -88,7 +89,11 @@ impl PeerSession {
     }
 
     pub fn state(&self) -> HandshakeState {
-        if self.failed { HandshakeState::Failed } else { self.handshake.state() }
+        if self.failed {
+            HandshakeState::Failed
+        } else {
+            self.handshake.state()
+        }
     }
 
     pub fn peer_nonce(&self) -> Option<u64> {
@@ -161,23 +166,33 @@ impl PeerSession {
         if self.handshake.state() != HandshakeState::Established {
             return Err(PeerSessionError::HandshakeNotComplete);
         }
-        if matches!(message.kind, PeerMessageKind::Version | PeerMessageKind::Verack) {
+        if matches!(
+            message.kind,
+            PeerMessageKind::Version | PeerMessageKind::Verack
+        ) {
             return Err(PeerSessionError::UnexpectedHandshakeMessage);
         }
         self.encode_frame(message)
     }
 
     fn encode_frame(&self, message: &PeerMessage) -> Result<Vec<u8>, PeerSessionError> {
-        let envelope = self.config.message_limits
+        let envelope = self
+            .config
+            .message_limits
             .encode(message)
             .map_err(PeerSessionError::Message)?;
-        self.config.frame_limits
+        self.config
+            .frame_limits
             .encode(&envelope)
             .map_err(PeerSessionError::Frame)
     }
 
     fn ensure_live(&self) -> Result<(), PeerSessionError> {
-        if self.failed { Err(PeerSessionError::SessionFailed) } else { Ok(()) }
+        if self.failed {
+            Err(PeerSessionError::SessionFailed)
+        } else {
+            Ok(())
+        }
     }
 
     fn fail<T>(&mut self, error: PeerSessionError) -> Result<T, PeerSessionError> {
@@ -196,15 +211,22 @@ mod tests {
         PeerSessionConfig::new(
             FrameLimits::new(128).unwrap(),
             PeerMessageLimits::new(1, 125).unwrap(),
-        ).unwrap()
+        )
+        .unwrap()
     }
 
     fn handshake(nonce: u64) -> PeerHandshakeConfig {
-        PeerHandshakeConfig { network_id: *b"SPND", local_nonce: nonce }
+        PeerHandshakeConfig {
+            network_id: *b"SPND",
+            local_nonce: nonce,
+        }
     }
 
     fn message(kind: PeerMessageKind, payload: &[u8]) -> PeerMessage {
-        PeerMessage { kind, payload: payload.to_vec() }
+        PeerMessage {
+            kind,
+            payload: payload.to_vec(),
+        }
     }
 
     #[test]
@@ -226,7 +248,9 @@ mod tests {
         assert_eq!(left.state(), HandshakeState::Established);
         assert_eq!(right.state(), HandshakeState::Established);
 
-        let ping = left.send(&message(PeerMessageKind::Ping, b"hello")).unwrap();
+        let ping = left
+            .send(&message(PeerMessageKind::Ping, b"hello"))
+            .unwrap();
         let received = right.feed(&ping).unwrap();
         assert_eq!(
             received.application_messages,
@@ -273,16 +297,23 @@ mod tests {
         peer.start().unwrap();
         let mut sender = PeerSession::new(config(), handshake(2)).unwrap();
         let _ = sender.start().unwrap();
-        let invalid = sender.send(&message(PeerMessageKind::Ping, b"")).unwrap_err();
+        let invalid = sender
+            .send(&message(PeerMessageKind::Ping, b""))
+            .unwrap_err();
         assert_eq!(invalid, PeerSessionError::HandshakeNotComplete);
 
         // A syntactically valid application envelope before Version/Verack is
         // a protocol violation and permanently closes the session.
-        let envelope = config().message_limits.encode(&message(PeerMessageKind::Ping, b"")).unwrap();
+        let envelope = config()
+            .message_limits
+            .encode(&message(PeerMessageKind::Ping, b""))
+            .unwrap();
         let frame = config().frame_limits.encode(&envelope).unwrap();
         assert_eq!(
             peer.feed(&frame),
-            Err(PeerSessionError::Handshake(HandshakeError::TrafficBeforeEstablished))
+            Err(PeerSessionError::Handshake(
+                HandshakeError::TrafficBeforeEstablished
+            ))
         );
         assert_eq!(peer.state(), HandshakeState::Failed);
         assert_eq!(peer.feed(&[]), Err(PeerSessionError::SessionFailed));
