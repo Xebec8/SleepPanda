@@ -15,7 +15,7 @@ use crate::p2p_peer::PeerConnectionState;
 use crate::p2p_runtime::{PeerRuntimeError, PeerTcpRuntime};
 use crate::pow_engine::PowEngine;
 use crate::transaction::Transaction;
-use crate::transaction_hash::TransactionEncodingLimits;
+use crate::transaction_hash::{transaction_id, TransactionEncodingLimits};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Instant;
 
@@ -446,11 +446,13 @@ impl<E: PowEngine> NodeRuntime<E> {
         }
         let message = PeerMessage::transaction(transaction, max_transaction_bytes)
             .map_err(NodeRuntimeError::TransactionMessage)?;
-        let transaction_id = transaction
-            .txid()
-            .map_err(|error| NodeRuntimeError::TransactionAdmission(
-                MempoolError::TransactionHash(error),
-            ))?;
+        let transaction_id = transaction_id(
+            transaction,
+            self.chainstate.validation_params().transaction_limits,
+        )
+        .map_err(|error| {
+            NodeRuntimeError::TransactionAdmission(MempoolError::TransactionHash(error))
+        })?;
         let (queued_peers, failed_peers) =
             self.broadcast_transaction_to_unseen_peers(origin_peer, transaction_id, &message);
         Ok(TransactionRelayReport {
