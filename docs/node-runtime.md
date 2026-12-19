@@ -72,6 +72,16 @@ decodes an Inventory message, compares its IDs with the local mempool, and
 queues a bounded GetData request for IDs not already present or already
 outstanding to that same peer. Its report separates requested, already-present,
 and already-requested IDs and confirms whether the request was queued.
+`NodeRuntime::handle_peer_message` is the top-level dispatch entry point for
+already-decoded messages from an established peer. It routes GetBlocks to the
+bounded block-store serving path and routes Transaction, Inventory, GetData,
+Ping, and Pong to the application dispatcher. A Blocks response is deliberately
+not auto-admitted: the caller must retain the original `BlockBatchRequest` and
+supply the network-specific block-ID derivation, decoding budgets, and adjusted
+time to `admit_peer_blocks`. Version/Verack remain owned by the handshake state
+machine. This makes request-bound consensus admission explicit rather than
+silently accepting unsolicited block data.
+
 `NodeRuntime::handle_peer_application_message` is the consolidated dispatch
 entry point for the three transaction-sync message kinds: Transaction is
 decoded, admitted, and relayed; Inventory is compared with the local mempool
