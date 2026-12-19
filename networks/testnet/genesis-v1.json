@@ -32,20 +32,18 @@
     "count": 1,
     "version": 1,
     "serialized_transaction_hex": "01000000010000000000000000000000000000000000000000000000000000000000000000000000ffffffff00000000ffffffff010000000000000000000000010000006a00000000",
-    "txid": null,
+    "txid": "8250667ee4386f8fdab1c4aeb2042bcae03a76834c5fc51d858b6a812a5aed3e",
     "structure": "one null-outpoint input; empty unlocking data; final sequence; one zero-value OP_RETURN output; lock_time 0"
   },
   "genesis_header": {
     "serialized_header": null,
-    "merkle_root": null,
+    "merkle_root": "8250667ee4386f8fdab1c4aeb2042bcae03a76834c5fc51d858b6a812a5aed3e",
     "target": null,
     "nonce": null,
     "randomx_digest": null,
     "block_id": null
   },
   "unresolved_fields": [
-    "genesis_transaction.txid",
-    "genesis_header.merkle_root",
     "genesis_header.target (mainnet/testnet only)",
     "genesis_header.nonce",
     "genesis_header.serialized_header",
