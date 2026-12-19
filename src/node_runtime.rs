@@ -285,6 +285,9 @@ impl<E: PowEngine> NodeRuntime<E> {
         max_response_bytes: usize,
         max_transaction_bytes: usize,
     ) -> Result<GetDataServeReport, NodeRuntimeError> {
+        request
+            .encode()
+            .map_err(NodeRuntimeError::TransactionMessage)?;
         let peer = self
             .peers
             .peer_manager()
@@ -315,11 +318,14 @@ impl<E: PowEngine> NodeRuntime<E> {
             }
             if let Err(error) = self.peers.queue_message(peer_id, &message) {
                 report.queue_error = Some(error);
+                let failed_index = request
+                    .transaction_ids
+                    .iter()
+                    .position(|id| id == transaction_id)
+                    .unwrap_or(0);
                 report
                     .not_queued_transaction_ids
-                    .extend(request.transaction_ids.iter().skip_while(|id| {
-                        **id != *transaction_id
-                    }).skip(1).copied());
+                    .extend(request.transaction_ids[failed_index..].iter().copied());
                 break;
             }
             report.bytes_queued += message_bytes;
