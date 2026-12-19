@@ -103,7 +103,11 @@ The coinbase TxId is calculated with the approved unsigned transaction encoding;
 
 **Important nonce constraint:** changing only coinbase unlocking data does not change TxId or the Merkle root. Therefore a miner MUST NOT assume that changing unlocking data alone provides a new Merkle root after nonce exhaustion. A consensus-defined committed coinbase extra-nonce field/encoding or another explicitly committed template mutation is still required before a production miner can safely roll over its nonce space. This sub-format is intentionally left as a launch-gate item rather than silently changing the approved TxId definition.
 
-### 4.2 Reward limit
+### 4.2 Genesis coinbase
+
+For mainnet, testnet, and regtest, the genesis block MUST contain exactly one transaction: its coinbase. That coinbase MUST contain exactly one output with value zero and a provably unspendable locking condition. Genesis MUST contain no additional transactions and MUST create no spendable value or subsidy issuance. The first ordinary block at height 1 follows the normal 50 SPND initial subsidy schedule, subject to the cumulative issuance cap and ordinary reward validation. The exact canonical locking-script bytes and their interpretation remain a launch-gate decision to be finalized with the v1 spend-template/script rules; implementations MUST NOT infer or invent those bytes.
+
+### 4.3 Reward limit
 
 The sum of coinbase output values MUST NOT exceed:
 
