@@ -45,6 +45,12 @@ Decision records: `randomx-profile-decision-record.md`, `difficulty-retarget-pro
 
 Decision records: `transaction-script-validation-decision-record.md`, `coinbase-extra-nonce-decision-record.md`.
 
+
+
+## Owner approval proposal
+
+See [`v1-activation-compatibility-approval-proposal.md`](v1-activation-compatibility-approval-proposal.md) for the recommended v1-from-genesis policy, fixed-height future deployments, fail-closed unknown-version handling, peer downgrade rules, and profile-bound storage refusal. This is a proposal only; owner approval is pending.
+
 ## D. Activation, compatibility, and persistence
 
 - [ ] Approve v1 genesis activation and the future consensus upgrade mechanism, transition boundary semantics, and fork behavior.
