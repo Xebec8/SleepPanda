@@ -37,6 +37,15 @@ pub struct TransactionRelayReport {
     pub failed_peers: Vec<(u64, crate::p2p_peer::PeerConnectionError)>,
 }
 
+/// Result of atomically admitting a peer transaction before relaying it.
+#[derive(Debug)]
+pub struct TransactionAdmissionRelayOutcome {
+    /// Canonical transaction identifier returned by mempool admission.
+    pub transaction_id: [u8; 32],
+    /// Per-peer queue outcomes for the outbound transaction message.
+    pub relay: TransactionRelayReport,
+}
+
 /// The in-process integration point for the network-facing node services.
 ///
 /// Owns one proof-of-work engine, recovered chainstate, transaction pool, and
@@ -154,6 +163,46 @@ impl<E: PowEngine> NodeRuntime<E> {
         self.mempool
             .admit(&self.chainstate, transaction)
             .map_err(NodeRuntimeError::TransactionAdmission)
+    }
+
+    /// Admit a peer transaction and queue it to other established peers.
+    ///
+    /// The outbound message is encoded before admission so encoding-limit
+    /// failures cannot leave an admitted transaction that was never relayed.
+    /// Once admission succeeds, per-peer queue failures are reported in the
+    /// returned relay report; they do not turn successful admission into an
+    /// error. The event loop must flush queued writes and retry failures.
+    pub fn admit_peer_transaction_and_relay(
+        &mut self,
+        origin_peer: u64,
+        transaction: Transaction,
+        max_transaction_bytes: usize,
+    ) -> Result<TransactionAdmissionRelayOutcome, NodeRuntimeError> {
+        let origin = self
+            .peers
+            .peer_manager()
+            .get(origin_peer)
+            .ok_or(NodeRuntimeError::UnknownPeer)?;
+        if origin.state() != PeerConnectionState::Established {
+            return Err(NodeRuntimeError::PeerNotEstablished);
+        }
+
+        let message = PeerMessage::transaction(&transaction, max_transaction_bytes)
+            .map_err(NodeRuntimeError::TransactionMessage)?;
+        let transaction_id = self
+            .mempool
+            .admit(&self.chainstate, transaction)
+            .map_err(NodeRuntimeError::TransactionAdmission)?;
+        let (queued_peers, failed_peers) =
+            self.peers.broadcast_message(&message, Some(origin_peer));
+
+        Ok(TransactionAdmissionRelayOutcome {
+            transaction_id,
+            relay: TransactionRelayReport {
+                queued_peers,
+                failed_peers,
+            },
+        })
     }
 
     /// Relay a transaction announcement to established peers other than
