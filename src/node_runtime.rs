@@ -113,14 +113,21 @@ mod relay_cache_tests {
         cache.remove_peer(1);
         cache.mark_queued(transaction_id, 2);
 
-        for value in 0..SEEN_TRANSACTION_CACHE_CAPACITY {
+        for value in 0..(SEEN_TRANSACTION_CACHE_CAPACITY - 1) {
             let mut other_id = [0; 32];
             other_id[..8].copy_from_slice(&(value as u64 + 100).to_le_bytes());
             cache.mark_queued(other_id, 3);
         }
+        assert!(
+            cache.contains_peer(&transaction_id, 2),
+            "stale eviction entries must not evict a re-announced transaction"
+        );
 
+        let mut final_id = [0; 32];
+        final_id[..8].copy_from_slice(&u64::MAX.to_le_bytes());
+        cache.mark_queued(final_id, 3);
         // The re-announced entry is the oldest live transaction and should
-        // be evicted only after exactly one full cache of newer entries.
+        // be evicted only when the cache actually exceeds its capacity.
         assert!(!cache.contains_peer(&transaction_id, 2));
     }
 
