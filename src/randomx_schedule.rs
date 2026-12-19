@@ -1,9 +1,9 @@
-//! Candidate RandomX key-block selection schedule for SleepPanda.
+//! Approved v1 RandomX key-block selection schedule for SleepPanda.
 //!
 //! This module only selects the ancestor block whose identifier is used as
-//! the RandomX key. It does not calculate a RandomX hash. The schedule remains
-//! a testnet proposal until the algorithm version and full consensus rules
-//! are frozen.
+//! the RandomX key. It does not calculate a RandomX hash. The schedule is
+//! normative for v1; independent epoch-boundary and fork vectors remain
+//! required before network launch.
 
 /// Number of blocks between RandomX key epochs.
 pub const RANDOMX_KEY_EPOCH_BLOCKS: u64 = 2_048;
