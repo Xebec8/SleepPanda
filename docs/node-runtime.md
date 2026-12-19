@@ -33,9 +33,14 @@ not relay.
 It encodes the bounded transaction message before mutating the mempool, then
 admits the transaction and queues it to established peers other than the
 origin. Its result contains the transaction ID and a per-peer relay report.
-Queue-capacity or send failures after admission are reported in that result;
-they do not disguise the successful mempool admission as a failed operation.
-The event loop must flush queued writes and decide when to retry failures.
+Queue-capacity failures after admission are reported in that result; they do
+not disguise the successful mempool admission as a failed operation. Relay
+suppression is tracked per transaction and destination peer in a bounded,
+runtime-local cache: peers that accepted a queue entry are not sent the same
+announcement again, while peers whose queues rejected it remain eligible for
+a later retry and newly connected peers can still receive it. The event loop
+must flush queued writes and decide when to retry failures. Cache state resets
+when the runtime is recreated.
 
 `handle_peer_transaction_message` is the inbound wire-message path: it checks
 that the source is established, decodes the Transaction payload with caller
@@ -62,8 +67,10 @@ the requesting peer, subject to aggregate response-byte and per-transaction
 limits. Its report distinguishes queued IDs, unknown IDs, byte-budget
 omissions, and IDs left unsent after a write-queue failure. These methods
 provide the inventory comparison and request/response primitives, but
-request scheduling, timeout/retry policy, duplicate announcement policy,
-and full peer mempool synchronization remain the caller's responsibility. The caller must also enforce inbound message
+request scheduling, timeout/retry policy, and full peer mempool synchronization
+remain the caller's responsibility. Transaction relay suppression is only a
+bounded local optimization; it is not a network-wide inventory or delivery
+acknowledgement protocol. The caller must also enforce inbound message
 size limits and peer-level rate limits.
 
 ## Lifecycle and remaining application work
