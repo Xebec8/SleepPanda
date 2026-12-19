@@ -4,7 +4,9 @@
 //! bodies. It performs no consensus admission and never fabricates missing data.
 
 use crate::block_store::{BlockStore, BlockStoreIoError};
-use crate::p2p_blocks::{BlocksPayload, BlocksPayloadError, MAX_BLOCKS_PER_RESPONSE, ENTRY_PREFIX_BYTES};
+use crate::p2p_blocks::{
+    BlocksPayload, BlocksPayloadError, ENTRY_PREFIX_BYTES, MAX_BLOCKS_PER_RESPONSE,
+};
 use crate::p2p_getblocks::GetBlocksPayload;
 
 #[derive(Debug)]
@@ -17,10 +19,14 @@ pub enum GetBlocksServeError {
 }
 
 impl From<BlockStoreIoError> for GetBlocksServeError {
-    fn from(error: BlockStoreIoError) -> Self { Self::Store(error) }
+    fn from(error: BlockStoreIoError) -> Self {
+        Self::Store(error)
+    }
 }
 impl From<BlocksPayloadError> for GetBlocksServeError {
-    fn from(error: BlocksPayloadError) -> Self { Self::Payload(error) }
+    fn from(error: BlocksPayloadError) -> Self {
+        Self::Payload(error)
+    }
 }
 
 /// Retrieve request IDs in their original order, greedily fitting entries
@@ -42,9 +48,12 @@ pub fn serve_getblocks(
     let mut blocks = Vec::new();
     let mut total = 2usize;
     for id in &request.block_ids {
-        if blocks.len() >= MAX_BLOCKS_PER_RESPONSE { break; }
+        if blocks.len() >= MAX_BLOCKS_PER_RESPONSE {
+            break;
+        }
         let body = store.get(id, max_block_bytes)?;
-        let next = total.checked_add(ENTRY_PREFIX_BYTES)
+        let next = total
+            .checked_add(ENTRY_PREFIX_BYTES)
             .and_then(|n| n.checked_add(body.len()))
             .ok_or(GetBlocksServeError::LengthOverflow)?;
         if next > max_response_bytes {
@@ -73,8 +82,14 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_dir() -> PathBuf {
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        std::env::temp_dir().join(format!("sleep-panda-p2p-serve-{}-{stamp}", std::process::id()))
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "sleep-panda-p2p-serve-{}-{stamp}",
+            std::process::id()
+        ))
     }
 
     #[test]
@@ -88,9 +103,20 @@ mod tests {
         store.put(&second, &[0xbb; 10], 100).unwrap();
         store.put(&third, &[0xcc; 10], 100).unwrap();
 
-        let request = GetBlocksPayload { block_ids: vec![second, first, third] };
-        let result = serve_getblocks(&store, &request, 100, 2 + ENTRY_PREFIX_BYTES + 10 + ENTRY_PREFIX_BYTES + 10).unwrap();
-        assert_eq!(result.blocks, vec![(second, vec![0xbb; 10]), (first, vec![0xaa; 10])]);
+        let request = GetBlocksPayload {
+            block_ids: vec![second, first, third],
+        };
+        let result = serve_getblocks(
+            &store,
+            &request,
+            100,
+            2 + ENTRY_PREFIX_BYTES + 10 + ENTRY_PREFIX_BYTES + 10,
+        )
+        .unwrap();
+        assert_eq!(
+            result.blocks,
+            vec![(second, vec![0xbb; 10]), (first, vec![0xaa; 10])]
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -100,7 +126,9 @@ mod tests {
         let store = BlockStore::open(&dir).unwrap();
         let id = [4; 32];
         store.put(&id, &[0xcc; 10], 100).unwrap();
-        let request = GetBlocksPayload { block_ids: vec![id] };
+        let request = GetBlocksPayload {
+            block_ids: vec![id],
+        };
         assert!(matches!(
             serve_getblocks(&store, &request, 100, 2 + ENTRY_PREFIX_BYTES + 9),
             Err(GetBlocksServeError::FirstBlockExceedsResponseBudget)
