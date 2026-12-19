@@ -9,19 +9,18 @@ use crate::block_store::BlockStore;
 use crate::block_sync::{BlockBatchRequest, BlockDownloadLimits};
 use crate::mempool::{Mempool, MempoolError};
 use crate::node_chainstate::NodeChainstate;
+use crate::p2p_block_requests::{ExpiredBlockRequest, PendingBlockRequests};
 use crate::p2p_message::{
     PeerMessage, TransactionInventoryPayload, MAX_WIRE_TRANSACTION_INVENTORY_ENTRIES,
 };
 use crate::p2p_peer::PeerConnectionState;
 use crate::p2p_runtime::{PeerRuntimeError, PeerTcpRuntime};
 use crate::p2p_tx_requests::{ExpiredTransactionRequest, PendingTransactionRequests};
-use crate::p2p_block_requests::{ExpiredBlockRequest, PendingBlockRequests};
-use std::time::Duration;
 use crate::pow_engine::PowEngine;
 use crate::transaction::Transaction;
 use crate::transaction_hash::{transaction_id, TransactionEncodingLimits};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const SEEN_TRANSACTION_CACHE_CAPACITY: usize = 10_000;
 const PENDING_TRANSACTION_REQUEST_CAPACITY: usize = 10_000;
@@ -317,7 +316,8 @@ impl<E: PowEngine> NodeRuntime<E> {
         )
         .map_err(NodeRuntimeError::Admission)?;
         let received_ids: Vec<[u8; 32]> = blocks.iter().map(&block_id).collect();
-        self.pending_block_requests.complete_blocks(peer_id, &received_ids);
+        self.pending_block_requests
+            .complete_blocks(peer_id, &received_ids);
         Ok(admitted)
     }
 
@@ -345,11 +345,10 @@ impl<E: PowEngine> NodeRuntime<E> {
         self.peers
             .queue_message(peer_id, &message)
             .map_err(NodeRuntimeError::Peer)?;
-        if !self.pending_block_requests.record_queued(
-            peer_id,
-            &request.block_ids,
-            Instant::now(),
-        ) {
+        if !self
+            .pending_block_requests
+            .record_queued(peer_id, &request.block_ids, Instant::now())
+        {
             return Err(NodeRuntimeError::BlocksRequireRequestContext);
         }
         Ok(())
@@ -371,7 +370,13 @@ impl<E: PowEngine> NodeRuntime<E> {
         transaction_limits: TransactionEncodingLimits,
         adjusted_time: u64,
         block_id: F,
-    ) -> Result<(Vec<crate::p2p_sync_admission::BlockAdmission>, Vec<[u8; 32]>), NodeRuntimeError>
+    ) -> Result<
+        (
+            Vec<crate::p2p_sync_admission::BlockAdmission>,
+            Vec<[u8; 32]>,
+        ),
+        NodeRuntimeError,
+    >
     where
         F: Fn(&crate::block::Block) -> crate::pow::Hash256,
     {
@@ -664,7 +669,10 @@ impl<E: PowEngine> NodeRuntime<E> {
         max_request_entries: usize,
         max_transaction_response_bytes: usize,
     ) -> Result<PeerReadDispatchReport, NodeRuntimeError> {
-        let messages = self.peers.read_peer_once(peer_id).map_err(NodeRuntimeError::Peer)?;
+        let messages = self
+            .peers
+            .read_peer_once(peer_id)
+            .map_err(NodeRuntimeError::Peer)?;
         let mut report = PeerReadDispatchReport::default();
         for message in messages {
             if message.kind == crate::p2p_message::PeerMessageKind::Blocks {
