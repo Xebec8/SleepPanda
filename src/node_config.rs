@@ -35,6 +35,7 @@ pub enum NodeConfigError {
     HelpRequested,
     MalformedConfigLine(usize),
     UnknownConfigKey(String),
+    ConfigFileReadError(String),
 }
 
 impl NodeConfig {
@@ -164,6 +165,23 @@ impl NodeConfig {
         }
         config.validate()?;
         Ok(config)
+    }
+
+    /// Read a configuration file from disk, then apply CLI overrides.
+    ///
+    /// The path is supplied separately; the argument iterator contains only
+    /// operational options such as --listen and --max-peers.
+    pub fn from_config_path_and_args<I, S>(
+        path: impl AsRef<std::path::Path>,
+        args: I,
+    ) -> Result<Self, NodeConfigError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        let input = std::fs::read_to_string(path)
+            .map_err(|error| NodeConfigError::ConfigFileReadError(error.to_string()))?;
+        Self::from_config_and_args(&input, args)
     }
 
     pub fn validate(&self) -> Result<(), NodeConfigError> {
