@@ -6,15 +6,7 @@ This does not activate transaction-signature consensus: network identifiers,
 transaction versions, script rules, size limits, and full spend validation
 remain unfinalized. Do not use for real funds or a public network.
 
-**Cross-specification conflict (launch blocker):** `docs/consensus-v1-spec.md` §10
-currently requires fixed 16-byte network identifiers, while this signing-message
-implementation and the preimage layout below use 32 bytes (`NETWORK_ID_LENGTH` in
-`src/signing.rs`). These are incompatible wire/consensus requirements. The 32-byte
-length here is an implementation-draft choice only; it does not override the
-consensus-v1 specification. Do not activate signing or spend validation until
-the project owner selects one length and both specifications, APIs, and test
-vectors are updated consistently. No mainnet, testnet, or regtest identifier
-values are assigned by this note.
+The signing preimage uses the fixed 16-byte network identifier required by `docs/consensus-v1-spec.md` §10. Exact network identifier values remain unassigned until the versioned network profiles are approved.
 
 ## Objective
 
@@ -31,7 +23,7 @@ committed. No partial-input or partial-output modes are proposed for v1.
 The candidate message is the following concatenation, in exactly this order:
 
 1. ASCII domain tag `SleepPanda/TxSig/v1\0`.
-2. A fixed 32-byte network identifier, assigned and published before network
+2. A fixed 16-byte network identifier, assigned and published before network
    launch. It must be distinct for mainnet, test networks, and regtest.
 3. Transaction version as an unsigned 32-bit little-endian integer.
 4. Input count as an unsigned 32-bit little-endian integer.
@@ -109,26 +101,26 @@ The following deterministic vector exercises the exact preimage layout and ordin
 - Transaction: the two-input, two-output fixture in `src/signing.rs`'s `sample_transaction` test helper, with first input unlocking data `de ad`.
 - Input index: `1`.
 - Resolved previous output: value `5000` atomic units; locking script `a1 a2 a3`.
-- Test network identifier: 32 bytes of `99`.
+- Test network identifier: 16 bytes of `99`.
 - Ed25519 private seed: `9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60`.
 - Public key: `d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a`.
-- Signing preimage (195 bytes, hexadecimal):
+- Signing preimage (179 bytes, hexadecimal):
 
 ```text
-536c65657050616e64612f54785369672f76310099999999999999999999999999999999999999999999999999999999999999990200000002000000111111111111111111111111111111111111111111111111111111111111111103000000feffffff222222222222222222222222222222222222222222222222222222222222222207000000fdffffff02000000e8030000000000000100000051d0070000000000000200000052532a00000001000000881300000000000003000000a1a2a301
+536c65657050616e64612f54785369672f763100999999999999999999999999999999990200000002000000111111111111111111111111111111111111111111111111111111111111111103000000feffffff222222222222222222222222222222222222222222222222222222222222222207000000fdffffff02000000e8030000000000000100000051d0070000000000000200000052532a00000001000000881300000000000003000000a1a2a301
 ```
 
 - Signature (64 bytes, hexadecimal):
 
 ```text
-6754987c8684f96d5cc00ceb3b4102ed33229418832183e9054c410d64e335c84ad7af2a925033ec9dff8bf664e139345925141bd211adfffc3b8fe3139cbd0e
+927282640f37d5867d574a78b590dec8f1a51e8daaced55b188a14e9d331a0936d7754d3d26931d8ecf8cfb59ffeef12250301cf52d0438d4edabe9101701106
 ```
 
 The unit test `published_ed25519_signing_known_answer_vector_matches` checks the preimage, public key, and signature against these constants. The expected signature was independently generated with Python's `cryptography` Ed25519 implementation. This vector checks byte-level agreement; it does not assign network IDs or activate consensus rules.
 
 ## Remaining protocol decisions before consensus activation
 
-1. Approve or replace the exact tag bytes and network-identifier size/source.
+1. Approve or replace the exact tag bytes and define the fixed network-identifier values in the versioned network profiles.
 2. Approve the field order and integer widths.
 3. Set strict maximum transaction, input, output, and script sizes.
 4. Decide whether the current transaction version and serialization layout
