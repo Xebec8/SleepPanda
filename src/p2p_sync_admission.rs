@@ -178,7 +178,6 @@ pub fn reconcile_mempool_for_reorganization(
     Ok(dropped)
 }
 
-
 /// Errors from admitting a decoded batch while keeping the mempool synchronized.
 #[derive(Debug)]
 pub enum BatchAdmissionError {
@@ -207,21 +206,11 @@ pub fn admit_decoded_batch_with_mempool<E: PowEngine>(
     let mut outcomes = Vec::with_capacity(blocks.len());
     let mut dropped = Vec::new();
     for (block, transactions) in blocks.iter().zip(decoded_transactions) {
-        let admission = admit_decoded_block(
-            chainstate,
-            engine,
-            block,
-            transactions,
-            adjusted_time,
-        )
-        .map_err(BatchAdmissionError::Admission)?;
-        let newly_dropped = reconcile_mempool_for_admission(
-            chainstate,
-            mempool,
-            &admission,
-            transactions,
-        )
-        .map_err(BatchAdmissionError::Reconciliation)?;
+        let admission = admit_decoded_block(chainstate, engine, block, transactions, adjusted_time)
+            .map_err(BatchAdmissionError::Admission)?;
+        let newly_dropped =
+            reconcile_mempool_for_admission(chainstate, mempool, &admission, transactions)
+                .map_err(BatchAdmissionError::Reconciliation)?;
         dropped.extend(newly_dropped);
         outcomes.push(admission);
     }
