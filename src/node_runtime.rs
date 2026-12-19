@@ -321,7 +321,7 @@ impl<E: PowEngine> NodeRuntime<E> {
     ) -> Result<(), NodeRuntimeError> {
         let peer = self.peers.peer_manager().get(peer_id).ok_or(NodeRuntimeError::UnknownPeer)?;
         if peer.state() != PeerConnectionState::Established { return Err(NodeRuntimeError::PeerNotEstablished); }
-        if self.pending_block_requests.get(peer_id).is_some() { return Err(NodeRuntimeError::BlocksRequireRequestContext); }
+        if !self.pending_block_requests.can_record(peer_id) { return Err(NodeRuntimeError::BlocksRequireRequestContext); }
         let message = PeerMessage::get_blocks(&crate::p2p_getblocks::GetBlocksPayload { block_ids: request.block_ids.clone() })
             .map_err(NodeRuntimeError::TransactionMessage)?;
         self.peers.queue_message(peer_id, &message).map_err(NodeRuntimeError::Peer)?;
