@@ -17,7 +17,7 @@
 | Issuance | 22,000,000 SPND cap; 3,000,000 SPND initial tranche; 50 SPND initial subsidy and 1 SPND later subsidy, truncated at cap. | Arithmetic exists. Genesis issuance/allocation accounting and exact height-based activation must be pinned by the canonical genesis and independent vectors. |
 | Resource limits | Block and transaction consensus limits are caller-supplied; peer framing and storage recovery have separate implementation safety caps. | No benchmark-backed consensus values are selected. Test fixture values must not be promoted to network parameters. The source audit is summarized below; in particular, the required maximum coinbase-data budget has no separately frozen profile value. |
 | Fork choice and persistence | Branch-aware chain selection and journaled state transitions exist. | The spec requires exact cumulative work with no wrap/saturation, plus atomic/recoverable reorganization. Full production composition and crash-recovery qualification remain launch gates. |
-| Activation and versioning | Header and transaction validation currently accept version 1 only; the P2P envelope independently requires protocol version 1; the handshake uses a separate four-byte network magic. | No consensus activation mechanism, upgrade/downgrade policy, version-dispatch rules, canonical profile-version binding, or storage migration contract is defined. See `docs/consensus-activation-versioning-decision-record.md`. |
+| Activation and versioning | Header and transaction validation currently accept version 1 only; the P2P envelope independently requires protocol version 1; the handshake uses a separate four-byte network magic. | The owner-approved policy is v1-from-genesis, separately reviewed network-specific fixed-height future deployments (or an explicitly specified alternative), branch-specific transitions, fail-closed unknown versions, no peer-selected consensus, and profile-fingerprint/schema-bound storage with mismatch refusal and no v1 automatic migration. Implementation of the fingerprint/schema binding, refusal path, compatibility vectors, and independent review remains open. See `docs/consensus-activation-versioning-decision-record.md`. |
 
 ## Proposed v1 format
 
@@ -81,7 +81,7 @@ For an efficient next pass, benchmark the seven consensus limits as one coordina
 5. Approve the normative spend template or script language and complete the fail-closed transaction/block validation composition using `docs/transaction-script-validation-decision-record.md`; cross-check it against every normative rule in the approved spec.
 6. Define the committed coinbase extra-nonce/template mutation rule required for safe mining after nonce exhaustion.
 7. Benchmark and select the numeric resource limits required by Section 9; separate consensus validity limits from local operational budgets.
-8. Approve the activation/versioning and compatibility policy in `docs/consensus-activation-versioning-decision-record.md`, including consensus activation boundaries, peer downgrade behavior, and storage/profile compatibility.
+8. Implement and independently verify the approved activation/versioning policy: profile fingerprint/schema binding, mismatch refusal, network/version separation vectors, and branch-specific future deployment test harness.
 9. Add independent vectors for genesis, header hashing, difficulty boundaries, RandomX key epochs, transaction authorization, issuance, cumulative work, and reorganization; obtain independent consensus/security review.
 
 ## Next safe implementation task
