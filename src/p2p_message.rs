@@ -1,9 +1,9 @@
-use std::collections::BTreeSet;
-
 //! Versioned peer-to-peer message envelopes.
 //!
 //! This layer identifies messages and bounds their opaque payloads. Individual
 //! payload codecs and all consensus validation belong to higher layers.
+
+use std::collections::BTreeSet;
 
 /// Current wire protocol version.
 pub const PEER_PROTOCOL_VERSION: u16 = 1;
