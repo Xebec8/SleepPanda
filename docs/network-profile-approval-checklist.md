@@ -53,9 +53,9 @@ See [`v1-activation-compatibility-approval-proposal.md`](v1-activation-compatibi
 
 ## D. Activation, compatibility, and persistence
 
-- [ ] Approve v1 genesis activation and the future consensus upgrade mechanism, transition boundary semantics, and fork behavior.
-- [ ] Define old/new node compatibility, unsupported-version handling, downgrade behavior, peer relay policy, and signature/script domain evolution.
-- [ ] Bind a profile/schema identifier to persisted chainstate; define mismatch refusal, migration, backup, and rollback behavior.
+- [x] Approve v1 activation/compatibility policy: v1 from genesis; future changes require a separately reviewed network-specific fixed-height deployment (or explicit reviewed alternative); branch-specific transition semantics; unknown versions fail closed; peers cannot select local rules; chainstate bound to profile fingerprint/schema with mismatch refusal and no v1 automatic migration (owner-approved 2026-12-19).
+- [ ] Implement canonical profile fingerprint/schema binding and startup mismatch refusal; publish network/version separation and transition compatibility vectors.
+- [ ] Document and independently review any future migration, backup, restore, and rollback procedure before introducing it.
 
 Decision record: `consensus-activation-versioning-decision-record.md`.
 
