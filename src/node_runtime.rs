@@ -1290,12 +1290,13 @@ impl<E: PowEngine> NodeRuntime<E> {
                 continue;
             }
 
-            let alternate = select_alternate_transaction_peer(&peer_ids, request.peer_id, |peer_id| {
-                self.peers
-                    .peer_manager()
-                    .get(peer_id)
-                    .is_some_and(|peer| peer.state() == PeerConnectionState::Established)
-            });
+            let alternate =
+                select_alternate_transaction_peer(&peer_ids, request.peer_id, |peer_id| {
+                    self.peers
+                        .peer_manager()
+                        .get(peer_id)
+                        .is_some_and(|peer| peer.state() == PeerConnectionState::Established)
+                });
             let Some(peer_id) = alternate else {
                 report.unassigned.push(request);
                 continue;
