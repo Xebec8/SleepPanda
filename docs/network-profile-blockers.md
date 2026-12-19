@@ -27,7 +27,8 @@
 - `src/difficulty.rs`: candidate retarget constants and prototype retarget arithmetic.
 - `docs/difficulty-retarget-proposal.md`: explicit Option A/Option B boundary comparison and proposed arithmetic package awaiting owner approval.
 - `docs/randomx-profile-decision-record.md`: audit of the pinned RandomX candidate, native build, light/full modes, key schedule, and required approval/vector matrix.
-- `docs/network-id-assignment-record.md`: assignment requirements and cross-network signing-vector matrix for the three fixed 16-byte IDs.\n- `docs/genesis-profile-decision-record.md`: required per-network genesis transaction sets, allocation accounting, fixed header fields, reproducibility manifest, and independent vectors.
+- `docs/network-id-assignment-record.md`: assignment requirements and cross-network signing-vector matrix for the three fixed 16-byte IDs.
+- `docs/genesis-profile-decision-record.md`: required per-network genesis transaction sets, allocation accounting, fixed header fields, reproducibility manifest, and independent vectors.
 - `src/timestamp.rs`: implemented branch-specific median-time-past and future-time checks.
 - `src/randomx_config.rs` and `src/randomx_schedule.rs`: pinned RandomX candidate and key schedule, both explicitly not frozen.
 - `src/signing.rs`: 16-byte network ID width and transaction signature domain, aligned with the approved v1 spec.
