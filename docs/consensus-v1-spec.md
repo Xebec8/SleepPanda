@@ -169,9 +169,17 @@ Parsers MUST enforce per-field and aggregate limits before allocating large buff
 
 ## 10. Network identity
 
-Mainnet, testnet, and regtest MUST use distinct, fixed 16-byte network identifiers. The mainnet identifier MUST be explicitly selected and recorded before public-network signing or transaction validation is enabled. Testnet and regtest identifiers MUST also be fixed and distinct.
+Mainnet, testnet, and regtest MUST use the following distinct, fixed 16-byte transaction-signature network identifiers and 4-byte P2P handshake magic values, approved by the project owner on 2026-12-19:
 
-Network identity is selected from trusted local configuration or an explicitly selected network profile. A peer-supplied identifier MUST NOT override local network configuration. Exact identifier byte strings remain unselected and are a launch-gate item.
+| Network | Signing network ID (16 bytes) | P2P magic (4 bytes) |
+|---|---|---|
+| mainnet | `1f05f4b25881dd13b269b674da8e3296` | `2fe36333` |
+| testnet | `bdbe803bd825db694a5bdd494d44214a` | `7c1b532a` |
+| regtest | `c03507aefea229ae79184803d24ad8fa` | `ac1771d3` |
+
+The constants were assigned by taking the leading bytes of SHA-256 over the exact ASCII domain tag including its NUL terminator (`SleepPanda/network-id/v1\\0` for signing IDs; `SleepPanda/p2p-magic/v1\\0` for handshake magic), followed by the lowercase ASCII network name (`mainnet`, `testnet`, or `regtest`). This derivation is a one-time assignment procedure; conforming nodes MUST use the fixed constants above and MUST NOT derive them dynamically at runtime.
+
+Network identity is selected from trusted local configuration or an explicitly selected network profile. A peer-supplied identifier MUST NOT override local network configuration. Each ID/magic pair still requires binding to its canonical genesis identifier, profile version, and activation policy. Independent positive and negative cross-network signing/handshake vectors remain required.
 
 ## 11. Fork choice, difficulty, and other launch-gate parameters
 
