@@ -325,6 +325,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         message: &PeerMessage,
     ) -> (Vec<u64>, Vec<(u64, crate::p2p_peer::PeerConnectionError)>) {
         let peer_ids: Vec<u64> = self.peers.peer_manager().peer_ids().collect();
+        let had_cached_peers = self.seen_transaction_peers.contains_key(&transaction_id);
         let mut queued_peers = Vec::new();
         let mut failed_peers = Vec::new();
 
@@ -361,9 +362,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             }
         }
 
-        if !self.seen_transaction_peers.contains_key(&transaction_id)
-            && !queued_peers.is_empty()
-        {
+        if !had_cached_peers && self.seen_transaction_peers.contains_key(&transaction_id) {
             self.seen_transaction_order.push_back(transaction_id);
         }
         while self.seen_transaction_order.len() > SEEN_TRANSACTION_CACHE_CAPACITY {
