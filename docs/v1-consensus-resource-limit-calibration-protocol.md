@@ -85,7 +85,7 @@ cargo run --release --bin genesis_miner -- mainnet <approved-target-hex>
 cargo run --release --bin genesis_miner -- testnet <approved-target-hex>
 ```
 
-It fixes the approved timestamp, parent ID, Merkle root, network-derived genesis key, and header encoding; it searches nonce values from zero upward and never mutates other fields. Mainnet/testnet targets are mandatory inputs, so the tool cannot invent them. It uses the pinned RandomX integration in light mode; full-memory/light-mode equality must still be independently confirmed for the resulting header before a manifest is finalized. CI records the regtest vector because its approved maximum target makes nonce zero the first valid candidate.
+It fixes the approved timestamp, parent ID, Merkle root, network-derived genesis key, and header encoding; it searches nonce values from zero upward and never mutates other fields. Mainnet/testnet targets are mandatory inputs, so the tool cannot invent them. It uses the pinned RandomX integration in full-memory mode for nonce search. CI independently cross-checks the resulting regtest digest through a direct upstream C API light-mode invocation; the ignored full-memory/light-mode test also verifies equality for this exact header after rekeying. CI records the regtest vector because its approved maximum target makes nonce zero the first valid candidate.
 
 ## 4. Selection rules
 
