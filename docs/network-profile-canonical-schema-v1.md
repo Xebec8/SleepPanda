@@ -61,7 +61,7 @@ The source manifest's mutable `status` and `unresolved_fields` are not part of t
 
 1. `serialized_header` — exactly 116 bytes, lowercase hex; required and non-null for production profiles.
 2. `merkle_root` — exactly 32 bytes, lowercase hex; must equal the independently computed transaction Merkle root.
-3. `target` — exactly 32 bytes, lowercase hex; must equal the network initial target and proof-of-work limit policy.
+3. `target` — exactly 32 bytes, lowercase hex; must equal `consensus.proof_of_work.target` and must not exceed `consensus.proof_of_work.network_pow_limit`.
 4. `nonce` — unsigned 64-bit integer.
 5. `randomx_digest` — exactly 32 bytes, lowercase hex; independently recomputed from the serialized header and genesis key.
 6. `block_id` — exactly 32 bytes, lowercase hex; equal to the RandomX digest in v1.
