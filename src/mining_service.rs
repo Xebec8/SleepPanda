@@ -173,13 +173,19 @@ pub fn build_active_mempool_work_with_extra_nonce(
     }
     let selected = mempool.select(max_transaction_bytes);
     let fees = selected.iter().try_fold(0u64, |total, entry| {
-        total.checked_add(entry.fee()).ok_or(MiningServiceError::FeeOverflow)
+        total
+            .checked_add(entry.fee())
+            .ok_or(MiningServiceError::FeeOverflow)
     })?;
     let coinbase =
         build_active_coinbase_with_extra_nonce(chainstate, fees, payout_script, extra_nonce)?;
     let mut transactions = Vec::with_capacity(selected.len() + 1);
     transactions.push(coinbase.transaction);
-    transactions.extend(selected.into_iter().map(|entry| entry.transaction().clone()));
+    transactions.extend(
+        selected
+            .into_iter()
+            .map(|entry| entry.transaction().clone()),
+    );
     let work = crate::mining_template::build_mining_work(
         chainstate.index(),
         chainstate.validation_params(),
