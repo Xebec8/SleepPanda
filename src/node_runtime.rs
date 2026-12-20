@@ -2051,6 +2051,23 @@ impl<E: PowEngine> NodeRuntime<E> {
         disconnected
     }
 
+    /// Disconnect a peer and schedule its known address for a later retry.
+    pub fn disconnect_peer_with_address_book(
+        &mut self,
+        address_book: &mut PeerAddressBook,
+        peer_id: u64,
+        now: Instant,
+    ) -> bool {
+        let address = self.peers.peer_manager().address(peer_id);
+        let disconnected = self.disconnect_peer(peer_id);
+        if disconnected {
+            if let Some(address) = address {
+                address_book.record_disconnected(address, now);
+            }
+        }
+        disconnected
+    }
+
     /// Clear pending transaction requests when the transport is closed elsewhere.
     pub fn remove_peer_transaction_requests(&mut self, peer_id: u64) -> usize {
         self.pending_requests.remove_peer(peer_id)
