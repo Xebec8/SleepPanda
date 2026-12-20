@@ -10,6 +10,7 @@ const MAGIC: &[u8; 4] = b"SPNW";
 const VERSION: u8 = 1;
 const KIND_WORK: u8 = 1;
 const KIND_CANDIDATE: u8 = 2;
+const KIND_WORKER_RESULT: u8 = 3;
 const FRAME_HEADER_SIZE: usize = 10;
 const MAX_PAYLOAD_SIZE: usize = 256;
 
@@ -27,6 +28,12 @@ pub struct CandidateBlock {
     pub job_id: u64,
     pub header: BlockHeader,
     pub digest: Hash256,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WorkerResult {
+    Candidate(CandidateBlock),
+    Exhausted { job_id: u64, attempts: u64 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,6 +146,44 @@ pub fn encode_candidate(candidate: &CandidateBlock) -> Result<Vec<u8>, ProtocolE
     frame(KIND_CANDIDATE, &payload)
 }
 
+/// Encode an explicit worker outcome. Exhaustion is a normal result, not a process error.
+pub fn encode_worker_result(result: &WorkerResult) -> Result<Vec<u8>, ProtocolError> {
+    let mut payload = Vec::with_capacity(1 + 8 + BLOCK_HEADER_SIZE + 32);
+    match result {
+        WorkerResult::Exhausted { job_id, attempts } => {
+            payload.push(0);
+            payload.extend_from_slice(&job_id.to_le_bytes());
+            payload.extend_from_slice(&attempts.to_le_bytes());
+        }
+        WorkerResult::Candidate(candidate) => {
+            payload.push(1);
+            payload.extend_from_slice(&candidate.job_id.to_le_bytes());
+            payload.extend_from_slice(&candidate.header.serialize());
+            payload.extend_from_slice(&candidate.digest);
+        }
+    }
+    frame(KIND_WORKER_RESULT, &payload)
+}
+
+/// Decode a worker outcome without treating exhausted nonce ranges as failures.
+pub fn decode_worker_result(input: &[u8]) -> Result<WorkerResult, ProtocolError> {
+    let (kind, payload) = unframe(input)?;
+    if kind != KIND_WORKER_RESULT { return Err(ProtocolError::UnknownMessageKind); }
+    match payload.first().copied() {
+        Some(0) if payload.len() == 17 => Ok(WorkerResult::Exhausted {
+            job_id: u64::from_le_bytes(payload[1..9].try_into().expect("fixed job id")),
+            attempts: u64::from_le_bytes(payload[9..17].try_into().expect("fixed attempts")),
+        }),
+        Some(1) if payload.len() == 1 + 8 + BLOCK_HEADER_SIZE + 32 => {
+            let candidate_payload = &payload[1..];
+            let candidate_frame = frame(KIND_CANDIDATE, candidate_payload)?;
+            decode_candidate(&candidate_frame).map(WorkerResult::Candidate)
+        }
+        Some(0 | 1) => Err(ProtocolError::InvalidPayloadLength),
+        _ => Err(ProtocolError::UnknownMessageKind),
+    }
+}
+
 pub fn decode_candidate(input: &[u8]) -> Result<CandidateBlock, ProtocolError> {
     let (kind, payload) = unframe(input)?;
     if kind != KIND_CANDIDATE {
@@ -172,6 +217,24 @@ mod tests {
             target: [0x7f; 32],
             nonce: 42,
         }
+    }
+
+    #[test]
+    fn worker_result_round_trips_candidate_and_exhaustion() {
+        let outcomes = [
+            WorkerResult::Candidate(CandidateBlock { job_id: 7, header: sample_header(), digest: [0x55; 32] }),
+            WorkerResult::Exhausted { job_id: 8, attempts: 1234 },
+        ];
+        for outcome in outcomes {
+            assert_eq!(decode_worker_result(&encode_worker_result(&outcome).unwrap()), Ok(outcome));
+        }
+    }
+
+    #[test]
+    fn worker_result_rejects_unknown_status() {
+        let mut bytes = encode_worker_result(&WorkerResult::Exhausted { job_id: 1, attempts: 1 }).unwrap();
+        bytes[10] = 9;
+        assert_eq!(decode_worker_result(&bytes), Err(ProtocolError::UnknownMessageKind));
     }
 
     #[test]
