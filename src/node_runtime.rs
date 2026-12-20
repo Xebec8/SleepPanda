@@ -33,6 +33,15 @@ use std::time::{Duration, Instant};
 const SEEN_TRANSACTION_CACHE_CAPACITY: usize = 10_000;
 const PENDING_TRANSACTION_REQUEST_CAPACITY: usize = 10_000;
 
+fn next_nonce_after_exhausted_batch(start: u64, attempts: u64) -> Option<u64> {
+    let available = u128::from(u64::MAX) - u128::from(start) + 1;
+    if u128::from(attempts) >= available {
+        None
+    } else {
+        start.checked_add(attempts)
+    }
+}
+
 /// Bounded record of which peers have accepted a transaction relay queue entry.
 #[derive(Default)]
 struct TransactionRelayCache {
@@ -71,6 +80,23 @@ impl TransactionRelayCache {
         // must not evict the newer delivery record prematurely.
         self.transaction_order
             .retain(|transaction_id| self.peers_by_transaction.contains_key(transaction_id));
+    }
+}
+
+#[cfg(test)]
+mod miner_nonce_continuation_tests {
+    use super::next_nonce_after_exhausted_batch;
+
+    #[test]
+    fn advances_without_reusing_the_exhausted_batch_nonce_range() {
+        assert_eq!(next_nonce_after_exhausted_batch(10, 4), Some(14));
+        assert_eq!(next_nonce_after_exhausted_batch(u64::MAX - 1, 1), Some(u64::MAX));
+    }
+
+    #[test]
+    fn detects_actual_nonce_space_exhaustion_without_wrapping() {
+        assert_eq!(next_nonce_after_exhausted_batch(u64::MAX, 1), None);
+        assert_eq!(next_nonce_after_exhausted_batch(u64::MAX - 1, 2), None);
     }
 }
 
@@ -627,20 +653,19 @@ impl<E: PowEngine> NodeRuntime<E> {
                 crate::work_registry::WorkRegistryError::InvalidExhaustionReport,
             )));
         }
-        let available = u128::from(u64::MAX) - u128::from(next_work.header.nonce) + 1;
-        if u128::from(attempts) >= available {
-            self.last_miner_exhaustion = None;
-            return Ok(ExternalMinerContinuation::NonceSpaceExhausted);
-        }
-        let next_nonce = next_work
-            .header
-            .nonce
-            .checked_add(attempts)
-            .ok_or_else(|| {
-                NodeRuntimeError::Mining(MiningServiceError::Registry(
-                    crate::work_registry::WorkRegistryError::InvalidExhaustionReport,
-                ))
-            })?;
+        let next_nonce = match next_nonce_after_exhausted_batch(next_work.header.nonce, attempts) {
+            Some(nonce) => nonce,
+            None => {
+                self.mining_registry.invalidate().map_err(|error| {
+                    NodeRuntimeError::Mining(MiningServiceError::Registry(error))
+                })?;
+                self.mining_coordinator.cancel_active();
+                self.active_mining_transactions.clear();
+                self.last_miner_exhaustion = None;
+                self.external_miner.cancel().map_err(NodeRuntimeError::MinerProcess)?;
+                return Ok(ExternalMinerContinuation::NonceSpaceExhausted);
+            }
+        };
         next_work.job_id = next_job_id;
         next_work.header.nonce = next_nonce;
         let frame = crate::work_protocol::encode_work(&next_work)
