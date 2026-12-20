@@ -89,6 +89,16 @@ class CalibrationToolTests(unittest.TestCase):
                 }
                 for name in names
             },
+            "combined_worst_case": {
+                "valid_samples": 5,
+                "over_limit_rejection_samples": 5,
+                "full_consensus_validation": True,
+                "relay_path": True,
+                "mining_template_path": True,
+                "reject_before_large_allocation": True,
+                "peak_rss_bytes": 100_000_000,
+                "p95_validation_ms": 50,
+            },
             "approval": {"independent_reviewer": "reviewer-1", "approved": True},
         }
         target, pow_limit, rate = validate(report)
@@ -132,6 +142,12 @@ class CalibrationToolTests(unittest.TestCase):
                     "p95_validation_ms": 1,
                 }
                 for name in names
+            },
+            "combined_worst_case": {
+                "valid_samples": 5, "over_limit_rejection_samples": 5,
+                "full_consensus_validation": True, "relay_path": True,
+                "mining_template_path": True, "reject_before_large_allocation": True,
+                "peak_rss_bytes": 100, "p95_validation_ms": 1,
             },
             "approval": {"independent_reviewer": "reviewer-1", "approved": True},
         }
