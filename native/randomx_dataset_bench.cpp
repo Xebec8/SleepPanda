@@ -93,7 +93,7 @@ int main(int argc, char** argv) {
     const unsigned int seconds = argc > 1 ? static_cast<unsigned int>(std::max(1, std::atoi(argv[1]))) : 10U;
     const unsigned int samples = argc > 2 ? static_cast<unsigned int>(std::max(1, std::atoi(argv[2]))) : 3U;
     const unsigned int detected = std::thread::hardware_concurrency();
-    const unsigned int max_workers = std::max(1U, std::min(detected == 0 ? 1U : detected, 16U));
+    const unsigned int max_workers = std::max(1U, std::min(detected == 0 ? 1U : detected, 32U));
 
     std::cout << "benchmark: RandomX v2 full-memory sustained header hashing\n"
               << "header_bytes: 116\n"
