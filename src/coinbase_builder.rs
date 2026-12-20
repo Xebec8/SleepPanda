@@ -32,16 +32,44 @@ pub enum CoinbaseBuildError {
 /// The payout script is opaque because script execution/standardness policy
 /// is not defined by this builder. The transaction ID uses the canonical v1
 /// hash and caller-supplied encoding limits.
+pub const COINBASE_EXTRA_NONCE_PREFIX: &[u8; 16] = b"SPND/CBExtra/v1\\0";
+
+/// Build a coinbase with the consensus-defined, zero-value extra-nonce commitment.
 pub fn build_coinbase_transaction(
     issued_subsidy: u128,
     validated_fees: u128,
     payout_script: Vec<u8>,
     limits: TransactionEncodingLimits,
 ) -> Result<BuiltCoinbase, CoinbaseBuildError> {
+    build_coinbase_transaction_with_extra_nonce(
+        issued_subsidy,
+        validated_fees,
+        payout_script,
+        0,
+        limits,
+    )
+}
+
+/// Build a non-genesis coinbase with its payout and committed extra nonce.
+///
+/// The commitment script is exactly OP_RETURN, a 24-byte push, the 16-byte
+/// domain prefix, and the little-endian u64 extra nonce.
+pub fn build_coinbase_transaction_with_extra_nonce(
+    issued_subsidy: u128,
+    validated_fees: u128,
+    payout_script: Vec<u8>,
+    extra_nonce: u64,
+    limits: TransactionEncodingLimits,
+) -> Result<BuiltCoinbase, CoinbaseBuildError> {
     let reward =
         maximum_block_reward(issued_subsidy, validated_fees).map_err(CoinbaseBuildError::Reward)?;
     let reward =
         u64::try_from(reward).map_err(|_| CoinbaseBuildError::RewardDoesNotFitTransactionAmount)?;
+
+    let mut commitment_script = Vec::with_capacity(26);
+    commitment_script.extend_from_slice(&[0x6a, 0x18]);
+    commitment_script.extend_from_slice(COINBASE_EXTRA_NONCE_PREFIX);
+    commitment_script.extend_from_slice(&extra_nonce.to_le_bytes());
 
     let transaction = Transaction {
         version: 1,
@@ -50,10 +78,16 @@ pub fn build_coinbase_transaction(
             unlocking_data: Vec::new(),
             sequence: u32::MAX,
         }],
-        outputs: vec![TxOutput {
-            value: reward,
-            locking_script: payout_script,
-        }],
+        outputs: vec![
+            TxOutput {
+                value: reward,
+                locking_script: payout_script,
+            },
+            TxOutput {
+                value: 0,
+                locking_script: commitment_script,
+            },
+        ],
         lock_time: 0,
     };
     let transaction_id =
@@ -78,6 +112,31 @@ mod tests {
             max_outputs: 10,
             max_locking_script_bytes: 1_000,
             max_unlocking_data_bytes: 1_000,
+        }
+    }
+
+    #[test]
+    fn emits_exact_extra_nonce_commitment_for_zero_one_and_max() {
+        for extra_nonce in [0, 1, u64::MAX] {
+            let built = build_coinbase_transaction_with_extra_nonce(
+                0,
+                0,
+                vec![0x51],
+                extra_nonce,
+                limits(),
+            )
+            .unwrap();
+            let output = &built.transaction.outputs[1];
+            let mut expected = vec![0x6a, 0x18];
+            expected.extend_from_slice(COINBASE_EXTRA_NONCE_PREFIX);
+            expected.extend_from_slice(&extra_nonce.to_le_bytes());
+            assert_eq!(output.value, 0);
+            assert_eq!(output.locking_script, expected);
+            assert_eq!(output.locking_script.len(), 26);
+            assert_eq!(
+                built.transaction_id,
+                transaction_id(&built.transaction, limits()).unwrap()
+            );
         }
     }
 
