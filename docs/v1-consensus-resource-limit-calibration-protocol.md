@@ -51,6 +51,34 @@ Measure both valid-at-limit and invalid-over-limit cases. Exercise:
 
 For each case, report throughput, p50/p95/p99 latency, peak resident memory, allocation count/bytes where measurable, CPU utilization, and rejection cost for malformed/over-limit input. Run at least five timed samples after warm-up, repeat after clean restart, preserve raw outputs, and document all outliers.
 
+## 3.1 Exact initial-target calculation
+
+For a measured sustained RandomX rate H hashes/second and a 60-second expected interval, use the exact integer rule:
+
+```
+T = min(2^256 - 1, floor(2^256 / (60 * H)) - 1)
+```
+
+This follows P(success per hash) = (T + 1) / 2^256 and expected interval = 2^256 / (H * (T + 1)). It is a calibration convention for one measured reference machine, not a prediction of total network hashrate. Use the median of at least five steady-state full-memory samples at the selected sustainable worker count; preserve every raw sample and explain the worker-count selection. Do not use the exploratory GitHub runner rate.
+
+The exact-arithmetic calculator is:
+
+```sh
+python3 tools/calculate_pow_target.py <measured_hashes_per_second>
+```
+
+It prints a 32-byte big-endian target. The same value is the initial network PoW limit unless a separately approved policy explicitly defines a stricter limit. No result becomes a consensus value until raw benchmark evidence and independent review are approved.
+
+The deterministic genesis generator is:
+
+```sh
+cargo run --release --bin genesis_miner -- regtest
+cargo run --release --bin genesis_miner -- mainnet <approved-target-hex>
+cargo run --release --bin genesis_miner -- testnet <approved-target-hex>
+```
+
+It fixes the approved timestamp, parent ID, Merkle root, network-derived genesis key, and header encoding; it searches nonce values from zero upward and never mutates other fields. Mainnet/testnet targets are mandatory inputs, so the tool cannot invent them. It uses the pinned RandomX integration in light mode; full-memory/light-mode equality must still be independently confirmed for the resulting header before a manifest is finalized. CI records the regtest vector because its approved maximum target makes nonce zero the first valid candidate.
+
 ## 4. Selection rules
 
 - Choose limits as explicit integers with units and exact inclusive/exclusive semantics.
