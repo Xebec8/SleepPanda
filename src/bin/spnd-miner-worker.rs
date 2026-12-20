@@ -7,7 +7,7 @@
 
 use sleeppanda_consensus::miner::{mine_nonce_range, MinedHeader};
 use sleeppanda_consensus::randomx::RandomXEngine;
-use sleeppanda_consensus::work_protocol::{decode_work, encode_candidate, CandidateBlock};
+use sleeppanda_consensus::work_protocol::{decode_work, encode_worker_result, CandidateBlock, WorkerResult};
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
@@ -42,26 +42,29 @@ fn run() -> Result<(), String> {
     .map_err(|error| format!("RandomX hashing failed: {error:?}"))?
     {
         Some(MinedHeader { header, digest, .. }) => {
-            let candidate = CandidateBlock {
+            let result = WorkerResult::Candidate(CandidateBlock {
                 job_id: work.job_id,
                 header,
                 digest,
-            };
-            let encoded = encode_candidate(&candidate)
-                .map_err(|error| format!("could not encode candidate: {error:?}"))?;
-            let stdout = io::stdout();
-            let mut output = stdout.lock();
-            output
-                .write_all(&encoded)
-                .and_then(|()| output.flush())
-                .map_err(|error| format!("could not write candidate frame: {error}"))?;
-            Ok(())
+            });
+            write_result_frame(&result)
         }
-        None => Err(format!(
-            "nonce range exhausted after {} attempts",
-            work.max_attempts
-        )),
+        None => write_result_frame(&WorkerResult::Exhausted {
+            job_id: work.job_id,
+            attempts: work.max_attempts,
+        }),
     }
+}
+
+fn write_result_frame(result: &WorkerResult) -> Result<(), String> {
+    let encoded = encode_worker_result(result)
+        .map_err(|error| format!("could not encode worker result: {error:?}"))?;
+    let stdout = io::stdout();
+    let mut output = stdout.lock();
+    output
+        .write_all(&encoded)
+        .and_then(|()| output.flush())
+        .map_err(|error| format!("could not write worker result frame: {error}"))
 }
 
 fn main() -> ExitCode {
