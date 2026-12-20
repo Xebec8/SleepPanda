@@ -299,6 +299,20 @@ impl NodeConfig {
         Ok(listener)
     }
 
+    /// Bind the configured address as the nonblocking TCP adapter consumed by
+    /// NodeRuntime::accept_peer_once, avoiding a second listener setup path.
+    pub fn bind_peer_listener(
+        &self,
+    ) -> Result<crate::p2p_tcp::PeerTcpListener, crate::p2p_tcp::PeerTcpError> {
+        self.validate().map_err(|error| {
+            crate::p2p_tcp::PeerTcpError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("{error:?}"),
+            ))
+        })?;
+        crate::p2p_tcp::PeerTcpListener::bind(self.listen_addr, true)
+    }
+
     pub fn validate(&self) -> Result<(), NodeConfigError> {
         if self.max_peers == 0 {
             return Err(NodeConfigError::ZeroMaxPeers);
@@ -341,6 +355,20 @@ mod tests {
             listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
         );
+    }
+
+    #[test]
+    fn binds_runtime_peer_listener_as_nonblocking() {
+        let config = NodeConfig {
+            listen_addr: "127.0.0.1:0".parse().unwrap(),
+            ..NodeConfig::default()
+        };
+        let listener = config.bind_peer_listener().unwrap();
+        assert_ne!(listener.local_addr().unwrap().port(), 0);
+        assert!(matches!(
+            listener.accept(),
+            Err(crate::p2p_tcp::PeerTcpError::WouldBlock)
+        ));
     }
 
     #[test]
