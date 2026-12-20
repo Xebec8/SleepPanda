@@ -1048,10 +1048,14 @@ mod tests {
         index
             .insert_validated_child(block(3, 1, 1, [0xff; 32]))
             .unwrap();
-        let (_, first) =
-            select_and_plan_reorganization(&index, &[3; 32], &[[2; 32]], &[0xff; 32]).unwrap();
-        let (_, second) =
-            select_and_plan_reorganization(&index, &[3; 32], &[[2; 32]], &[0xff; 32]).unwrap();
+        let (first_tip, first) =
+            select_and_plan_reorganization(&index, &[1; 32], &[[3; 32], [2; 32]], &[0xff; 32])
+                .unwrap();
+        let (second_tip, second) =
+            select_and_plan_reorganization(&index, &[1; 32], &[[2; 32], [3; 32]], &[0xff; 32])
+                .unwrap();
+        assert_eq!(first_tip, [2; 32]);
+        assert_eq!(second_tip, first_tip);
         assert_eq!(first, second);
         assert_eq!(first.connect, vec![[2; 32]]);
     }
