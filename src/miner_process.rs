@@ -371,6 +371,17 @@ impl MinerProcessSupervisor {
         Ok(())
     }
 
+    /// Whether the currently running child is a persistent worker.
+    ///
+    /// A completed or failed child is not considered active, even if it has
+    /// not yet been reaped by the polling path.
+    pub fn is_persistent_active(&mut self) -> bool {
+        let Some(active) = self.active.as_mut() else {
+            return false;
+        };
+        active.persistent && matches!(active.child.try_wait(), Ok(None))
+    }
+
     /// Whether a child process is currently owned by this supervisor.
     pub fn is_active(&mut self) -> bool {
         let Some(active) = self.active.as_mut() else {
