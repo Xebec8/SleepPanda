@@ -15,7 +15,7 @@ The profile must select exactly these eight limits:
 5. Maximum outputs per transaction.
 6. Maximum locking-script bytes.
 7. Maximum unlocking-data bytes.
-8. Maximum coinbase data bytes.
+8. Maximum serialized coinbase transaction bytes (including all fields and scripts).
 
 The calibration report must publish eight numeric values, with input and output counts reported separately.
 
@@ -73,4 +73,8 @@ Commit a report containing the named machine/environment, exact repository revis
 
 ## 7. Current status
 
-No reference machine has been selected for this resource-limit exercise, no benchmark has been run, and no numeric consensus resource limit is approved by this document. Existing fixture values and implementation caps remain non-normative.
+A reference-machine specification has been proposed (AMD EPYC 7313P, 16 physical cores / 32 threads, 128 GiB ECC DDR4-3200, enterprise NVMe, Ubuntu Server 24.04 LTS), but no matching physical host has been provisioned or measured. The GitHub-hosted workflow is exploratory and does not qualify as that reference result.
+
+No sustained RandomX throughput benchmark or worst-case consensus resource-limit benchmark has been run on the proposed reference machine. Consequently, no numeric consensus resource limit is approved. The six variable limits (block bytes, transaction bytes, transactions per block, inputs per transaction, outputs per transaction, and serialized coinbase transaction bytes) remain unresolved. The ordinary v1 locking-script and unlocking-signature maxima are fixed at 48 and 64 bytes respectively; coinbase unlocking data is empty (zero bytes). Existing fixture values and implementation caps remain non-normative.
+
+The benchmark source and workflow are measurement tooling only. Their presence does not constitute benchmark evidence, and no target or resource-limit value may be inferred from CI runner measurements.
