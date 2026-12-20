@@ -416,6 +416,7 @@ fn compare_work_then_hash(
     left_hash: &[u8; 32],
     right_work: &Work320,
     right_hash: &[u8; 32],
+    active_hash: &[u8; 32],
 ) -> core::cmp::Ordering {
     for i in (0..5).rev() {
         match left_work[i].cmp(&right_work[i]) {
@@ -423,8 +424,14 @@ fn compare_work_then_hash(
             ordering => return ordering,
         }
     }
-    // Deterministic local tie-break only. This is not a consensus rule.
-    right_hash.cmp(left_hash)
+    // Never replace the active tip for equal work: reorganization commits
+    // deliberately require strictly greater cumulative work. Among other
+    // equal-work candidates, use a deterministic local hash tie-break.
+    match (left_hash == active_hash, right_hash == active_hash) {
+        (true, false) => core::cmp::Ordering::Greater,
+        (false, true) => core::cmp::Ordering::Less,
+        _ => right_hash.cmp(left_hash),
+    }
 }
 
 /// Select the greatest-work tip from the active tip and supplied fully
@@ -447,8 +454,13 @@ pub fn select_and_plan_reorganization(
     for candidate in candidate_tips {
         let work = cumulative_work_for_tip(index, candidate, pow_limit)
             .map_err(ReorganizationPlanError::ChainWork)?;
-        if compare_work_then_hash(&work, candidate, &best_work, &best_hash)
-            == core::cmp::Ordering::Greater
+        if compare_work_then_hash(
+            &work,
+            candidate,
+            &best_work,
+            &best_hash,
+            active_tip,
+        ) == core::cmp::Ordering::Greater
         {
             best_hash = *candidate;
             best_work = work;
@@ -1089,6 +1101,23 @@ mod tests {
         assert_eq!(plan.common_ancestor, [2; 32]);
         assert_eq!(plan.disconnect, vec![[4; 32], [3; 32]]);
         assert_eq!(plan.connect, vec![[5; 32], [6; 32], [7; 32]]);
+    }
+
+    #[test]
+    fn indexed_leaf_fork_choice_does_not_reorganize_for_equal_work() {
+        let mut index = BranchBlockIndex::new();
+        index.insert_genesis(block(9, 0, 0, [0xff; 32])).unwrap();
+        index
+            .insert_validated_child(block(10, 9, 1, [0xff; 32]))
+            .unwrap();
+        index
+            .insert_validated_child(block(1, 9, 1, [0xff; 32]))
+            .unwrap();
+
+        let (tip, plan) = select_best_indexed_tip(&index, &[10; 32], &[0xff; 32]).unwrap();
+        assert_eq!(tip, [10; 32]);
+        assert!(plan.disconnect.is_empty());
+        assert!(plan.connect.is_empty());
     }
 
     #[test]
