@@ -43,7 +43,6 @@ impl From<PeerConnectionError> for PeerRuntimeError {
     }
 }
 
-
 /// Result of one bounded outbound dial batch.
 #[derive(Debug, Default)]
 pub struct OutboundConnectReport {
