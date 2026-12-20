@@ -198,23 +198,27 @@ fn persistent_worker_processes_multiple_jobs_without_restart() {
     };
 
     let executable = Path::new(env!("CARGO_BIN_EXE_spnd-miner-worker"));
-    let make_work = |job_id| encode_work(&MiningWork {
-        job_id,
-        key: vec![7; 32],
-        header: BlockHeader {
-            version: 1,
-            previous_block_hash: [1; 32],
-            transaction_merkle_root: [2; 32],
-            timestamp: 1_700_000_000,
-            target: [0xff; 32],
-            nonce: 0,
-        },
-        pow_limit: [0xff; 32],
-        max_attempts: 1,
-    }).expect("valid work frame");
+    let make_work = |job_id| {
+        encode_work(&MiningWork {
+            job_id,
+            key: vec![7; 32],
+            header: BlockHeader {
+                version: 1,
+                previous_block_hash: [1; 32],
+                transaction_merkle_root: [2; 32],
+                timestamp: 1_700_000_000,
+                target: [0xff; 32],
+                nonce: 0,
+            },
+            pow_limit: [0xff; 32],
+            max_attempts: 1,
+        })
+        .expect("valid work frame")
+    };
 
     let mut supervisor = MinerProcessSupervisor::default();
-    supervisor.start_persistent(executable, &make_work(201), false)
+    supervisor
+        .start_persistent(executable, &make_work(201), false)
         .expect("persistent worker should start");
     let deadline = Instant::now() + Duration::from_secs(30);
     let first = loop {
@@ -231,15 +235,22 @@ fn persistent_worker_processes_multiple_jobs_without_restart() {
         decode_worker_result(&first),
         Ok(WorkerResult::Candidate(candidate)) if candidate.job_id == 201
     ));
-    assert!(supervisor.is_active(), "persistent process should remain alive");
+    assert!(
+        supervisor.is_active(),
+        "persistent process should remain alive"
+    );
 
-    supervisor.send_work_frame(&make_work(202))
+    supervisor
+        .send_work_frame(&make_work(202))
         .expect("second job should be accepted by persistent worker");
     let second_deadline = Instant::now() + Duration::from_secs(30);
     loop {
         match supervisor.poll() {
             WorkerPoll::Running => {
-                assert!(Instant::now() < second_deadline, "second persistent job timed out");
+                assert!(
+                    Instant::now() < second_deadline,
+                    "second persistent job timed out"
+                );
                 std::thread::sleep(Duration::from_millis(10));
             }
             WorkerPoll::Result(frame) => {
@@ -252,7 +263,12 @@ fn persistent_worker_processes_multiple_jobs_without_restart() {
             WorkerPoll::Failed(error) => panic!("second persistent job failed: {error}"),
         }
     }
-    assert!(supervisor.is_active(), "worker should remain alive for more jobs");
-    supervisor.cancel().expect("persistent worker should be reaped");
+    assert!(
+        supervisor.is_active(),
+        "worker should remain alive for more jobs"
+    );
+    supervisor
+        .cancel()
+        .expect("persistent worker should be reaped");
     assert!(!supervisor.is_active());
 }
