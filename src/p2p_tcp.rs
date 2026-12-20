@@ -190,6 +190,14 @@ mod tests {
     }
 
     #[test]
+    fn nonblocking_listener_reports_would_block_when_no_peer_is_waiting() {
+        let address = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+        let listener = PeerTcpListener::bind(address, true).unwrap();
+
+        assert!(matches!(listener.accept(), Err(PeerTcpError::WouldBlock)));
+    }
+
+    #[test]
     fn connect_timeout_establishes_local_stream() {
         let address = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
         let listener = TcpListener::bind(address).unwrap();
