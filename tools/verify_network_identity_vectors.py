@@ -49,6 +49,20 @@ NETWORK_ID_DOMAIN = b"SleepPanda/network-id/v1\0"
 P2P_MAGIC_DOMAIN = b"SleepPanda/p2p-magic/v1\0"
 
 
+def reject_duplicate_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON object key: {key}")
+        result[key] = value
+    return result
+
+
+def assert_exact_keys(value: dict, expected: set[str], where: str) -> None:
+    assert isinstance(value, dict), where + ": expected JSON object"
+    assert set(value) == expected, where + ": missing or unknown fields"
+
+
 def sha256(data: bytes) -> bytes:
     return hashlib.sha256(data).digest()
 
@@ -99,12 +113,46 @@ def unsigned_transaction_encoding(serialized: bytes) -> bytes:
 
 def verify(network: str) -> None:
     path = ROOT / "networks" / network / "genesis-v1.json"
-    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest = json.loads(
+        path.read_text(encoding="utf-8"), object_pairs_hook=reject_duplicate_keys
+    )
     identity = manifest["network_identity"]
     consensus = manifest["consensus"]
     pow_profile = consensus["proof_of_work"]
     tx = manifest["genesis_transaction"]
 
+    assert_exact_keys(
+        manifest,
+        {"schema_version", "profile_version", "network", "status", "network_identity", "consensus", "genesis_transaction", "genesis_header", "unresolved_fields"},
+        network + " manifest",
+    )
+    assert_exact_keys(identity, {"signing_network_id", "p2p_magic"}, network + " network_identity")
+    assert_exact_keys(
+        consensus,
+        {"header_version", "genesis_height", "genesis_timestamp_unix_seconds", "previous_block_id", "header_length_bytes", "block_identifier", "proof_of_work", "ordinary_randomx_key_schedule"},
+        network + " consensus",
+    )
+    assert_exact_keys(
+        pow_profile,
+        {"algorithm", "upstream_commit", "genesis_key_derivation", "target", "target_policy", "network_pow_limit"},
+        network + " proof_of_work",
+    )
+    assert_exact_keys(
+        tx,
+        {"count", "version", "serialized_transaction_hex", "txid", "structure"},
+        network + " genesis_transaction",
+    )
+    assert_exact_keys(
+        manifest["genesis_header"],
+        {"serialized_header", "merkle_root", "target", "nonce", "randomx_digest", "block_id"},
+        network + " genesis_header",
+    )
+    for field in ("schema_version",):
+        assert type(manifest[field]) is int, network + ": schema version must be integer"
+    for field in ("header_version", "genesis_height", "genesis_timestamp_unix_seconds", "header_length_bytes"):
+        assert type(consensus[field]) is int, network + ": " + field + " must be integer"
+    assert type(tx["count"]) is int and type(tx["version"]) is int
+    assert type(manifest["unresolved_fields"]) is list
     assert manifest["schema_version"] == 1, network + ": unsupported draft schema version"
     assert manifest["profile_version"] == "v1", network + ": profile version mismatch"
     assert manifest["network"] == network, network + ": manifest network name mismatch"
