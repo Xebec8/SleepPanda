@@ -214,7 +214,7 @@ mod tests {
 
     #[test]
     fn persistent_reader_rejects_oversized_payload_before_allocation() {
-        let mut header = *b"SPNW\\x01\\x01\\x01\\x01\\x00\\x00\\x00";
+        let mut header = *b"SPNW\\x01\\x01\\x01\\x00\\x00\\x00";
         header[6..10].copy_from_slice(&257u32.to_le_bytes());
         let mut input = Cursor::new(header.to_vec());
         assert!(read_stream_frame(&mut input).is_err());
