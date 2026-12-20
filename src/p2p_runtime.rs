@@ -766,6 +766,59 @@ mod tests {
         inbound.disconnect(inbound_id);
     }
     #[test]
+    fn inbound_batch_accepts_only_available_slots_and_resumes_after_disconnect() {
+        let listener =
+            PeerTcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), true)
+                .unwrap();
+        let address = listener.local_addr().unwrap();
+        let first_client = TcpStream::connect(address).unwrap();
+        let second_client = TcpStream::connect(address).unwrap();
+        let mut runtime = PeerTcpRuntime::new(7, 1, 256, 256).unwrap();
+
+        let first_report =
+            runtime.accept_inbound_batch(&listener, [connection(11), connection(12)]);
+        assert_eq!(first_report.accepted.len(), 1);
+        assert!(first_report.failed.is_empty());
+        assert_eq!(runtime.len(), 1);
+        let first_id = first_report.accepted[0];
+        assert_eq!(
+            runtime.peer_manager().direction(first_id),
+            Some(PeerDirection::Inbound)
+        );
+
+        // A full peer table must not admit another queued socket.
+        let full_report = runtime.accept_inbound_batch(&listener, [connection(13)]);
+        assert!(full_report.accepted.is_empty());
+        assert!(full_report.failed.is_empty());
+        assert_eq!(runtime.len(), 1);
+
+        assert!(runtime.disconnect(first_id));
+        let second_report = runtime.accept_inbound_batch(&listener, [connection(14)]);
+        assert_eq!(second_report.accepted.len(), 1);
+        assert!(second_report.failed.is_empty());
+        assert_eq!(runtime.len(), 1);
+
+        // Both client handles stay alive until their respective sockets have
+        // been accepted and registered.
+        drop(first_client);
+        drop(second_client);
+    }
+
+    #[test]
+    fn inbound_batch_stops_cleanly_when_listener_would_block() {
+        let listener =
+            PeerTcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), true)
+                .unwrap();
+        let mut runtime = PeerTcpRuntime::new(7, 2, 256, 256).unwrap();
+
+        let report = runtime.accept_inbound_batch(&listener, [connection(11), connection(12)]);
+
+        assert!(report.accepted.is_empty());
+        assert!(report.failed.is_empty());
+        assert!(runtime.is_empty());
+    }
+
+    #[test]
     fn outbound_batch_is_bounded_skips_duplicates_and_reports_failures() {
         let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let reachable = listener.local_addr().unwrap();
