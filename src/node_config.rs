@@ -467,6 +467,41 @@ mod tests {
     }
 
     #[test]
+    fn rejects_repeated_cli_options_for_every_operational_setting() {
+        let cases: [(&str, &str, &str); 4] = [
+            ("--listen", "127.0.0.1:19001", "127.0.0.1:19002"),
+            ("--max-peers", "8", "16"),
+            ("--poll-ms", "10", "20"),
+            ("--max-outbound", "2", "4"),
+        ];
+
+        for (option, first, second) in cases {
+            assert_eq!(
+                NodeConfig::from_args([option, first, option, second]),
+                Err(NodeConfigError::DuplicateArgument(match option {
+                    "--listen" => "--listen",
+                    "--max-peers" => "--max-peers",
+                    "--poll-ms" => "--poll-ms",
+                    _ => "--max-outbound",
+                }))
+            );
+            assert_eq!(
+                NodeConfig::from_config_and_args(
+                    "max_peers=32\n",
+                    [option, first, option, second],
+                )
+                .unwrap_err(),
+                NodeConfigError::DuplicateArgument(match option {
+                    "--listen" => "--listen",
+                    "--max-peers" => "--max-peers",
+                    "--poll-ms" => "--poll-ms",
+                    _ => "--max-outbound",
+                })
+            );
+        }
+    }
+
+    #[test]
     fn config_file_rejects_duplicate_keys_instead_of_silently_overriding() {
         assert_eq!(
             NodeConfig::from_config_str("max_peers=8\nmax_peers=16\n"),
