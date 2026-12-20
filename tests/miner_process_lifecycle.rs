@@ -53,7 +53,9 @@ fn failed_spawn_does_not_leave_an_active_worker() {
 #[test]
 fn real_worker_success_returns_one_bounded_candidate_frame() {
     use sleeppanda_consensus::header::BlockHeader;
-    use sleeppanda_consensus::work_protocol::{decode_worker_result, encode_work, MiningWork, WorkerResult};
+    use sleeppanda_consensus::work_protocol::{
+        decode_worker_result, encode_work, MiningWork, WorkerResult,
+    };
 
     let executable = Path::new(env!("CARGO_BIN_EXE_spnd-miner-worker"));
     let work_frame = encode_work(&MiningWork {
