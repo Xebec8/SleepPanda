@@ -337,7 +337,10 @@ mod tests {
         };
         let listener = config.bind_listener().unwrap();
         assert!(listener.local_addr().unwrap().port() != 0);
-        assert!(listener.accept().is_err());
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
     }
 
     #[test]
