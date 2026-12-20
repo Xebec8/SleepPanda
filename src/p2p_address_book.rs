@@ -166,7 +166,10 @@ mod tests {
         let mut book = PeerAddressBook::new(1, Duration::from_secs(1), Duration::from_secs(8)).unwrap();
         assert_eq!(book.insert(address(1), now), Ok(true));
         assert_eq!(book.insert(address(1), now), Ok(false));
-        assert_eq!(book.insert(address(2), now), Err(PeerAddressBookError::CapacityReached));
+        assert_eq!(
+            book.insert(address(2), now),
+            Err(PeerAddressBookError::CapacityReached)
+        );
         assert_eq!(book.len(), 1);
     }
 
@@ -180,24 +183,40 @@ mod tests {
 
         assert_eq!(book.due_addresses(now, 8), vec![address(1), address(2)]);
         assert!(book.record_failure(address(1), now));
-        assert_eq!(book.due_addresses(now + Duration::from_secs(1), 8), vec![address(2)]);
+        assert_eq!(
+            book.due_addresses(now + Duration::from_secs(1), 8),
+            vec![address(2)]
+        );
         assert!(book.record_failure(address(1), now + base));
-        assert!(!book.due_addresses(now + Duration::from_secs(5), 8).contains(&address(1)));
-        assert!(book.due_addresses(now + Duration::from_secs(6), 8).contains(&address(1)));
+        assert!(!book
+            .due_addresses(now + Duration::from_secs(5), 8)
+            .contains(&address(1)));
+        assert!(book
+            .due_addresses(now + Duration::from_secs(6), 8)
+            .contains(&address(1)));
         assert!(book.record_failure(address(1), now + Duration::from_secs(6)));
-        assert!(!book.due_addresses(now + Duration::from_secs(10), 8).contains(&address(1)));
-        assert!(book.due_addresses(now + Duration::from_secs(11), 8).contains(&address(1)));
+        assert!(!book
+            .due_addresses(now + Duration::from_secs(10), 8)
+            .contains(&address(1)));
+        assert!(book
+            .due_addresses(now + Duration::from_secs(11), 8)
+            .contains(&address(1)));
     }
 
     #[test]
     fn connected_addresses_are_suppressed_until_disconnected() {
         let now = Instant::now();
-        let mut book = PeerAddressBook::new(1, Duration::from_secs(1), Duration::from_secs(4)).unwrap();
+        let mut book =
+            PeerAddressBook::new(1, Duration::from_secs(1), Duration::from_secs(4)).unwrap();
         book.insert(address(1), now).unwrap();
         assert!(book.record_success(address(1)));
-        assert!(book.due_addresses(now + Duration::from_secs(10), 1).is_empty());
+        assert!(book
+            .due_addresses(now + Duration::from_secs(10), 1)
+            .is_empty());
         assert!(book.record_disconnected(address(1), now));
-        assert!(book.due_addresses(now + Duration::from_secs(1), 1).contains(&address(1)));
+        assert!(book
+            .due_addresses(now + Duration::from_secs(1), 1)
+            .contains(&address(1)));
     }
 
     #[test]
