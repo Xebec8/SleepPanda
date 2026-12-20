@@ -647,6 +647,16 @@ impl NodeChainstate {
         Ok(transactions)
     }
 
+    /// Return another handle to this chainstate's block-store directory.
+    ///
+    /// The handle refers to the same persistent records, not a copied store.
+    /// Store operations coordinate through the directory's exclusive lock,
+    /// allowing the node event loop to pass a handle to peer-serving routines
+    /// without opening an unrelated storage path.
+    pub fn block_store_handle(&self) -> BlockStore {
+        self.block_store.clone()
+    }
+
     /// Fixed network identifier used for transaction authorization.
     pub fn network_id(&self) -> &[u8; NETWORK_ID_LENGTH] {
         &self.config.network_id
