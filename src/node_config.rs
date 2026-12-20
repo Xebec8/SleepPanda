@@ -502,6 +502,59 @@ mod tests {
     }
 
     #[test]
+    fn process_args_loads_config_file_and_applies_cli_overrides() {
+        let path = std::env::temp_dir().join(format!(
+            "sleeppanda-node-config-{}.conf",
+            std::process::id()
+        ));
+        std::fs::write(
+            &path,
+            "listen=127.0.0.1:19000\\nmax_peers=12\\npoll_ms=40\\nmax_outbound=3\\n",
+        )
+        .unwrap();
+
+        let config = NodeConfig::from_process_args([
+            "--config".to_owned(),
+            path.to_string_lossy().into_owned(),
+            "--poll-ms".to_owned(),
+            "15".to_owned(),
+            "--max-outbound".to_owned(),
+            "2".to_owned(),
+        ])
+        .unwrap();
+
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(config.listen_addr, "127.0.0.1:19000".parse().unwrap());
+        assert_eq!(config.max_peers, 12);
+        assert_eq!(config.poll_interval, Duration::from_millis(15));
+        assert_eq!(config.max_outbound_attempts, 2);
+    }
+
+    #[test]
+    fn process_args_rejects_duplicate_operational_options_with_config_file() {
+        let path = std::env::temp_dir().join(format!(
+            "sleeppanda-node-config-duplicate-{}.conf",
+            std::process::id()
+        ));
+        std::fs::write(&path, "max_peers=16\\nmax_outbound=4\\n").unwrap();
+
+        let result = NodeConfig::from_process_args([
+            "--config".to_owned(),
+            path.to_string_lossy().into_owned(),
+            "--max-peers".to_owned(),
+            "8".to_owned(),
+            "--max-peers".to_owned(),
+            "12".to_owned(),
+        ]);
+
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(
+            result,
+            Err(NodeConfigError::DuplicateArgument("--max-peers"))
+        );
+    }
+
+    #[test]
     fn config_file_rejects_duplicate_keys_instead_of_silently_overriding() {
         assert_eq!(
             NodeConfig::from_config_str("max_peers=8\nmax_peers=16\n"),
