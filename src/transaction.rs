@@ -1,13 +1,14 @@
 //! Canonical transaction data model for the UTXO prototype.
 //!
 //! This is a wire-format starting point, not a complete transaction validator:
-//! signatures, scripts, UTXO lookup, duplicate-input checks, size limits,
-//! coinbase rules, and transaction-ID hashing remain separate work.
+//! signatures, scripts, UTXO lookup, duplicate-input checks, consensus size
+//! limits, and coinbase rules remain separate validation work. Canonical
+//! TxId/AuthId hashing is implemented separately in `transaction_hash`.
 
 /// A reference to one previously created transaction output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OutPoint {
-    /// Transaction identifier bytes (hash algorithm is not yet finalized).
+    /// Canonical 32-byte transaction identifier (derived by `transaction_hash`).
     pub transaction_id: [u8; 32],
     /// Zero-based output index in the referenced transaction.
     pub output_index: u32,
@@ -17,7 +18,8 @@ pub struct OutPoint {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TxInput {
     pub previous_output: OutPoint,
-    /// Unlocking data; its script semantics are not yet implemented.
+    /// Unlocking data; canonical encoding and hashing are defined separately
+    /// from the v1 Ed25519 authorization validator.
     pub unlocking_data: Vec<u8>,
     pub sequence: u32,
 }
@@ -27,7 +29,7 @@ pub struct TxInput {
 pub struct TxOutput {
     /// Value in atomic units (1 SPND = 100,000,000 units).
     pub value: u64,
-    /// Locking script bytes; script execution is not yet implemented.
+    /// Locking script bytes; v1 authorization validation is defined separately.
     pub locking_script: Vec<u8>,
 }
 
