@@ -171,7 +171,9 @@ pub fn encode_worker_result(result: &WorkerResult) -> Result<Vec<u8>, ProtocolEr
 /// Decode a worker outcome without treating exhausted nonce ranges as failures.
 pub fn decode_worker_result(input: &[u8]) -> Result<WorkerResult, ProtocolError> {
     let (kind, payload) = unframe(input)?;
-    if kind != KIND_WORKER_RESULT { return Err(ProtocolError::UnknownMessageKind); }
+    if kind != KIND_WORKER_RESULT {
+        return Err(ProtocolError::UnknownMessageKind);
+    }
     match payload.first().copied() {
         Some(0) if payload.len() == 17 => {
             let attempts = u64::from_le_bytes(payload[9..17].try_into().expect("fixed attempts"));
@@ -182,7 +184,7 @@ pub fn decode_worker_result(input: &[u8]) -> Result<WorkerResult, ProtocolError>
                 job_id: u64::from_le_bytes(payload[1..9].try_into().expect("fixed job id")),
                 attempts,
             })
-        },
+        }
         Some(1) if payload.len() == 1 + 8 + BLOCK_HEADER_SIZE + 32 => {
             let candidate_payload = &payload[1..];
             let candidate_frame = frame(KIND_CANDIDATE, candidate_payload)?;
@@ -231,30 +233,53 @@ mod tests {
     #[test]
     fn worker_result_round_trips_candidate_and_exhaustion() {
         let outcomes = [
-            WorkerResult::Candidate(CandidateBlock { job_id: 7, header: sample_header(), digest: [0x55; 32] }),
-            WorkerResult::Exhausted { job_id: 8, attempts: 1234 },
+            WorkerResult::Candidate(CandidateBlock {
+                job_id: 7,
+                header: sample_header(),
+                digest: [0x55; 32],
+            }),
+            WorkerResult::Exhausted {
+                job_id: 8,
+                attempts: 1234,
+            },
         ];
         for outcome in outcomes {
-            assert_eq!(decode_worker_result(&encode_worker_result(&outcome).unwrap()), Ok(outcome));
+            assert_eq!(
+                decode_worker_result(&encode_worker_result(&outcome).unwrap()),
+                Ok(outcome)
+            );
         }
     }
 
     #[test]
     fn worker_result_rejects_zero_exhaustion_budget() {
         assert_eq!(
-            encode_worker_result(&WorkerResult::Exhausted { job_id: 1, attempts: 0 }),
+            encode_worker_result(&WorkerResult::Exhausted {
+                job_id: 1,
+                attempts: 0
+            }),
             Err(ProtocolError::InvalidAttemptBudget)
         );
-        let mut bytes = encode_worker_result(&WorkerResult::Exhausted { job_id: 1, attempts: 1 }).unwrap();
+        let mut bytes = encode_worker_result(&WorkerResult::Exhausted {
+            job_id: 1,
+            attempts: 1,
+        })
+        .unwrap();
         bytes[19..27].copy_from_slice(&0u64.to_le_bytes());
-        assert_eq!(decode_worker_result(&bytes), Err(ProtocolError::InvalidAttemptBudget));
+        assert_eq!(
+            decode_worker_result(&bytes),
+            Err(ProtocolError::InvalidAttemptBudget)
+        );
     }
 
     #[test]
     fn worker_result_rejects_unknown_status() {
         let mut bytes = encode_worker_result(&WorkerResult::Exhausted { job_id: 1, attempts: 1 }).unwrap();
         bytes[10] = 9;
-        assert_eq!(decode_worker_result(&bytes), Err(ProtocolError::UnknownMessageKind));
+        assert_eq!(
+            decode_worker_result(&bytes),
+            Err(ProtocolError::UnknownMessageKind)
+        );
     }
 
     #[test]
