@@ -25,8 +25,13 @@ fn real_worker_failure_is_reported_and_child_is_reaped() {
         }
     }
 
-    assert!(!supervisor.is_active(), "exited worker must no longer be active");
-    supervisor.cancel().expect("repeated cancellation should be safe");
+    assert!(
+        !supervisor.is_active(),
+        "exited worker must no longer be active"
+    );
+    supervisor
+        .cancel()
+        .expect("repeated cancellation should be safe");
 }
 
 #[test]
@@ -40,5 +45,7 @@ fn failed_spawn_does_not_leave_an_active_worker() {
 
     assert!(result.is_err());
     assert!(!supervisor.is_active());
-    supervisor.cancel().expect("cancellation with no child should be safe");
+    supervisor
+        .cancel()
+        .expect("cancellation with no child should be safe");
 }
