@@ -32,7 +32,7 @@ pub enum CoinbaseBuildError {
 /// The payout script is opaque because script execution/standardness policy
 /// is not defined by this builder. The transaction ID uses the canonical v1
 /// hash and caller-supplied encoding limits.
-pub const COINBASE_EXTRA_NONCE_PREFIX: &[u8; 16] = b"SPND/CBExtra/v1\\0";
+pub const COINBASE_EXTRA_NONCE_PREFIX: &[u8; 16] = b"SPND/CBExtra/v1\0";
 
 /// Build a coinbase with the consensus-defined, zero-value extra-nonce commitment.
 pub fn build_coinbase_transaction(
