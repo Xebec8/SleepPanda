@@ -1,9 +1,11 @@
-//! One-shot worker for the bounded SleepPanda node-to-miner work protocol.
+//! Worker for the bounded SleepPanda node-to-miner work protocol.
 //!
-//! Reads exactly one bounded work frame from stdin. If a nonce meets the
-//! supplied target, writes one candidate frame to stdout. This worker does not
-//! authenticate the sender or make supplied work consensus-authoritative; the
-//! receiving node must independently validate every candidate and full block.
+//! By default, reads exactly one bounded work frame. With `--persistent`, it
+//! reads successive frames until stdin closes and reuses the RandomX engine
+//! only while the exact key remains unchanged. It writes one result frame per
+//! job. This worker does not authenticate the sender or make supplied work
+//! consensus-authoritative; the receiving node must independently validate
+//! every candidate and full block.
 
 use sleeppanda_consensus::miner::{mine_nonce_range, MinedHeader};
 use sleeppanda_consensus::randomx::RandomXEngine;
@@ -214,7 +216,8 @@ mod tests {
 
     #[test]
     fn persistent_reader_rejects_oversized_payload_before_allocation() {
-        let mut header = *b"SPNW\\x01\\x01\\x01\\x00\\x00\\x00";
+        let mut header = *b"SPNW\x01\x01\x00\x00\x00";
+        assert_eq!(header.len(), 10);
         header[6..10].copy_from_slice(&257u32.to_le_bytes());
         let mut input = Cursor::new(header.to_vec());
         assert!(read_stream_frame(&mut input).is_err());
