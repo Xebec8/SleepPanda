@@ -1301,6 +1301,45 @@ impl<E: PowEngine> NodeRuntime<E> {
         report
     }
 
+    /// Drive one peer event-loop pass using the block store owned by this
+    /// runtime's recovered chainstate.
+    ///
+    /// This keeps peer block serving and admission attached to the same
+    /// persistent store as consensus validation, rather than requiring the
+    /// process layer to open or retain a separate store handle.
+    #[allow(clippy::too_many_arguments)]
+    pub fn poll_peers_once_from_chainstate<F>(
+        &mut self,
+        max_block_bytes: usize,
+        max_block_response_bytes: usize,
+        block_limits: BlockEncodingLimits,
+        download_limits: BlockDownloadLimits,
+        transaction_limits: TransactionEncodingLimits,
+        max_transaction_bytes: usize,
+        max_request_entries: usize,
+        max_transaction_response_bytes: usize,
+        adjusted_time: u64,
+        block_id: F,
+    ) -> PeerPollReport
+    where
+        F: Fn(&crate::block::Block) -> crate::pow::Hash256,
+    {
+        let store = self.chainstate.block_store_handle();
+        self.poll_peers_once(
+            &store,
+            max_block_bytes,
+            max_block_response_bytes,
+            block_limits,
+            download_limits,
+            transaction_limits,
+            max_transaction_bytes,
+            max_request_entries,
+            max_transaction_response_bytes,
+            adjusted_time,
+            block_id,
+        )
+    }
+
     pub fn flush_peer_writes_once(&mut self) -> PeerFlushReport {
         let peer_ids: Vec<u64> = self.peers.peer_manager().peer_ids().collect();
         let mut report = PeerFlushReport::default();
