@@ -91,6 +91,18 @@ It fixes the approved timestamp, parent ID, Merkle root, network-derived genesis
 - Consensus limits must be identical across validation, relay acceptance, wallet construction, and mining-template construction for a given network profile. Local policy may be stricter for mempool admission, but may never make an invalid block valid or a valid block invalid.
 - Do not promote test fixture constants, peer frame limits, database recovery caps, or arbitrary round numbers into consensus values.
 
+## 4.1 Calibration evidence validator
+
+Before a calibration report is considered reviewable, run:
+
+```sh
+python3 tools/validate_consensus_calibration.py calibration-report.json
+```
+
+The JSON report must include the exact reference-machine identity and topology, full repository and RandomX commits, at least five full-memory hashrate samples, the selected worker count, all six variable limit candidates, at-limit and over-limit workload evidence for each limit, aggregate RSS and p95 latency budgets, and independent reviewer approval. The validator checks arithmetic feasibility between block, transaction, count, input/output, and coinbase limits; it rejects fixture values without measured evidence. It prints a target proposal from the median hashrate but never writes manifests or treats a report as approved by itself.
+
+The six variable limits are exactly: maximum block bytes, maximum transaction bytes, maximum transactions per block, maximum inputs per transaction, maximum outputs per transaction, and maximum serialized coinbase transaction bytes. The ordinary 48-byte locking script, 64-byte unlocking signature, and empty coinbase unlocking data are fixed v1 rules, not three more tunable limits.
+
 ## 5. Separate operational budgets
 
 A separate node operational policy must set process/per-peer memory and queue budgets, peer count/rates, in-flight requests, CPU/validation concurrency, disk/recovery quotas, and log/metrics retention. These are operator/runtime safety settings and must not be confused with the eight consensus validity limits.
