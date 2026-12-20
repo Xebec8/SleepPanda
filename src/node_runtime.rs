@@ -555,6 +555,25 @@ impl<E: PowEngine> NodeRuntime<E> {
             .start(executable, work_frame, full_memory)
     }
 
+    /// Start a persistent external miner. The first work frame is sent
+    /// immediately; subsequent frames can be queued with send_external_miner_work_frame.
+    pub fn start_external_miner_persistent(
+        &mut self,
+        executable: &Path,
+        work_frame: &[u8],
+        full_memory: bool,
+    ) -> std::io::Result<()> {
+        self.external_miner
+            .start_persistent(executable, work_frame, full_memory)
+    }
+
+    /// Submit a later node-published work frame to the persistent worker.
+    /// The caller must publish the corresponding registry snapshot first so
+    /// any result is checked against the currently active job.
+    pub fn send_external_miner_work_frame(&mut self, work_frame: &[u8]) -> std::io::Result<()> {
+        self.external_miner.send_work_frame(work_frame)
+    }
+
     /// Poll the external worker without blocking the node event loop. Candidate
     /// results are immediately passed through full NodeRuntime validation.
     pub fn poll_external_miner(
