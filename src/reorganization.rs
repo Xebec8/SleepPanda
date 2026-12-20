@@ -437,10 +437,11 @@ fn compare_work_then_hash(
 /// Select the greatest-work tip from the active tip and supplied fully
 /// validated candidate tips, then produce its branch-switch plan.
 ///
-/// Equal cumulative work is resolved by lexicographically smaller block hash
-/// for deterministic local behavior. Callers must supply only tips whose
-/// ancestry has passed full consensus validation. Returns the active tip and
-/// an empty plan when it remains selected.
+/// Equal cumulative work never displaces the active tip. If multiple
+/// non-active candidates tie above the active tip's work, the lexicographically
+/// smaller hash wins as a deterministic local selection policy. Callers must
+/// supply only tips whose ancestry has passed full consensus validation.
+/// Returns the active tip and an empty plan when it remains selected.
 pub fn select_and_plan_reorganization(
     index: &BranchBlockIndex,
     active_tip: &[u8; 32],
