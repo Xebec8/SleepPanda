@@ -735,8 +735,7 @@ mod tests {
     fn outbound_batch_is_bounded_skips_duplicates_and_reports_failures() {
         let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let reachable = listener.local_addr().unwrap();
-        let refused_listener =
-            std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let refused_listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let refused = refused_listener.local_addr().unwrap();
         drop(refused_listener);
 
@@ -760,5 +759,4 @@ mod tests {
         assert_eq!(runtime.len(), 1);
         drop(listener);
     }
-
 }
