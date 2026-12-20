@@ -605,7 +605,13 @@ impl<E: PowEngine> NodeRuntime<E> {
         max_attempts: u64,
     ) -> Result<(Vec<u8>, MiningJob), NodeRuntimeError> {
         self.publish_mining_work_frame_at_nonce(
-            payout_script, max_transaction_bytes, timestamp, adjusted_time, job_id, 0, max_attempts,
+            payout_script,
+            max_transaction_bytes,
+            timestamp,
+            adjusted_time,
+            job_id,
+            0,
+            max_attempts,
         )
     }
 
