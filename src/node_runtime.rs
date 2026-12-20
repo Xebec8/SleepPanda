@@ -560,6 +560,32 @@ impl<E: PowEngine> NodeRuntime<E> {
         self.accept_mined_candidate(&candidate, adjusted_time)
     }
 
+    /// Consume a framed worker outcome. Exhausted nonce ranges are reported
+    /// without being mistaken for candidate-validation failures; candidate
+    /// outcomes still pass through the full active-job and chainstate checks.
+    pub fn accept_miner_worker_result_frame(
+        &mut self,
+        frame: &[u8],
+        adjusted_time: u64,
+    ) -> Result<Option<(AcceptedMinerBlock, Vec<[u8; 32]>)>, NodeRuntimeError> {
+        match crate::work_protocol::decode_worker_result(frame)
+            .map_err(NodeRuntimeError::WorkProtocol)?
+        {
+            crate::work_protocol::WorkerResult::Candidate(candidate) => self
+                .accept_mined_candidate(&candidate, adjusted_time)
+                .map(Some),
+            crate::work_protocol::WorkerResult::Exhausted { job_id, .. } => {
+                let active = self.mining_registry.active_job_id();
+                if active != Some(job_id) {
+                    return Err(NodeRuntimeError::Mining(MiningServiceError::Registry(
+                        crate::work_registry::WorkRegistryError::NoActiveJob,
+                    )));
+                }
+                Ok(None)
+            }
+        }
+    }
+
     /// Decode a request-bound Blocks response, validate and durably admit each
     /// block in request order, and reconcile the mempool after every commit.
     ///
