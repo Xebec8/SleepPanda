@@ -102,7 +102,11 @@ class CalibrationToolTests(unittest.TestCase):
                 "peak_rss_bytes": 100_000_000,
                 "p95_validation_ms": 50,
             },
-            "approval": {"independent_reviewer": "reviewer-1", "approved": True},
+            "approval": {
+                "owner": "project-owner", "owner_approved": True,
+                "independent_reviewer": "reviewer-1", "independent_review_approved": True,
+                "approved": True,
+            },
         }
         target, pow_limit, rate = validate(report)
         self.assertGreater(target, 0)
@@ -153,7 +157,11 @@ class CalibrationToolTests(unittest.TestCase):
                 "mining_template_path": True, "reject_before_large_allocation": True,
                 "peak_rss_bytes": 100, "p95_validation_ms": 1,
             },
-            "approval": {"independent_reviewer": "reviewer-1", "approved": True},
+            "approval": {
+                "owner": "project-owner", "owner_approved": True,
+                "independent_reviewer": "reviewer-1", "independent_review_approved": True,
+                "approved": True,
+            },
         }
         with self.assertRaises(ValueError):
             validate(report)
