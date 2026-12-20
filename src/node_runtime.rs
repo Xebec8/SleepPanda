@@ -2099,6 +2099,9 @@ mod miner_rollover_time_tests {
         runtime
             .accept_miner_worker_result_frame(&exhaustion, 1_700_000_250)
             .unwrap();
+        runtime
+            .accept_miner_worker_result_frame(&exhaustion, 1_700_000_200)
+            .unwrap();
 
         assert_eq!(
             runtime
