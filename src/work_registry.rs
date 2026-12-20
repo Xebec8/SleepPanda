@@ -224,7 +224,7 @@ mod tests {
             Err(WorkRegistryError::InvalidExhaustionReport)
         );
         assert_eq!(
-            registry.validate_exhausted(8, 4),
+            registry.validate_exhausted(9, 4),
             Err(WorkRegistryError::Candidate(
                 CandidateValidationError::StaleJob
             ))
