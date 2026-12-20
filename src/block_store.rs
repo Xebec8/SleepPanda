@@ -816,4 +816,27 @@ mod tests {
             Err(BlockStoreError::TrailingBytes)
         );
     }
+
+    #[test]
+    fn cloned_handle_reads_and_writes_the_same_persistent_store() {
+        let path = directory();
+        let store = BlockStore::open(&path).unwrap();
+        let shared = store.clone();
+        let first_id = [0x41; 32];
+        let second_id = [0x42; 32];
+
+        store.put(&first_id, b"written by original", 100).unwrap();
+        assert_eq!(
+            shared.get(&first_id, 100).unwrap(),
+            b"written by original"
+        );
+
+        shared.put(&second_id, b"written by clone", 100).unwrap();
+        assert_eq!(store.get(&second_id, 100).unwrap(), b"written by clone");
+
+        drop(shared);
+        drop(store);
+        fs::remove_dir_all(path).unwrap();
+    }
+
 }
