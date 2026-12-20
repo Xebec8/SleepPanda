@@ -142,6 +142,17 @@ def validate(report: dict) -> tuple[int, int, Fraction]:
         require(item["peak_rss_bytes"] <= memory_budget, f"{name}: peak RSS exceeds operational budget")
         require(Fraction(str(item["p95_validation_ms"])) <= latency_budget, f"{name}: p95 latency exceeds operational budget")
 
+    combined = report["combined_worst_case"]
+    require(combined["valid_samples"] >= 5, "combined worst-case needs five valid samples")
+    require(combined["over_limit_rejection_samples"] >= 5, "combined over-limit case needs five rejection samples")
+    require(combined["full_consensus_validation"] is True, "combined case must exercise full consensus validation")
+    require(combined["relay_path"] is True, "combined case must exercise block relay")
+    require(combined["mining_template_path"] is True, "combined case must exercise mining-template construction")
+    require(combined["reject_before_large_allocation"] is True, "combined over-limit block must be rejected before large allocation")
+    require(combined["peak_rss_bytes"] <= memory_budget, "combined worst-case peak RSS exceeds operational budget")
+    require(Fraction(str(combined["p95_validation_ms"])) <= latency_budget,
+            "combined worst-case p95 latency exceeds operational budget")
+
     approval = report["approval"]
     require(approval["independent_reviewer"].strip(), "independent reviewer sign-off is missing")
     require(approval["approved"] is True, "report has not been explicitly approved")
