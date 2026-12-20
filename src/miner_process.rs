@@ -138,7 +138,8 @@ impl MinerProcessSupervisor {
             return Err(error);
         }
         let Some(mut stdout) = child.stdout.take() else {
-            let _ = child.kill(); let _ = child.wait();
+            let _ = child.kill();
+            let _ = child.wait();
             return Err(io::Error::other("worker stdout was not piped"));
         };
         let (sender, output) = mpsc::channel();
