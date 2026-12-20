@@ -27,6 +27,7 @@ BLOCK_COUNT_PREFIX_BYTES = 4
 TX_LENGTH_PREFIX_BYTES = 4
 MIN_COINBASE_BYTES = 158
 MIN_ORDINARY_TX_BYTES = 184
+MAX_U32 = (1 << 32) - 1
 
 
 def require(condition: bool, message: str) -> None:
@@ -87,6 +88,15 @@ def validate(report: dict) -> tuple[int, Fraction]:
     inputs = limits["max_inputs_per_transaction"]
     outputs = limits["max_outputs_per_transaction"]
     coinbase_bytes = limits["max_coinbase_transaction_bytes"]
+
+    for name in (
+        "max_transaction_bytes",
+        "max_transactions_per_block",
+        "max_inputs_per_transaction",
+        "max_outputs_per_transaction",
+        "max_coinbase_transaction_bytes",
+    ):
+        require(limits[name] <= MAX_U32, f"{name} exceeds the v1 u32 serialized field range")
 
     require(tx_bytes <= block_bytes - HEADER_BYTES - BLOCK_COUNT_PREFIX_BYTES - TX_LENGTH_PREFIX_BYTES,
             "max_transaction_bytes cannot fit inside max_block_bytes")
