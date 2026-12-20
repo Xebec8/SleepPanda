@@ -43,7 +43,7 @@ if len(expected) < 5:
 text = benchmark_path.read_text(encoding="utf-8")
 records = []
 for match in re.finditer(
-    r"workers:\\s*(\\d+), hashes:\\s*(\\d+), elapsed_seconds:\\s*([0-9.eE+-]+), hashes_per_second:\\s*([0-9.eE+-]+)",
+    r"workers:\s*(\d+), hashes:\s*(\d+), elapsed_seconds:\s*([0-9.eE+-]+), hashes_per_second:\s*([0-9.eE+-]+)",
     text,
 ):
     worker_count, hashes, elapsed, rate = match.groups()
