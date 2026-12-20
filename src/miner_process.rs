@@ -119,27 +119,43 @@ impl MinerProcessSupervisor {
         validate_work_frame(work_frame)?;
         let mut command = Command::new(executable);
         command.arg("--persistent");
-        if full_memory { command.arg("--fast"); }
-        let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped())
-            .stderr(Stdio::null()).spawn()?;
+        if full_memory {
+            command.arg("--fast");
+        }
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
         let Some(mut input) = child.stdin.take() else {
-            let _ = child.kill(); let _ = child.wait();
+            let _ = child.kill();
+            let _ = child.wait();
             return Err(io::Error::other("worker stdin was not piped"));
         };
         if let Err(error) = input.write_all(work_frame).and_then(|()| input.flush()) {
-            let _ = child.kill(); let _ = child.wait(); return Err(error);
+            let _ = child.kill(); let _ = child.wait();
+            return Err(error);
         }
         let Some(mut stdout) = child.stdout.take() else {
             let _ = child.kill(); let _ = child.wait();
             return Err(io::Error::other("worker stdout was not piped"));
         };
         let (sender, output) = mpsc::channel();
-        let reader = thread::Builder::new().name("spnd-miner-output".into()).spawn(move || {
-            loop {
+        let reader = thread::Builder::new()
+            .name("spnd-miner-output".into())
+            .spawn(move || {
+                loop {
                 match read_bounded_worker_frame(&mut stdout) {
-                    Ok(Some(frame)) => if sender.send(Ok(frame)).is_err() { break; },
+                    Ok(Some(frame)) => {
+                        if sender.send(Ok(frame)).is_err() {
+                            break;
+                        }
+                    }
                     Ok(None) => break,
-                    Err(error) => { let _ = sender.send(Err(error)); break; }
+                    Err(error) => {
+                        let _ = sender.send(Err(error));
+                        break;
+                    }
                 }
             }
         });
@@ -147,7 +163,12 @@ impl MinerProcessSupervisor {
             let _ = child.kill(); let _ = child.wait(); return Err(error);
         }
         self.active = Some(ActiveWorker {
-            child, output, pending_output: None, persistent: true, input: Some(input), awaiting_result: true,
+            child,
+            output,
+            pending_output: None,
+            persistent: true,
+            input: Some(input),
+            awaiting_result: true,
         });
         Ok(())
     }
@@ -157,19 +178,35 @@ impl MinerProcessSupervisor {
     pub fn send_work_frame(&mut self, work_frame: &[u8]) -> io::Result<()> {
         validate_work_frame(work_frame)?;
         let Some(active) = self.active.as_mut() else {
-            return Err(io::Error::new(io::ErrorKind::NotConnected, "no miner worker is active"));
+            return Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "no miner worker is active",
+            ));
         };
         if !active.persistent {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "active miner worker is one-shot"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "active miner worker is one-shot",
+            ));
         }
         if !matches!(active.child.try_wait(), Ok(None)) {
-            return Err(io::Error::new(io::ErrorKind::BrokenPipe, "persistent miner worker has exited"));
+            return Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "persistent miner worker has exited",
+            ));
         }
         if active.awaiting_result {
-            return Err(io::Error::new(io::ErrorKind::WouldBlock, "persistent miner is still processing a job"));
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "persistent miner is still processing a job",
+            ));
         }
-        let input = active.input.as_mut().ok_or_else(|| io::Error::new(
-            io::ErrorKind::BrokenPipe, "persistent miner stdin is closed"))?;
+        let input = active.input.as_mut().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "persistent miner stdin is closed",
+            )
+        })?;
         input.write_all(work_frame)?;
         input.flush()?;
         active.awaiting_result = true;
@@ -183,7 +220,9 @@ impl MinerProcessSupervisor {
         };
         match received {
             Ok(Ok(frame)) => {
-                if let Some(active) = self.active.as_mut() { active.awaiting_result = false; }
+                if let Some(active) = self.active.as_mut() {
+                    active.awaiting_result = false;
+                }
                 return WorkerPoll::Result(frame);
             }
             Ok(Err(error)) => {
@@ -208,7 +247,9 @@ impl MinerProcessSupervisor {
                     Err(error) => {
                         let _ = active.child.kill();
                         let _ = active.child.wait();
-                        return WorkerPoll::Failed(format!("could not inspect miner worker: {error}"));
+                        return WorkerPoll::Failed(format!(
+                            "could not inspect miner worker: {error}"
+                        ));
                     }
                 };
                 WorkerPoll::Failed(format!("persistent miner worker exited ({status})"))
@@ -345,12 +386,25 @@ impl Drop for MinerProcessSupervisor {
 
 /// Validate the complete bounded SPNW work frame before writing it to a child.
 fn validate_work_frame(frame: &[u8]) -> io::Result<()> {
-    if frame.len() < FRAME_HEADER_SIZE || &frame[..4] != b"SPNW" || frame[4] != 1 || frame[5] != 1 {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid miner work frame header"));
+    if frame.len() < FRAME_HEADER_SIZE
+        || &frame[..4] != b"SPNW"
+        || frame[4] != 1
+        || frame[5] != 1
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid miner work frame header",
+        ));
     }
-    let payload_len = u32::from_le_bytes(frame[6..10].try_into().expect("fixed frame header")) as usize;
-    if payload_len > MAX_WORKER_FRAME_SIZE - FRAME_HEADER_SIZE || frame.len() != FRAME_HEADER_SIZE + payload_len {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid miner work frame length"));
+    let payload_len =
+        u32::from_le_bytes(frame[6..10].try_into().expect("fixed frame header")) as usize;
+    if payload_len > MAX_WORKER_FRAME_SIZE - FRAME_HEADER_SIZE
+        || frame.len() != FRAME_HEADER_SIZE + payload_len
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid miner work frame length",
+        ));
     }
     Ok(())
 }
