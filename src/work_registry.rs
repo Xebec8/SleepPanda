@@ -96,9 +96,7 @@ impl NodeWorkRegistry {
         // A nonce range can end before its attempt budget when it reaches
         // u64::MAX. Require the exact number of nonce values available from
         // this job's starting nonce, rather than always requiring the budget.
-        let available_nonces = u128::from(u64::MAX)
-            - u128::from(work.header.nonce)
-            + 1;
+        let available_nonces = u128::from(u64::MAX) - u128::from(work.header.nonce) + 1;
         let expected_attempts = u128::from(work.max_attempts).min(available_nonces);
         if u128::from(attempts) != expected_attempts {
             return Err(WorkRegistryError::InvalidExhaustionReport);
