@@ -17,8 +17,7 @@ use crate::transaction_hash::{
 use crate::utxo::{BlockUndo, UtxoSet};
 
 const REGTEST_SIGNING_ID: [u8; 16] = [
-    0xc0, 0x35, 0x07, 0xae, 0xfe, 0xa2, 0x29, 0xae,
-    0x79, 0x18, 0x48, 0x03, 0xd2, 0x4a, 0xd8, 0xfa,
+    0xc0, 0x35, 0x07, 0xae, 0xfe, 0xa2, 0x29, 0xae, 0x79, 0x18, 0x48, 0x03, 0xd2, 0x4a, 0xd8, 0xfa,
 ];
 const GENESIS_KEY_DOMAIN: &[u8] = b"SleepPanda/RandomX/genesis-key/v1\0";
 const EXPECTED_GENESIS_KEY: Hash256 = [
@@ -236,7 +235,6 @@ mod tests {
         );
         assert_eq!(result, Err(RegtestGenesisError::WrongBlockId));
     }
-
 
     #[test]
     fn exact_genesis_validator_is_used_by_chainstate_recovery() {
