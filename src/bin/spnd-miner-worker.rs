@@ -9,7 +9,9 @@
 
 use sleeppanda_consensus::miner::{mine_nonce_range, MinedHeader};
 use sleeppanda_consensus::randomx::RandomXEngine;
-use sleeppanda_consensus::work_protocol::{decode_work, encode_worker_result, CandidateBlock, WorkerResult};
+use sleeppanda_consensus::work_protocol::{
+    decode_work, encode_worker_result, CandidateBlock, WorkerResult,
+};
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
@@ -64,7 +66,6 @@ fn run() -> Result<(), String> {
     }
 }
 
-
 /// Read one complete protocol frame from a persistent stream. Clean EOF is
 /// accepted only before the first byte; truncated headers or payloads fail.
 fn read_stream_frame<R: Read>(input: &mut R) -> Result<Option<Vec<u8>>, String> {
@@ -103,8 +104,7 @@ fn run_persistent(fast: bool) -> Result<(), String> {
     let mut cached_engine: Option<(Vec<u8>, RandomXEngine)> = None;
 
     while let Some(frame) = read_stream_frame(&mut input)? {
-        let work = decode_work(&frame)
-            .map_err(|error| format!("invalid work frame: {error:?}"))?;
+        let work = decode_work(&frame).map_err(|error| format!("invalid work frame: {error:?}"))?;
         let needs_rekey = cached_engine
             .as_ref()
             .map_or(true, |(key, _)| key.as_slice() != work.key.as_slice());
@@ -163,7 +163,6 @@ fn main() -> ExitCode {
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests {
