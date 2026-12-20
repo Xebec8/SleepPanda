@@ -418,6 +418,19 @@ mod tests {
     }
 
     #[test]
+    fn persistent_reader_delivers_consecutive_bounded_frames() {
+        let first = exhaustion_frame();
+        let mut second = exhaustion_frame();
+        second[10..18].copy_from_slice(&10u64.to_le_bytes());
+        let mut stream = first.clone();
+        stream.extend_from_slice(&second);
+        let mut input = stream.as_slice();
+        assert_eq!(read_bounded_worker_frame(&mut input).unwrap(), Some(first));
+        assert_eq!(read_bounded_worker_frame(&mut input).unwrap(), Some(second));
+        assert_eq!(read_bounded_worker_frame(&mut input).unwrap(), None);
+    }
+
+    #[test]
     fn bounded_reader_accepts_one_complete_result_and_eof() {
         let frame = exhaustion_frame();
         assert_eq!(read_bounded_worker_result(&mut frame.as_slice()), Ok(frame));
