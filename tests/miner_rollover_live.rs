@@ -12,6 +12,7 @@ use sleeppanda_consensus::node_runtime::{
 };
 use sleeppanda_consensus::p2p_runtime::PeerTcpRuntime;
 use sleeppanda_consensus::pow_engine::PowEngine;
+use sleeppanda_consensus::randomx::RandomXEngine;
 use sleeppanda_consensus::signing::NETWORK_ID_LENGTH;
 use sleeppanda_consensus::transaction::{Transaction, TxOutput};
 use sleeppanda_consensus::transaction_hash::TransactionEncodingLimits;
@@ -28,7 +29,7 @@ impl PowEngine for AcceptAll {
     }
 }
 
-fn runtime_fixture(root: &Path) -> NodeRuntime<AcceptAll> {
+fn runtime_fixture(root: &Path) -> NodeRuntime<RandomXEngine> {
     let block_limits = BlockEncodingLimits {
         max_block_bytes: 1_000_000,
         max_transactions: 10,
@@ -101,7 +102,7 @@ fn runtime_fixture(root: &Path) -> NodeRuntime<AcceptAll> {
     ).unwrap();
     let mempool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
     let peers = PeerTcpRuntime::new(7, 2, 256, 256).unwrap();
-    NodeRuntime::new(AcceptAll, chainstate, mempool, peers)
+    NodeRuntime::new(RandomXEngine::new(&genesis).unwrap(), chainstate, mempool, peers)
 }
 
 #[test]
