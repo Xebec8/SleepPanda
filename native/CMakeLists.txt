@@ -35,6 +35,14 @@ set_target_properties(sleeppanda_randomx PROPERTIES
 
 option(SLEEPPANDA_BUILD_BENCHMARKS "Build opt-in native benchmarks" OFF)
 if(SLEEPPANDA_BUILD_BENCHMARKS)
+    add_executable(randomx_hash_vector randomx_hash_vector.cpp)
+    target_include_directories(randomx_hash_vector PRIVATE ${randomx_SOURCE_DIR}/src)
+    target_link_libraries(randomx_hash_vector PRIVATE randomx Threads::Threads)
+    set_target_properties(randomx_hash_vector PROPERTIES
+        CXX_STANDARD 11
+        CXX_STANDARD_REQUIRED ON
+    )
+
     add_executable(randomx_dataset_bench randomx_dataset_bench.cpp)
     target_include_directories(randomx_dataset_bench PRIVATE ${randomx_SOURCE_DIR}/src)
     target_link_libraries(randomx_dataset_bench PRIVATE randomx Threads::Threads)
