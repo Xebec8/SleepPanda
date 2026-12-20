@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Unit tests for the exact PoW target and calibration evidence gates."""
+from __future__ import annotations
+
+import sys
+import unittest
+from fractions import Fraction
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from calculate_pow_target import calculate_target
+from validate_consensus_calibration import RANDOMX_COMMIT, validate
+
+
+class CalibrationToolTests(unittest.TestCase):
+    def test_one_hash_per_second_maps_to_sixty_second_expected_interval(self):
+        target, interval = calculate_target(Fraction(1, 1))
+        self.assertEqual(
+            target,
+            int("0444444444444444444444444444444444444444444444444444444444444443", 16),
+        )
+        self.assertEqual(interval, Fraction(60, 1))
+
+    def test_fractional_hashrate_uses_exact_arithmetic(self):
+        target, interval = calculate_target(Fraction(3, 2))
+        self.assertGreater(target, 0)
+        self.assertEqual(interval, Fraction(60, 1))
+
+    def test_zero_hashrate_is_rejected(self):
+        with self.assertRaises(ValueError):
+            calculate_target(Fraction(0, 1))
+
+    def test_complete_calibration_report_passes_arithmetic_and_evidence_gates(self):
+        names = (
+            "max_block_bytes",
+            "max_transaction_bytes",
+            "max_transactions_per_block",
+            "max_inputs_per_transaction",
+            "max_outputs_per_transaction",
+            "max_coinbase_transaction_bytes",
+        )
+        report = {
+            "reference_machine": {
+                "cpu_model": "AMD EPYC 7313P",
+                "physical_cores": 16,
+                "logical_threads": 32,
+                "memory_gib": 128,
+                "memory_type": "ECC DDR4-3200",
+                "memory_channels": 8,
+                "memory_population": "8 x 16 GiB",
+                "storage_model": "enterprise NVMe model",
+                "storage_firmware": "firmware-1",
+                "os_release": "Ubuntu Server 24.04 LTS",
+                "kernel": "6.x",
+                "microcode": "recorded",
+                "numa_topology": "one socket, two NUMA nodes recorded",
+                "compiler": "g++ recorded",
+                "cmake": "CMake recorded",
+            },
+            "repository_commit": "a" * 40,
+            "randomx_commit": RANDOMX_COMMIT,
+            "benchmark": {
+                "mode": "full-memory",
+                "worker_count": 16,
+                "samples_hashes_per_second": ["1000", "1010", "990", "1005", "995"],
+            },
+            "resource_limits": {
+                "max_block_bytes": 1_000_000,
+                "max_transaction_bytes": 100_000,
+                "max_transactions_per_block": 100,
+                "max_inputs_per_transaction": 100,
+                "max_outputs_per_transaction": 100,
+                "max_coinbase_transaction_bytes": 10_000,
+            },
+            "operational_budgets": {
+                "peak_rss_bytes": 1_000_000_000,
+                "p95_validation_ms": 1000,
+            },
+            "resource_evidence": {
+                name: {
+                    "valid_boundary_samples": 5,
+                    "over_limit_rejection_samples": 5,
+                    "reject_before_large_allocation": True,
+                    "peak_rss_bytes": 10_000_000,
+                    "p95_validation_ms": 10,
+                }
+                for name in names
+            },
+            "approval": {"independent_reviewer": "reviewer-1", "approved": True},
+        }
+        target, rate = validate(report)
+        self.assertGreater(target, 0)
+        self.assertEqual(rate, Fraction(1000, 1))
+
+    def test_inconsistent_block_limit_is_rejected(self):
+        names = (
+            "max_block_bytes",
+            "max_transaction_bytes",
+            "max_transactions_per_block",
+            "max_inputs_per_transaction",
+            "max_outputs_per_transaction",
+            "max_coinbase_transaction_bytes",
+        )
+        report = {
+            "reference_machine": {
+                "cpu_model": "AMD EPYC 7313P", "physical_cores": 16,
+                "logical_threads": 32, "memory_gib": 128,
+                "memory_type": "ECC DDR4-3200", "memory_channels": 8,
+                "memory_population": "8 x 16 GiB", "storage_model": "model",
+                "storage_firmware": "fw", "os_release": "Ubuntu 24.04",
+                "kernel": "kernel", "microcode": "microcode",
+                "numa_topology": "topology", "compiler": "compiler", "cmake": "cmake",
+            },
+            "repository_commit": "b" * 40,
+            "randomx_commit": RANDOMX_COMMIT,
+            "benchmark": {"mode": "full-memory", "worker_count": 16, "samples_hashes_per_second": ["1000"] * 5},
+            "resource_limits": {
+                "max_block_bytes": 1000, "max_transaction_bytes": 900,
+                "max_transactions_per_block": 100, "max_inputs_per_transaction": 1,
+                "max_outputs_per_transaction": 1, "max_coinbase_transaction_bytes": 200,
+            },
+            "operational_budgets": {"peak_rss_bytes": 1_000_000_000, "p95_validation_ms": 1000},
+            "resource_evidence": {
+                name: {
+                    "valid_boundary_samples": 5, "over_limit_rejection_samples": 5,
+                    "reject_before_large_allocation": True, "peak_rss_bytes": 1,
+                    "p95_validation_ms": 1,
+                }
+                for name in names
+            },
+            "approval": {"independent_reviewer": "reviewer-1", "approved": True},
+        }
+        with self.assertRaises(ValueError):
+            validate(report)
+
+
+if __name__ == "__main__":
+    unittest.main()
