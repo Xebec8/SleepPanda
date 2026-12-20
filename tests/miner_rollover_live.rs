@@ -18,7 +18,9 @@ use sleeppanda_consensus::transaction::{Transaction, TxOutput};
 use sleeppanda_consensus::transaction_hash::TransactionEncodingLimits;
 use sleeppanda_consensus::utxo::UtxoSet;
 use sleeppanda_consensus::utxo_store::ChainstateJournal;
-use sleeppanda_consensus::work_protocol::{decode_work, encode_work, encode_worker_result, WorkerResult};
+use sleeppanda_consensus::work_protocol::{
+    decode_work, encode_work, encode_worker_result, WorkerResult,
+};
 
 struct AcceptAll;
 impl PowEngine for AcceptAll {
@@ -48,9 +50,14 @@ fn runtime_fixture(root: &Path) -> NodeRuntime<RandomXEngine> {
         transactions: vec![Transaction {
             version: 1,
             inputs: vec![],
-            outputs: vec![TxOutput { value: 1, locking_script: vec![0x51] }],
+            outputs: vec![TxOutput {
+                value: 1,
+                locking_script: vec![0x51],
+            }],
             lock_time: 0,
-        }.serialize().unwrap()],
+        }
+        .serialize()
+        .unwrap()],
     };
     let validation = sleeppanda_consensus::block_validation::BlockValidationParams {
         network_pow_limit: [0xff; 32],
@@ -66,13 +73,20 @@ fn runtime_fixture(root: &Path) -> NodeRuntime<RandomXEngine> {
         },
     };
     let store = BlockStore::open(root.join("blocks")).unwrap();
-    store.put_block(&genesis, &genesis_block, block_limits).unwrap();
+    store
+        .put_block(&genesis, &genesis_block, block_limits)
+        .unwrap();
     let journal = root.join("chainstate.wal");
     ChainstateJournal::initialize_v2_checkpoint(
         &journal,
-        ChainTip { height: 0, hash: genesis, cumulative_subsidy_issued: 0 },
+        ChainTip {
+            height: 0,
+            hash: genesis,
+            cumulative_subsidy_issued: 0,
+        },
         &UtxoSet::new(),
-    ).unwrap();
+    )
+    .unwrap();
     let chainstate = NodeChainstate::recover_with_consensus(
         store,
         &journal,
@@ -102,7 +116,12 @@ fn runtime_fixture(root: &Path) -> NodeRuntime<RandomXEngine> {
     ).unwrap();
     let mempool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
     let peers = PeerTcpRuntime::new(7, 2, 256, 256).unwrap();
-    NodeRuntime::new(RandomXEngine::new(&genesis).unwrap(), chainstate, mempool, peers)
+    NodeRuntime::new(
+        RandomXEngine::new(&genesis).unwrap(),
+        chainstate,
+        mempool,
+        peers,
+    )
 }
 
 #[test]
@@ -110,31 +129,49 @@ fn live_persistent_worker_rolls_over_to_fresh_coinbase_work() {
     let root = std::env::temp_dir().join(format!(
         "spnd-live-rollover-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
     ));
     std::fs::create_dir_all(&root).unwrap();
     let mut runtime = runtime_fixture(&root);
     // Start at the final nonce so a single real worker attempt exhausts
     // the complete nonce space represented by the node-owned work snapshot.
-    let (initial_frame, _) = runtime.publish_mining_work_frame_at_nonce(
-        vec![0x51], 100_000, 1_700_000_001, 1_700_000_100, 10, u64::MAX, 1,
-    ).unwrap();
+    let (initial_frame, _) = runtime
+        .publish_mining_work_frame_at_nonce(
+            vec![0x51],
+            100_000,
+            1_700_000_001,
+            1_700_000_100,
+            10,
+            u64::MAX,
+            1,
+        )
+        .unwrap();
     let mut exhausted_work = decode_work(&initial_frame).unwrap();
     exhausted_work.header.target = [0; 32];
     let exhausted_frame = encode_work(&exhausted_work).unwrap();
     let worker = Path::new(env!("CARGO_BIN_EXE_spnd-miner-worker"));
-    runtime.start_external_miner_persistent(worker, &exhausted_frame, false).unwrap();
+    runtime
+        .start_external_miner_persistent(worker, &exhausted_frame, false)
+        .unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         match runtime.poll_external_miner(1_700_000_250).unwrap() {
             ExternalMinerPoll::Running => {
-                assert!(Instant::now() < deadline, "worker did not exhaust its initial job");
+                assert!(
+                    Instant::now() < deadline,
+                    "worker did not exhaust its initial job"
+                );
                 std::thread::sleep(Duration::from_millis(10));
             }
             ExternalMinerPoll::Exhausted => break,
             ExternalMinerPoll::WorkerFailed(error) => panic!("worker failed: {error}"),
-            ExternalMinerPoll::Accepted(_, _) => panic!("zero-target job unexpectedly found a candidate"),
+            ExternalMinerPoll::Accepted(_, _) => {
+                panic!("zero-target job unexpectedly found a candidate")
+            }
         }
     }
 
@@ -143,12 +180,21 @@ fn live_persistent_worker_rolls_over_to_fresh_coinbase_work() {
         .unwrap();
     assert_eq!(
         continuation,
-        ExternalMinerContinuation::Continued { job_id: 11, next_nonce: 0 }
+        ExternalMinerContinuation::Continued {
+            job_id: 11,
+            next_nonce: 0
+        }
     );
 
-    let stale = encode_worker_result(&WorkerResult::Exhausted { job_id: 10, attempts: 1 }).unwrap();
+    let stale = encode_worker_result(&WorkerResult::Exhausted {
+        job_id: 10,
+        attempts: 1,
+    })
+    .unwrap();
     assert!(
-        runtime.accept_miner_worker_result_frame(&stale, 1_700_000_250).is_err(),
+        runtime
+            .accept_miner_worker_result_frame(&stale, 1_700_000_250)
+            .is_err(),
         "the previous job must be rejected after live rollover"
     );
 
@@ -165,8 +211,12 @@ fn live_persistent_worker_rolls_over_to_fresh_coinbase_work() {
                 std::thread::sleep(Duration::from_millis(10));
             }
             ExternalMinerPoll::Accepted(_, _) => break,
-            ExternalMinerPoll::WorkerFailed(error) => panic!("rolled-over worker failed: {error}"),
-            ExternalMinerPoll::Exhausted => panic!("rolled-over job unexpectedly exhausted"),
+            ExternalMinerPoll::WorkerFailed(error) => {
+                panic!("rolled-over worker failed: {error}")
+            }
+            ExternalMinerPoll::Exhausted => {
+                panic!("rolled-over job unexpectedly exhausted")
+            }
         }
     }
 
