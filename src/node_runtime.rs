@@ -1966,12 +1966,12 @@ impl<E: PowEngine> NodeRuntime<E> {
     }
 }
 
-
 #[cfg(test)]
 mod miner_rollover_time_tests {
     use super::*;
     use crate::block::{Block, BlockEncodingLimits};
     use crate::block_index::IndexedBlock;
+    use crate::block_store::BlockStoreRecoveryLimits;
     use crate::chainstate_transition::ChainTip;
     use crate::mempool::MempoolLimits;
     use crate::node_chainstate::NodeChainstateConfig;
@@ -1980,7 +1980,6 @@ mod miner_rollover_time_tests {
     use crate::transaction_hash::TransactionEncodingLimits;
     use crate::utxo::UtxoSet;
     use crate::utxo_store::ChainstateJournal;
-    use crate::block_store::BlockStoreRecoveryLimits;
     use crate::work_protocol::{encode_worker_result, WorkerResult};
     use std::fs;
 
@@ -2043,7 +2042,9 @@ mod miner_rollover_time_tests {
             },
         };
         let store = BlockStore::open(root.join("blocks")).unwrap();
-        store.put_block(&genesis, &genesis_block, block_limits).unwrap();
+        store
+            .put_block(&genesis, &genesis_block, block_limits)
+            .unwrap();
         let journal = root.join("chainstate.wal");
         ChainstateJournal::initialize_v2_checkpoint(
             &journal,
