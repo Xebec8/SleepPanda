@@ -6,8 +6,7 @@
 
 use crate::block_validation::ConnectedBlock;
 use crate::coinbase_builder::{
-    build_coinbase_transaction, build_coinbase_transaction_with_extra_nonce, BuiltCoinbase,
-    CoinbaseBuildError,
+    build_coinbase_transaction_with_extra_nonce, BuiltCoinbase, CoinbaseBuildError,
 };
 use crate::header::BlockHeader;
 use crate::mempool::Mempool;
