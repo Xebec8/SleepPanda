@@ -1993,6 +1993,27 @@ impl<E: PowEngine> NodeRuntime<E> {
             .map_err(NodeRuntimeError::Peer)
     }
 
+    /// Attempt one configured batch of outbound peers.
+    ///
+    /// The operational configuration supplies the per-batch dial budget;
+    /// candidate ordering, address discovery, and retry scheduling remain
+    /// caller-owned. The transport enforces available peer capacity as well.
+    pub fn connect_outbound_batch<I>(
+        &mut self,
+        candidates: I,
+        timeout: Duration,
+        config: &crate::node_config::NodeConfig,
+    ) -> crate::p2p_runtime::OutboundConnectReport
+    where
+        I: IntoIterator<Item = (std::net::SocketAddr, crate::p2p_peer::PeerConnection)>,
+    {
+        self.peers.connect_outbound_batch(
+            candidates,
+            timeout,
+            config.max_outbound_attempts,
+        )
+    }
+
     /// Establish and register one outbound TCP peer with a bounded connect timeout.
     ///
     /// Connection construction remains caller-owned so network identity and
