@@ -647,6 +647,12 @@ impl<E: PowEngine> NodeRuntime<E> {
                 crate::work_registry::WorkRegistryError::InvalidExhaustionReport,
             ))
         })?;
+        if !self.external_miner.is_persistent_active() {
+            return Err(NodeRuntimeError::MinerProcess(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "nonce-batch continuation requires an active persistent miner",
+            )));
+        }
         let mut next_work = self
             .mining_registry
             .active_work()
