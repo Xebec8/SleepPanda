@@ -141,7 +141,6 @@ fn active_worker_can_be_cancelled_and_reaped() {
         .expect("repeated cancellation should remain safe");
 }
 
-
 #[test]
 fn replacing_work_cancels_and_reaps_the_previous_worker() {
     use sleeppanda_consensus::header::BlockHeader;
