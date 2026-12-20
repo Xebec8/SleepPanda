@@ -577,7 +577,9 @@ impl<E: PowEngine> NodeRuntime<E> {
             crate::work_protocol::WorkerResult::Exhausted { job_id, attempts } => {
                 self.mining_registry
                     .validate_exhausted(job_id, attempts)
-                    .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
+                    .map_err(|error| {
+                        NodeRuntimeError::Mining(MiningServiceError::Registry(error))
+                    })?;
                 Ok(None)
             }
         }
