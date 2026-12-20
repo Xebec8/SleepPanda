@@ -59,6 +59,8 @@ jobs:
         run: python3 tools/verify_network_identity_vectors.py
       - name: Check calibration tooling syntax
         run: python3 -m py_compile tools/calculate_pow_target.py tools/validate_consensus_calibration.py
+      - name: Test calibration arithmetic and report validation
+        run: python3 -m unittest discover -s tools -p 'test_*.py'
       - name: Generate regtest genesis RandomX known-answer vector
         run: cargo run --release --bin genesis_miner -- regtest | tee genesis-regtest-vector.txt
       - name: Upload regtest genesis vector
