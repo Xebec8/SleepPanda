@@ -2087,14 +2087,7 @@ mod miner_rollover_time_tests {
         let peers = PeerTcpRuntime::new(7, 2, 256, 256).unwrap();
         let mut runtime = NodeRuntime::new(AcceptAll, chainstate, mempool, peers);
         runtime
-            .publish_mining_work_frame(
-                vec![0x51],
-                100_000,
-                1_700_000_001,
-                1_700_000_100,
-                10,
-                1,
-            )
+            .publish_mining_work_frame(vec![0x51], 100_000, 1_700_000_001, 1_700_000_100, 10, 1)
             .unwrap();
         let exhaustion = encode_worker_result(&WorkerResult::Exhausted {
             job_id: 10,
@@ -2107,7 +2100,11 @@ mod miner_rollover_time_tests {
             .unwrap();
 
         assert_eq!(
-            runtime.external_miner_rollover.as_ref().unwrap().adjusted_time,
+            runtime
+                .external_miner_rollover
+                .as_ref()
+                .unwrap()
+                .adjusted_time,
             1_700_000_250
         );
         drop(runtime);
