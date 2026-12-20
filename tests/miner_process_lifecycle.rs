@@ -325,8 +325,10 @@ fn persistent_worker_exit_is_reported_and_reaped() {
 
     // This has a valid outer frame but an invalid work payload. The worker must
     // terminate, and the supervisor must report the exit rather than stay Running.
+    let mut malformed = initial.clone();
+    malformed[10..].fill(0);
     supervisor
-        .send_work_frame(&[b'S', b'P', b'N', b'W', 1, 1, 0, 0, 0, 0])
+        .send_work_frame(&malformed)
         .expect("well-framed payload should reach worker");
 
     let exit_deadline = Instant::now() + Duration::from_secs(5);
