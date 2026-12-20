@@ -7,9 +7,10 @@ Recommended shutdown sequence for an application embedding the runtime:
 1. Stop accepting inbound connections and stop scheduling outbound connection attempts.
 2. Stop issuing new block and transaction requests, and stop relay/mining work that can enqueue peer messages.
 3. Stop the event-loop poll cadence so no new reads or dispatches race with shutdown.
-4. Call `NodeRuntime::shutdown_peers`. The method returns the peer IDs that were registered and disconnects each transport. It also clears each peer's pending transaction requests, block requests, and relay-deduplication entries.
-5. Close application-owned listeners and release application-owned resources.
-6. Let the application close its storage handles according to the storage backend's durability contract.
+4. Call `NodeRuntime::cancel_external_miner` and handle any reported process-cleanup error. This kills and reaps the node-owned external miner worker, if one is active.
+5. Call `NodeRuntime::shutdown_peers`. The method returns the peer IDs that were registered and disconnects each transport. It also clears each peer's pending transaction requests, block requests, and relay-deduplication entries.
+6. Close application-owned listeners and release application-owned resources.
+7. Let the application close its storage handles according to the storage backend's durability contract.
 
 The shutdown method does not attempt to drain queued peer writes: the transport sockets are closed, so queued, not-yet-written network messages may be lost. It does not own the durable chainstate store, mining workers, listener, or process signal handling. Those remain the embedding application's responsibility.
 
