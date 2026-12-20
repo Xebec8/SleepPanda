@@ -17,9 +17,11 @@ attempts while connected. When that peer disconnects, call
 `record_disconnected` to make it eligible again after the base delay.
 Unknown addresses are ignored by outcome methods and return `false`.
 
-The address book deliberately does not construct `PeerConnection` values or
-choose network identity, handshake policy, or candidate discovery. An
-application currently bridges due addresses to its configured connection
-factory and the bounded `NodeRuntime::connect_outbound_batch` API, then
-records each result. A later node-process integration can own that bridge once
-a trusted network profile supplies the required protocol parameters.
+`NodeRuntime::connect_due_outbound_addresses` now provides the bridge to
+outbound dialing: it takes a bounded due-address snapshot, asks the
+application-supplied connection factory for each address, uses the configured
+outbound dial budget, and records successful, failed, and already-connected
+outcomes in the book. The factory must build each `PeerConnection` with the
+node's trusted network identity and handshake policy. Discovery and trusted
+profile loading remain application-owned; this API does not turn the library
+into a daemon.
