@@ -731,4 +731,34 @@ mod tests {
         outbound.disconnect(outbound_id);
         inbound.disconnect(inbound_id);
     }
+    #[test]
+    fn outbound_batch_is_bounded_skips_duplicates_and_reports_failures() {
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let reachable = listener.local_addr().unwrap();
+        let refused_listener =
+            std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let refused = refused_listener.local_addr().unwrap();
+        drop(refused_listener);
+
+        let mut runtime = PeerTcpRuntime::new(7, 4, 256, 256).unwrap();
+        let report = runtime.connect_outbound_batch(
+            [
+                (reachable, connection(11)),
+                (reachable, connection(12)),
+                (refused, connection(13)),
+            ],
+            Duration::from_millis(100),
+            2,
+        );
+
+        assert_eq!(report.attempted, 2);
+        assert_eq!(report.connected.len(), 1);
+        assert_eq!(report.connected[0].0, reachable);
+        assert_eq!(report.skipped_duplicates, vec![reachable]);
+        assert_eq!(report.failed.len(), 1);
+        assert_eq!(report.failed[0].0, refused);
+        assert_eq!(runtime.len(), 1);
+        drop(listener);
+    }
+
 }
