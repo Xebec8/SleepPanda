@@ -2016,7 +2016,7 @@ mod miner_rollover_time_tests {
     }
 
     #[test]
-    fn validated_exhaustion_retains_the_latest_adjusted_time_for_rollover() {
+    fn validated_exhaustion_prepares_fresh_coinbase_work_and_rejects_old_job() {
         let root = std::env::temp_dir().join(format!(
             "spnd-miner-rollover-time-{}-{}",
             std::process::id(),
@@ -2127,14 +2127,38 @@ mod miner_rollover_time_tests {
             .accept_miner_worker_result_frame(&exhaustion, 1_700_000_200)
             .unwrap();
 
-        assert_eq!(
-            runtime
-                .external_miner_rollover
-                .as_ref()
-                .unwrap()
-                .adjusted_time,
-            1_700_000_250
+        let policy = runtime.external_miner_rollover.as_ref().unwrap().clone();
+        assert_eq!(policy.adjusted_time, 1_700_000_250);
+
+        let previous = runtime.mining_registry.active_work().unwrap();
+        let (next_work, next_transactions, next_policy) =
+            build_external_miner_rollover_work(
+                &runtime.chainstate,
+                &runtime.mempool,
+                &policy,
+                11,
+                1_700_000_200,
+            )
+            .unwrap()
+            .expect("extra-nonce space should remain");
+
+        assert_eq!(next_work.job_id, 11);
+        assert_eq!(next_work.header.nonce, 0);
+        assert_ne!(
+            next_work.header.transaction_merkle_root,
+            previous.header.transaction_merkle_root,
+            "coinbase extra nonce must produce a new transaction merkle root"
         );
+        assert_eq!(next_transactions.len(), runtime.active_mining_transactions.len());
+        assert_eq!(next_policy.extra_nonce, policy.extra_nonce + 1);
+        assert_eq!(next_policy.adjusted_time, 1_700_000_250);
+
+        runtime.mining_registry.publish(next_work).unwrap();
+        assert!(
+            runtime.mining_registry.validate_exhausted(10, 1).is_err(),
+            "the exhausted job must become stale after rollover publication"
+        );
+        assert!(runtime.mining_registry.validate_exhausted(11, 1).is_ok());
         drop(runtime);
         fs::remove_dir_all(root).unwrap();
     }
