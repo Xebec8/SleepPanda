@@ -95,7 +95,7 @@ impl PeerAddressBook {
         let delay = self.base_retry_delay
             .saturating_mul(1u32 << exponent)
             .min(self.max_retry_delay);
-        state.next_attempt = now.checked_add(delay).unwrap_or(now + self.max_retry_delay);
+        state.next_attempt = now\n            .checked_add(delay)\n            .unwrap_or_else(|| now + self.max_retry_delay);
         true
     }
 
