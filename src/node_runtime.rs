@@ -804,11 +804,8 @@ impl<E: PowEngine> NodeRuntime<E> {
         self.mining_registry
             .publish(work.clone())
             .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
-        self.mining_coordinator.start_job(
-            work.key.clone(),
-            work.header.clone(),
-            work.pow_limit,
-        );
+        self.mining_coordinator
+            .start_job(work.key.clone(), work.header.clone(), work.pow_limit);
         self.active_mining_transactions = transactions;
         self.last_miner_exhaustion = None;
         if let Err(error) = self.external_miner.send_work_frame(&frame) {
