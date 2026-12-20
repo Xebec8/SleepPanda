@@ -2290,6 +2290,46 @@ mod miner_rollover_time_tests {
             "the exhausted job must become stale after rollover publication"
         );
         assert!(runtime.mining_registry.validate_exhausted(11, 1).is_ok());
+
+        let listener = crate::p2p_tcp::PeerTcpListener::bind(
+            "127.0.0.1:0".parse().unwrap(),
+            true,
+        )
+        .unwrap();
+        let poll_config = NodeNetworkPollConfig {
+            max_block_bytes: 1_000_000,
+            max_block_response_bytes: 1_000_000,
+            block_limits,
+            download_limits: crate::block_sync::BlockDownloadLimits::default(),
+            transaction_limits: TransactionEncodingLimits {
+                max_encoded_bytes: 100_000,
+                max_inputs: 100,
+                max_outputs: 100,
+                max_locking_script_bytes: 10_000,
+                max_unlocking_data_bytes: 10_000,
+            },
+            max_transaction_bytes: 100_000,
+            max_request_entries: 10,
+            max_transaction_response_bytes: 100_000,
+            adjusted_time: 1_700_000_250,
+            handshake_timeout: std::time::Duration::from_secs(30),
+            idle_timeout: std::time::Duration::from_secs(60),
+            transaction_request_timeout: std::time::Duration::from_secs(10),
+        };
+        let poll = runtime.poll_network_once_from_chainstate(
+            &listener,
+            std::iter::empty(),
+            Instant::now(),
+            &poll_config,
+            |_| [0; 32],
+        );
+        assert!(poll.accepted_inbound.accepted.is_empty());
+        assert!(poll.accepted_inbound.failed.is_empty());
+        assert!(poll.expired_peers.is_empty());
+        assert!(poll.transaction_retries.retried.is_empty());
+        assert!(poll.peers.polled.is_empty());
+        assert!(poll.peers.failed_peers.is_empty());
+
         drop(runtime);
         fs::remove_dir_all(root).unwrap();
     }
