@@ -51,8 +51,8 @@ Benchmark all eight consensus limits as one coordinated package and keep local p
 - `src/node_chainstate.rs`: `NodeChainstateConfig` requires genesis hash, validation parameters, network ID, block limits, and block-store recovery limits; genesis validation is caller-supplied.
 - `src/block_validation.rs`: `BlockValidationParams` requires PoW limit, retarget interval, target timespan, adjustment factor, and transaction limits.
 - `src/difficulty.rs`: candidate retarget constants and prototype retarget arithmetic.
-- `docs/difficulty-retarget-proposal.md`: explicit Option A/Option B boundary comparison and proposed arithmetic package awaiting owner approval.
-- `docs/randomx-profile-decision-record.md`: audit of the pinned RandomX candidate, native build, light/full modes, key schedule, and required approval/vector matrix.
+- `docs/difficulty-retarget-proposal.md`: Option A/Option B boundary comparison; Option A arithmetic package is owner-approved, with implementation and independent vectors outstanding.
+- `docs/randomx-profile-decision-record.md`: decision record for the owner-approved pinned RandomX profile, native build, light/full modes, key schedule, and required implementation/verification matrix.
 - `docs/network-id-assignment-record.md`: assignment requirements and cross-network signing-vector matrix for the three fixed 16-byte IDs.
 - `docs/genesis-profile-decision-record.md`: required per-network genesis transaction sets, allocation accounting, fixed header fields, reproducibility manifest, and independent vectors.
 - `docs/transaction-script-validation-decision-record.md`: audit of the prototype single-key spend template, current transaction validation composition, and the consensus decisions/vectors still required.
@@ -60,7 +60,7 @@ Benchmark all eight consensus limits as one coordinated package and keep local p
 - `docs/consensus-activation-versioning-decision-record.md`: audit of header, transaction, peer, signature, script, RandomX, miner-protocol, and storage versioning; required activation and compatibility decisions.
 - `docs/network-profile-approval-checklist.md`: consolidated owner sign-off checklist for the remaining profile decisions and completion gate.
 - `src/timestamp.rs`: implemented branch-specific median-time-past and future-time checks.
-- `src/randomx_config.rs` and `src/randomx_schedule.rs`: pinned RandomX candidate and key schedule, both explicitly not frozen.
+- `src/randomx_config.rs` and `src/randomx_schedule.rs`: source implementation of the approved RandomX profile; build reproducibility and independent vectors remain verification gates.
 - `src/signing.rs`: 16-byte network ID width and transaction signature domain, aligned with the approved v1 spec.
 - `src/coinbase_maturity.rs`: 100-block maturity implementation.
 - `src/lib.rs`: issuance constants and subsidy function.
@@ -75,8 +75,8 @@ Benchmark all eight consensus limits as one coordinated package and keep local p
 
 
 1. Bind the owner-approved network IDs and P2P magic values to each canonical genesis/profile, and publish cross-implementation positive and cross-network-negative signing/handshake vectors using `docs/network-id-assignment-record.md`.
-2. Approve the complete difficulty boundary decision as one package using `docs/difficulty-retarget-proposal.md`: first retarget candidate height, later boundaries, sampled endpoints, timespan denominator, early-chain behavior, and clamp/rounding.
-3. Approve the complete RandomX profile using `docs/randomx-profile-decision-record.md`: upstream release/commit, build constraints, light/full-mode equivalence, key derivation and ancestor schedule, failure behavior, and cross-platform known-answer vectors.
+2. Implement and independently verify the owner-approved Option A difficulty package using `docs/difficulty-retarget-proposal.md`; publish vectors for first and later boundaries, exact-branch sampling, clamp/rounding, missing history, and timestamp ordering. The profile-selection decision is approved.
+3. Reproduce and independently verify the owner-approved RandomX profile recorded in `docs/randomx-profile-decision-record.md`: pinned upstream commit, build constraints, light/full-mode equivalence, key schedule, failure behavior, and cross-platform known-answer vectors. Profile selection is approved.
 4. Benchmark/review mainnet and testnet targets, set genesis nonces, and independently verify each genesis identifier using `docs/genesis-profile-decision-record.md`. The exact one-coinbase/one-zero-value-OP_RETURN-output encoding is now owner-approved; independently reproduce its canonical bytes and TxId as part of the genesis vectors.
 5. Implement and independently verify the approved spend-template policy and complete fail-closed transaction/block validation composition using `docs/transaction-script-validation-decision-record.md`; derive IDs internally, enforce all limits, and publish authorization/UTXO/fee/reward vectors.
 6. Implement and independently verify the approved committed coinbase extra-nonce/template mutation rule for safe mining after nonce exhaustion.
