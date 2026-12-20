@@ -450,6 +450,7 @@ pub struct NodeNetworkPollReport {
 }
 
 /// Outcome of polling the node-owned external miner process.
+#[derive(Debug)]
 pub enum ExternalMinerPoll {
     Running,
     WorkerFailed(String),
