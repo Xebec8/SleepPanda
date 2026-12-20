@@ -367,19 +367,22 @@ fn read_bounded_worker_frame<R: Read>(input: &mut R) -> Result<Option<Vec<u8>>, 
             Err(error) => return Err(format!("could not read worker frame: {error}")),
         }
     }
-    input.read_exact(&mut header[1..])
+    input
+        .read_exact(&mut header[1..])
         .map_err(|error| format!("truncated worker result header: {error}"))?;
     if &header[..4] != b"SPNW" || header[4] != 1 || header[5] != 3 {
         return Err("worker emitted an invalid result frame header".into());
     }
-    let payload_len = u32::from_le_bytes(header[6..10].try_into().expect("fixed frame header")) as usize;
+    let payload_len =
+        u32::from_le_bytes(header[6..10].try_into().expect("fixed frame header")) as usize;
     if payload_len > MAX_WORKER_FRAME_SIZE - FRAME_HEADER_SIZE {
         return Err("worker result exceeds the protocol size limit".into());
     }
     let mut frame = Vec::with_capacity(FRAME_HEADER_SIZE + payload_len);
     frame.extend_from_slice(&header);
     frame.resize(FRAME_HEADER_SIZE + payload_len, 0);
-    input.read_exact(&mut frame[FRAME_HEADER_SIZE..])
+    input
+        .read_exact(&mut frame[FRAME_HEADER_SIZE..])
         .map_err(|error| format!("truncated worker result payload: {error}"))?;
     Ok(Some(frame))
 }
