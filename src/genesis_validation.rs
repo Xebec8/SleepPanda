@@ -21,9 +21,18 @@ const REGTEST_SIGNING_ID: [u8; 16] = [
     0x79, 0x18, 0x48, 0x03, 0xd2, 0x4a, 0xd8, 0xfa,
 ];
 const GENESIS_KEY_DOMAIN: &[u8] = b"SleepPanda/RandomX/genesis-key/v1\0";
-const EXPECTED_GENESIS_KEY: Hash256 = [0xc7, 0x1f, 0x37, 0x91, 0x5f, 0x50, 0x15, 0x30, 0xf3, 0xb0, 0x6a, 0x35, 0x05, 0x2e, 0x4a, 0xf7, 0x5f, 0xbc, 0x51, 0xc4, 0xd7, 0xda, 0x7f, 0x8f, 0x03, 0x90, 0xf2, 0xf3, 0x24, 0xbf, 0xbf, 0x29];
-const EXPECTED_TXID: Hash256 = [0x82, 0x50, 0x66, 0x7e, 0xe4, 0x38, 0x6f, 0x8f, 0xda, 0xb1, 0xc4, 0xae, 0xb2, 0x04, 0x2b, 0xca, 0xe0, 0x3a, 0x76, 0x83, 0x4c, 0x5f, 0xc5, 0x1d, 0x85, 0x8b, 0x6a, 0x81, 0x2a, 0x5a, 0xed, 0x3e];
-const EXPECTED_BLOCK_ID: Hash256 = [0xf8, 0x4c, 0x3a, 0x44, 0xf4, 0x7d, 0x14, 0xc8, 0xe1, 0x59, 0xfe, 0xd3, 0xd4, 0x2f, 0xe4, 0x86, 0xec, 0x9e, 0xa3, 0xd9, 0xe4, 0x02, 0x6e, 0x67, 0x87, 0x54, 0x43, 0xbb, 0x1d, 0x67, 0xff, 0x3b];
+const EXPECTED_GENESIS_KEY: Hash256 = [
+    0xc7, 0x1f, 0x37, 0x91, 0x5f, 0x50, 0x15, 0x30, 0xf3, 0xb0, 0x6a, 0x35, 0x05, 0x2e, 0x4a, 0xf7,
+    0x5f, 0xbc, 0x51, 0xc4, 0xd7, 0xda, 0x7f, 0x8f, 0x03, 0x90, 0xf2, 0xf3, 0x24, 0xbf, 0xbf, 0x29,
+];
+const EXPECTED_TXID: Hash256 = [
+    0x82, 0x50, 0x66, 0x7e, 0xe4, 0x38, 0x6f, 0x8f, 0xda, 0xb1, 0xc4, 0xae, 0xb2, 0x04, 0x2b, 0xca,
+    0xe0, 0x3a, 0x76, 0x83, 0x4c, 0x5f, 0xc5, 0x1d, 0x85, 0x8b, 0x6a, 0x81, 0x2a, 0x5a, 0xed, 0x3e,
+];
+const EXPECTED_BLOCK_ID: Hash256 = [
+    0xf8, 0x4c, 0x3a, 0x44, 0xf4, 0x7d, 0x14, 0xc8, 0xe1, 0x59, 0xfe, 0xd3, 0xd4, 0x2f, 0xe4, 0x86,
+    0xec, 0x9e, 0xa3, 0xd9, 0xe4, 0x02, 0x6e, 0x67, 0x87, 0x54, 0x43, 0xbb, 0x1d, 0x67, 0xff, 0x3b,
+];
 const GENESIS_TIMESTAMP: u64 = 1_798_761_602;
 const GENESIS_TX_HEX: &str = "01000000010000000000000000000000000000000000000000000000000000000000000000000000ffffffff00000000ffffffff010000000000000000000000010000006a00000000";
 
@@ -39,14 +48,18 @@ pub enum RegtestGenesisError<E> {
 }
 
 fn decode_hex(input: &str) -> Vec<u8> {
-    input.as_bytes().chunks_exact(2).map(|pair| {
-        let digit = |b: u8| match b {
-            b'0'..=b'9' => b - b'0',
-            b'a'..=b'f' => b - b'a' + 10,
-            _ => panic!("invalid internal genesis hex constant"),
-        };
-        digit(pair[0]) * 16 + digit(pair[1])
-    }).collect()
+    input
+        .as_bytes()
+        .chunks_exact(2)
+        .map(|pair| {
+            let digit = |b: u8| match b {
+                b'0'..=b'9' => b - b'0',
+                b'a'..=b'f' => b - b'a' + 10,
+                _ => panic!("invalid internal genesis hex constant"),
+            };
+            digit(pair[0]) * 16 + digit(pair[1])
+        })
+        .collect()
 }
 
 /// Validate the exact regtest genesis block and return its trusted index record.
@@ -153,7 +166,10 @@ mod tests {
                 unlocking_data: vec![],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput { value: 0, locking_script: vec![0x6a] }],
+            outputs: vec![TxOutput {
+                value: 0,
+                locking_script: vec![0x6a],
+            }],
             lock_time: 0,
         };
         let block = Block {
@@ -174,8 +190,13 @@ mod tests {
     fn validates_exact_regtest_genesis_vector() {
         let (block, txs) = fixture();
         let (indexed, undo) = validate_regtest_genesis(
-            &EXPECTED_BLOCK_ID, &block, &txs, &mut UtxoSet::new(), &ExpectedVectorEngine,
-        ).unwrap();
+            &EXPECTED_BLOCK_ID,
+            &block,
+            &txs,
+            &mut UtxoSet::new(),
+            &ExpectedVectorEngine,
+        )
+        .unwrap();
         assert_eq!(indexed.hash, EXPECTED_BLOCK_ID);
         assert_eq!(indexed.height, 0);
         assert_eq!(undo, BlockUndo::default());
@@ -186,7 +207,11 @@ mod tests {
         let (mut block, txs) = fixture();
         block.header.timestamp += 1;
         let result = validate_regtest_genesis(
-            &EXPECTED_BLOCK_ID, &block, &txs, &mut UtxoSet::new(), &ExpectedVectorEngine,
+            &EXPECTED_BLOCK_ID,
+            &block,
+            &txs,
+            &mut UtxoSet::new(),
+            &ExpectedVectorEngine,
         );
         assert_eq!(result, Err(RegtestGenesisError::WrongHeader));
     }
@@ -195,7 +220,11 @@ mod tests {
     fn rejects_a_different_genesis_id() {
         let (block, txs) = fixture();
         let result = validate_regtest_genesis(
-            &[1; 32], &block, &txs, &mut UtxoSet::new(), &ExpectedVectorEngine,
+            &[1; 32],
+            &block,
+            &txs,
+            &mut UtxoSet::new(),
+            &ExpectedVectorEngine,
         );
         assert_eq!(result, Err(RegtestGenesisError::WrongBlockId));
     }
@@ -204,18 +233,24 @@ mod tests {
     fn rejects_nonempty_pre_genesis_utxo_state() {
         let (block, txs) = fixture();
         let mut utxos = UtxoSet::new();
-        utxos.insert_trusted(
-            crate::transaction::OutPoint {
-                transaction_id: [9; 32],
-                output_index: 0,
-            },
-            crate::transaction::TxOutput {
-                value: 1,
-                locking_script: vec![0x51],
-            },
-        ).unwrap();
+        utxos
+            .insert_trusted(
+                crate::transaction::OutPoint {
+                    transaction_id: [9; 32],
+                    output_index: 0,
+                },
+                crate::transaction::TxOutput {
+                    value: 1,
+                    locking_script: vec![0x51],
+                },
+            )
+            .unwrap();
         let result = validate_regtest_genesis(
-            &EXPECTED_BLOCK_ID, &block, &txs, &mut utxos, &ExpectedVectorEngine,
+            &EXPECTED_BLOCK_ID,
+            &block,
+            &txs,
+            &mut utxos,
+            &ExpectedVectorEngine,
         );
         assert_eq!(result, Err(RegtestGenesisError::NonEmptyGenesisUtxoSet));
     }
