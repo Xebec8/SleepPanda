@@ -95,7 +95,7 @@ static bool run_sample(randomx_dataset* dataset, unsigned int workers,
 
 int main(int argc, char** argv) {
     const unsigned int seconds = argc > 1 ? static_cast<unsigned int>(std::max(1, std::atoi(argv[1]))) : 10U;
-    const unsigned int samples = argc > 2 ? static_cast<unsigned int>(std::max(1, std::atoi(argv[2]))) : 3U;
+    const unsigned int samples = argc > 2 ? static_cast<unsigned int>(std::max(1, std::atoi(argv[2]))) : 5U;
     const unsigned int detected = std::thread::hardware_concurrency();
     const unsigned int max_workers = std::max(1U, std::min(detected == 0 ? 1U : detected, 32U));
 
