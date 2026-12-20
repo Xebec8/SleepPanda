@@ -130,6 +130,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             })?;
         if digest <= target {
             println!("network={network}");
+            println!("randomx_mode=full-memory");
             println!("timestamp={timestamp}");
             println!("target={}", hex(&target));
             println!("genesis_key={}", hex(&key));
