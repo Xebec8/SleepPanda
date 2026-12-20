@@ -27,6 +27,7 @@ use crate::transaction_hash::{transaction_id, TransactionEncodingLimits};
 use crate::work_protocol::{CandidateBlock, MiningWork};
 use crate::work_registry::NodeWorkRegistry;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 const SEEN_TRANSACTION_CACHE_CAPACITY: usize = 10_000;
@@ -378,6 +379,14 @@ pub struct PeerPollReport {
     pub flush: PeerFlushReport,
 }
 
+/// Outcome of polling the node-owned external miner process.
+pub enum ExternalMinerPoll {
+    Running,
+    WorkerFailed(String),
+    Exhausted,
+    Accepted(AcceptedMinerBlock, Vec<[u8; 32]>),
+}
+
 /// The in-process integration point for the network-facing node services.
 ///
 /// Owns one proof-of-work engine, recovered chainstate, transaction pool, and
@@ -394,6 +403,7 @@ pub struct NodeRuntime<E: PowEngine> {
     mining_registry: NodeWorkRegistry,
     mining_coordinator: MiningJobCoordinator,
     active_mining_transactions: Vec<Transaction>,
+    external_miner: crate::miner_process::MinerProcessSupervisor,
 }
 
 /// Results from reading and dispatching one peer socket read.
@@ -426,6 +436,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             mining_registry: NodeWorkRegistry::default(),
             mining_coordinator: MiningJobCoordinator::default(),
             active_mining_transactions: Vec::new(),
+            external_miner: crate::miner_process::MinerProcessSupervisor::default(),
         }
     }
 
@@ -464,6 +475,8 @@ impl<E: PowEngine> NodeRuntime<E> {
         work: &MiningWork,
         transactions: Vec<Transaction>,
     ) -> Result<MiningJob, NodeRuntimeError> {
+        // A new immutable job supersedes any external worker still hashing old work.
+        let _ = self.external_miner.cancel();
         self.mining_registry
             .publish(work.clone())
             .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
@@ -481,8 +494,8 @@ impl<E: PowEngine> NodeRuntime<E> {
     ///
     /// Work is still derived from the active chain and mempool by the existing
     /// trusted template builder. The worker receives only a serialized job;
-    /// its returned candidate must come back through
-    /// `accept_mined_candidate_frame` for full node-side validation.
+    /// its returned result must come back through
+    /// `accept_miner_worker_result_frame` for full node-side validation.
     #[allow(clippy::too_many_arguments)]
     pub fn publish_mining_work_frame(
         &mut self,
@@ -515,6 +528,45 @@ impl<E: PowEngine> NodeRuntime<E> {
         Ok((frame, job))
     }
 
+    /// Start the external worker using a work frame just returned by
+    /// `publish_mining_work_frame`. Starting replacement work kills and reaps
+    /// the previous worker before launching the new process.
+    pub fn start_external_miner(
+        &mut self,
+        executable: &Path,
+        work_frame: &[u8],
+        full_memory: bool,
+    ) -> std::io::Result<()> {
+        self.external_miner.start(executable, work_frame, full_memory)
+    }
+
+    /// Poll the external worker without blocking the node event loop. Candidate
+    /// results are immediately passed through full NodeRuntime validation.
+    pub fn poll_external_miner(
+        &mut self,
+        adjusted_time: u64,
+    ) -> Result<ExternalMinerPoll, NodeRuntimeError> {
+        match self.external_miner.poll() {
+            crate::miner_process::WorkerPoll::Running => Ok(ExternalMinerPoll::Running),
+            crate::miner_process::WorkerPoll::Failed(error) => {
+                Ok(ExternalMinerPoll::WorkerFailed(error))
+            }
+            crate::miner_process::WorkerPoll::Result(frame) => {
+                match self.accept_miner_worker_result_frame(&frame, adjusted_time)? {
+                    Some((accepted, dropped)) => {
+                        Ok(ExternalMinerPoll::Accepted(accepted, dropped))
+                    }
+                    None => Ok(ExternalMinerPoll::Exhausted),
+                }
+            }
+        }
+    }
+
+    /// Explicitly stop external mining, for shutdown or operator cancellation.
+    pub fn cancel_external_miner(&mut self) -> std::io::Result<()> {
+        self.external_miner.cancel()
+    }
+
     /// Revalidate a miner's header and full transaction body against the active
     /// work snapshot and chainstate. A successful commit invalidates stale work
     /// and reconciles the mempool before returning.
@@ -541,6 +593,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         .map_err(NodeRuntimeError::Mining)?;
         self.active_mining_transactions.clear();
         self.mining_coordinator.cancel_active();
+        let _ = self.external_miner.cancel();
         Ok(accepted)
     }
 
@@ -658,6 +711,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         if self.chainstate.active_tip().hash != previous_tip {
             let _ = self.mining_registry.invalidate();
             self.mining_coordinator.cancel_active();
+            let _ = self.external_miner.cancel();
             self.active_mining_transactions.clear();
         }
         let admitted = admission_result.map_err(NodeRuntimeError::Admission)?;
