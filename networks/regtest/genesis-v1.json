@@ -36,17 +36,12 @@
     "structure": "one null-outpoint input; empty unlocking data; final sequence; one zero-value OP_RETURN output; lock_time 0"
   },
   "genesis_header": {
-    "serialized_header": null,
+    "serialized_header": "0100000000000000000000000000000000000000000000000000000000000000000000008250667ee4386f8fdab1c4aeb2042bcae03a76834c5fc51d858b6a812a5aed3e82ec366b00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000",
     "merkle_root": "8250667ee4386f8fdab1c4aeb2042bcae03a76834c5fc51d858b6a812a5aed3e",
     "target": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-    "nonce": null,
-    "randomx_digest": null,
-    "block_id": null
+    "nonce": 0,
+    "randomx_digest": "f84c3a44f47d14c8e159fed3d42fe486ec9ea3d9e4026e67875443bb1d67ff3b",
+    "block_id": "f84c3a44f47d14c8e159fed3d42fe486ec9ea3d9e4026e67875443bb1d67ff3b"
   },
-  "unresolved_fields": [
-    "genesis_header.nonce",
-    "genesis_header.serialized_header",
-    "genesis_header.randomx_digest",
-    "genesis_header.block_id"
-  ]
-}
+  "unresolved_fields": []
+}\n
