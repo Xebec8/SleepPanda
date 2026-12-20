@@ -12,7 +12,7 @@ Recommended shutdown sequence for an application embedding the runtime:
 6. Close application-owned listeners and release application-owned resources.
 7. Let the application close its storage handles according to the storage backend's durability contract.
 
-The shutdown method does not attempt to drain queued peer writes: the transport sockets are closed, so queued, not-yet-written network messages may be lost. It does not own the durable chainstate store, mining workers, listener, or process signal handling. Those remain the embedding application's responsibility.
+The peer shutdown method does not attempt to drain queued peer writes: the transport sockets are closed, so queued, not-yet-written network messages may be lost. `NodeRuntime` owns and drops its external miner supervisor, which attempts cancellation on drop; applications should call `cancel_external_miner` explicitly during orderly shutdown so cleanup errors can be handled. The runtime does not own the durable chainstate store, listener, or process signal handling. Those remain the embedding application's responsibility.
 
 Call `disconnect_peer` for an individual peer whenever possible instead of closing its socket through an unrelated path; this keeps request and relay caches consistent. If the transport was closed outside the runtime, the application must explicitly remove any peer-scoped request tracking it still owns.
 
