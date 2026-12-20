@@ -133,7 +133,8 @@ impl MinerProcessSupervisor {
             return Err(io::Error::other("worker stdin was not piped"));
         };
         if let Err(error) = input.write_all(work_frame).and_then(|()| input.flush()) {
-            let _ = child.kill(); let _ = child.wait();
+            let _ = child.kill();
+            let _ = child.wait();
             return Err(error);
         }
         let Some(mut stdout) = child.stdout.take() else {
@@ -143,8 +144,7 @@ impl MinerProcessSupervisor {
         let (sender, output) = mpsc::channel();
         let reader = thread::Builder::new()
             .name("spnd-miner-output".into())
-            .spawn(move || {
-                loop {
+            .spawn(move || loop {
                 match read_bounded_worker_frame(&mut stdout) {
                     Ok(Some(frame)) => {
                         if sender.send(Ok(frame)).is_err() {
@@ -157,10 +157,11 @@ impl MinerProcessSupervisor {
                         break;
                     }
                 }
-            }
-        });
+            });
         if let Err(error) = reader {
-            let _ = child.kill(); let _ = child.wait(); return Err(error);
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
         }
         self.active = Some(ActiveWorker {
             child,
@@ -386,11 +387,7 @@ impl Drop for MinerProcessSupervisor {
 
 /// Validate the complete bounded SPNW work frame before writing it to a child.
 fn validate_work_frame(frame: &[u8]) -> io::Result<()> {
-    if frame.len() < FRAME_HEADER_SIZE
-        || &frame[..4] != b"SPNW"
-        || frame[4] != 1
-        || frame[5] != 1
-    {
+    if frame.len() < FRAME_HEADER_SIZE || &frame[..4] != b"SPNW" || frame[4] != 1 || frame[5] != 1 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "invalid miner work frame header",
