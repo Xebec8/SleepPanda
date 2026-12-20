@@ -14,6 +14,35 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NETWORKS = ("mainnet", "testnet", "regtest")
+GENESIS_TIMESTAMPS = {
+    "mainnet": 1_798_761_600,
+    "testnet": 1_798_761_601,
+    "regtest": 1_798_761_602,
+}
+EXPECTED_UNRESOLVED = {
+    "mainnet": [
+        "genesis_header.target (mainnet/testnet only)",
+        "genesis_header.nonce",
+        "genesis_header.serialized_header",
+        "genesis_header.randomx_digest",
+        "genesis_header.block_id",
+        "consensus.proof_of_work.network_pow_limit (mainnet/testnet only)",
+    ],
+    "testnet": [
+        "genesis_header.target (mainnet/testnet only)",
+        "genesis_header.nonce",
+        "genesis_header.serialized_header",
+        "genesis_header.randomx_digest",
+        "genesis_header.block_id",
+        "consensus.proof_of_work.network_pow_limit (mainnet/testnet only)",
+    ],
+    "regtest": [
+        "genesis_header.nonce",
+        "genesis_header.serialized_header",
+        "genesis_header.randomx_digest",
+        "genesis_header.block_id",
+    ],
+}
 ZERO32 = bytes(32)
 GENESIS_TXID_DOMAIN = b"SleepPanda/TxId/v1\0"
 GENESIS_KEY_DOMAIN = b"SleepPanda/RandomX/genesis-key/v1\0"
@@ -80,6 +109,44 @@ def verify(network: str) -> None:
     consensus = manifest["consensus"]
     pow_profile = consensus["proof_of_work"]
     tx = manifest["genesis_transaction"]
+
+    assert manifest["schema_version"] == 1, network + ": unsupported draft schema version"
+    assert manifest["profile_version"] == "v1", network + ": profile version mismatch"
+    assert manifest["network"] == network, network + ": manifest network name mismatch"
+    assert manifest["status"] == "draft", network + ": unresolved profile must remain non-production"
+    assert consensus["header_version"] == 1, network + ": header version mismatch"
+    assert consensus["genesis_height"] == 0, network + ": genesis height mismatch"
+    assert consensus["genesis_timestamp_unix_seconds"] == GENESIS_TIMESTAMPS[network], (
+        network + ": fixed genesis timestamp mismatch"
+    )
+    assert consensus["previous_block_id"] == "00" * 32, network + ": genesis parent must be zero"
+    assert consensus["header_length_bytes"] == 116, network + ": header length mismatch"
+    assert consensus["block_identifier"] == (
+        "RandomX digest of exact serialized header bytes; stored in natural byte order"
+    ), network + ": block identifier policy mismatch"
+    assert pow_profile["algorithm"] == "RandomX v2.0.1"
+    schedule = consensus["ordinary_randomx_key_schedule"]
+    assert schedule == {
+        "epoch_length_blocks": 2048,
+        "activation_lag_blocks": 64,
+        "key": "raw 32-byte scheduled ancestor block ID on candidate parent branch",
+    }, network + ": ordinary RandomX key schedule mismatch"
+    assert manifest["unresolved_fields"] == EXPECTED_UNRESOLVED[network], (
+        network + ": unresolved-field inventory mismatch"
+    )
+    if network == "regtest":
+        maximum_target = "ff" * 32
+        assert pow_profile["target"] == maximum_target
+        assert pow_profile["network_pow_limit"] == maximum_target
+        assert pow_profile["target_policy"] == "maximum uint256 target; regtest only"
+        assert manifest["genesis_header"]["target"] == maximum_target
+    else:
+        assert pow_profile["target"] is None, network + ": benchmark target must remain unresolved"
+        assert pow_profile["network_pow_limit"] is None, network + ": PoW limit must remain unresolved"
+        assert pow_profile["target_policy"] == (
+            "benchmark-calibrated for 60-second blocks; numeric target and network PoW limit unresolved"
+        )
+        assert manifest["genesis_header"]["target"] is None
 
     expected_network_id = sha256(NETWORK_ID_DOMAIN + network.encode("ascii"))[:16].hex()
     expected_magic = sha256(P2P_MAGIC_DOMAIN + network.encode("ascii"))[:4].hex()
