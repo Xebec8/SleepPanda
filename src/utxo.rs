@@ -328,6 +328,11 @@ impl UtxoSet {
             if staged.entries.contains_key(&outpoint) {
                 return Err(UtxoError::OutputAlreadyExists(outpoint));
             }
+            // OP_RETURN outputs remain committed in the transaction but
+            // are provably unspendable and must not enter the UTXO set.
+            if output.locking_script.first() == Some(&0x6a) {
+                continue;
+            }
             coinbase_created.push(outpoint);
             staged.entries.insert(
                 outpoint,
@@ -896,6 +901,24 @@ mod tests {
             Err(UtxoError::MissingInput(outpoint(99, 0)))
         );
         assert_eq!(set, before);
+    }
+
+    #[test]
+    fn coinbase_op_return_commitment_is_not_added_to_utxos() {
+        let coinbase_id = [0x44; 32];
+        let coinbase_outputs = vec![
+            output(50),
+            TxOutput {
+                value: 0,
+                locking_script: vec![0x6a, 0x18, 1, 2, 3],
+            },
+        ];
+        let mut set = UtxoSet::new();
+        set.apply_block(coinbase_id, &coinbase_outputs, &[], 0)
+            .unwrap();
+
+        assert!(set.get(&outpoint(0x44, 0)).is_some());
+        assert!(set.get(&outpoint(0x44, 1)).is_none());
     }
 
     #[test]
