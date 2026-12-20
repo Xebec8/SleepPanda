@@ -23,6 +23,21 @@ The calibration report must publish eight numeric values, with input and output 
 
 Use one named, reproducible, modest bare-metal reference machine for the consensus-limit qualification. Record manufacturer/model, CPU SKU and core/thread count, RAM capacity/channel/speed, storage model, OS/kernel, compiler/Rust toolchain, build flags, CPU features, power profile, and repository commit. Do not substitute CI runner characteristics or an unverified developer laptop. If mainnet and testnet use different target-calibration machines, resource-limit qualification must still explain which machine governs each limit and why.
 
+## 2.1 Proposed reference-machine profile
+
+The project owner has asked to proceed with a commodity CPU reference comparable to a conventional Bitcoin full node/mining server, rather than a SHA-256 ASIC. The proposed qualification profile is:
+
+- CPU: AMD EPYC 7313P, 16 physical cores / 32 threads.
+- Memory: 128 GiB ECC DDR4-3200, preferably eight matched 16 GiB DIMMs to populate all eight memory channels.
+- Storage: 1 TB enterprise NVMe SSD; record exact manufacturer/model, firmware, and health before qualification.
+- OS: Ubuntu Server 24.04 LTS; record exact kernel release and microcode.
+- Build: record exact repository commit, RandomX v2.0.1 upstream commit, compiler/CMake versions, build type, CPU feature flags, and all benchmark command lines.
+- RandomX: full-memory mode only for the reference hashrate; no light-mode substitution or fallback.
+
+This is a hardware specification, not evidence that a matching physical host has been provisioned or measured. The benchmark report MUST include CPU topology, NUMA topology, memory-channel/population evidence where available, memory capacity, storage model, OS/kernel, and toolchain output. If the exact CPU SKU or memory configuration differs, record the deviation and obtain approval before using the result to freeze network parameters.
+
+The GitHub-hosted benchmark workflow is exploratory only: its runner is variable and MUST NOT be presented as the named reference-machine result.
+
 ## 3. Benchmark matrix
 
 Measure both valid-at-limit and invalid-over-limit cases. Exercise:
