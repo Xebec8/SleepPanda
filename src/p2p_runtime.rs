@@ -56,6 +56,15 @@ pub struct OutboundConnectReport {
     pub skipped_duplicates: Vec<SocketAddr>,
 }
 
+/// Result of one bounded inbound accept pass.
+#[derive(Debug, Default)]
+pub struct InboundAcceptReport {
+    /// Successfully registered inbound peer IDs.
+    pub accepted: Vec<PeerId>,
+    /// Accepted sockets that could not be registered.
+    pub failed: Vec<PeerRuntimeError>,
+}
+
 /// Coordinates socket ownership, peer admission, protocol progress, and
 /// lifecycle expiry. It does not spawn threads or perform consensus work.
 pub struct PeerTcpRuntime {
@@ -120,6 +129,32 @@ impl PeerTcpRuntime {
         stream.set_nonblocking(true)?;
         self.add_stream(stream, connection, PeerDirection::Inbound, address)
             .map(Some)
+    }
+
+    /// Accept pending inbound peers up to current manager capacity and the
+    /// number of supplied protocol configurations. Stops normally on WouldBlock.
+    pub fn accept_inbound_batch<I>(
+        &mut self,
+        listener: &PeerTcpListener,
+        connections: I,
+    ) -> InboundAcceptReport
+    where
+        I: IntoIterator<Item = PeerConnection>,
+    {
+        let mut report = InboundAcceptReport::default();
+        let limit = self.peers.available_slots();
+        let mut connections = connections.into_iter();
+        for _ in 0..limit {
+            let Some(connection) = connections.next() else {
+                break;
+            };
+            match self.accept_one(listener, connection) {
+                Ok(Some(peer_id)) => report.accepted.push(peer_id),
+                Ok(None) => break,
+                Err(error) => report.failed.push(error),
+            }
+        }
+        report
     }
 
     /// Establish one outbound TCP connection with a bounded connect timeout,
