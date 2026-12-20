@@ -2344,7 +2344,9 @@ mod miner_rollover_time_tests {
         assert_eq!(poll.peers.read_failures.len(), 1);
         assert!(matches!(
             poll.peers.read_failures[0].1,
-            crate::p2p_runtime::PeerRuntimeError::Tcp(crate::p2p_tcp::PeerTcpError::WouldBlock)
+            crate::node_runtime::NodeRuntimeError::Peer(
+                crate::p2p_runtime::PeerRuntimeError::Tcp(crate::p2p_tcp::PeerTcpError::WouldBlock)
+            )
         ));
         assert!(poll.peers.flush.failed_peers.is_empty());
 
