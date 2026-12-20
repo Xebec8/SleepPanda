@@ -225,7 +225,9 @@ mod tests {
         );
         assert_eq!(
             registry.validate_exhausted(8, 4),
-            Err(WorkRegistryError::Candidate(CandidateValidationError::StaleJob))
+            Err(WorkRegistryError::Candidate(
+                CandidateValidationError::StaleJob
+            ))
         );
         registry.invalidate().unwrap();
         assert_eq!(
