@@ -360,6 +360,14 @@ pub struct TransactionRequestRetryReport {
     pub failed: Vec<(ExpiredTransactionRequest, u64, PeerRuntimeError)>,
 }
 
+/// Outcome of orderly node shutdown. Peer teardown is completed even if
+/// stopping the external miner reports an operating-system error.
+#[derive(Debug)]
+pub struct NodeShutdownReport {
+    pub disconnected_peers: Vec<u64>,
+    pub miner_cancel_error: Option<std::io::Error>,
+}
+
 /// Result of attempting one bounded write on each registered peer socket.
 #[derive(Debug, Default)]
 pub struct PeerFlushReport {
@@ -1623,6 +1631,20 @@ impl<E: PowEngine> NodeRuntime<E> {
             self.disconnect_peer(*peer_id);
         }
         peer_ids
+    }
+
+    /// Stop the external miner before closing peer transports.
+    ///
+    /// Peer shutdown is always attempted, even if the miner process cannot be
+    /// inspected or reaped; that error is returned in the report for operator
+    /// handling rather than preventing network teardown.
+    pub fn shutdown(&mut self) -> NodeShutdownReport {
+        let miner_cancel_error = self.external_miner.cancel().err();
+        let disconnected_peers = self.shutdown_peers();
+        NodeShutdownReport {
+            disconnected_peers,
+            miner_cancel_error,
+        }
     }
 
     pub fn chainstate(&self) -> &NodeChainstate {
