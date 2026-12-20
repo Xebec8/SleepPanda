@@ -49,3 +49,51 @@ fn failed_spawn_does_not_leave_an_active_worker() {
         .cancel()
         .expect("cancellation with no child should be safe");
 }
+
+#[test]
+fn real_worker_success_returns_one_bounded_candidate_frame() {
+    use sleeppanda_consensus::header::BlockHeader;
+    use sleeppanda_consensus::work_protocol::{decode_worker_result, encode_work, MiningWork, WorkerResult};
+
+    let executable = Path::new(env!("CARGO_BIN_EXE_spnd-miner-worker"));
+    let work_frame = encode_work(&MiningWork {
+        job_id: 77,
+        key: vec![7; 32],
+        header: BlockHeader {
+            version: 1,
+            previous_block_hash: [1; 32],
+            transaction_merkle_root: [2; 32],
+            timestamp: 1_700_000_000,
+            target: [0xff; 32],
+            nonce: 0,
+        },
+        pow_limit: [0xff; 32],
+        max_attempts: 1,
+    })
+    .expect("valid one-attempt work frame");
+    let mut supervisor = MinerProcessSupervisor::default();
+
+    supervisor
+        .start(executable, &work_frame, false)
+        .expect("worker process should start");
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        match supervisor.poll() {
+            WorkerPoll::Running => {
+                assert!(Instant::now() < deadline, "worker did not finish promptly");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            WorkerPoll::Result(frame) => {
+                assert!(matches!(
+                    decode_worker_result(&frame),
+                    Ok(WorkerResult::Candidate(candidate)) if candidate.job_id == 77
+                ));
+                break;
+            }
+            WorkerPoll::Failed(error) => panic!("valid work failed: {error}"),
+        }
+    }
+
+    assert!(!supervisor.is_active());
+}
