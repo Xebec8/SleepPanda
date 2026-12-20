@@ -20,10 +20,8 @@ use sleeppanda_consensus::randomx::RandomXEngine;
 
 const KEY_DOMAIN: &[u8] = b"SleepPanda/RandomX/genesis-key/v1\0";
 const MERKLE_ROOT: [u8; 32] = [
-    0x82, 0x50, 0x66, 0x7e, 0xe4, 0x38, 0x6f, 0x8f,
-    0xda, 0xb1, 0xc4, 0xae, 0xb2, 0x04, 0x2b, 0xca,
-    0xe0, 0x3a, 0x76, 0x83, 0x4c, 0x5f, 0xc5, 0x1d,
-    0x85, 0x8b, 0x6a, 0x81, 0x2a, 0x5a, 0xed, 0x3e,
+    0x82, 0x50, 0x66, 0x7e, 0xe4, 0x38, 0x6f, 0x8f, 0xda, 0xb1, 0xc4, 0xae, 0xb2, 0x04, 0x2b, 0xca,
+    0xe0, 0x3a, 0x76, 0x83, 0x4c, 0x5f, 0xc5, 0x1d, 0x85, 0x8b, 0x6a, 0x81, 0x2a, 0x5a, 0xed, 0x3e,
 ];
 
 fn hex(bytes: &[u8]) -> String {
@@ -51,15 +49,24 @@ fn decode_hex_32(value: &str) -> Result<[u8; 32], Box<dyn Error>> {
 fn network_parameters(name: &str) -> Result<([u8; 16], u64), Box<dyn Error>> {
     match name {
         "mainnet" => Ok((
-            [0x1f,0x05,0xf4,0xb2,0x58,0x81,0xdd,0x13,0xb2,0x69,0xb6,0x74,0xda,0x8e,0x32,0x96],
+            [
+                0x1f, 0x05, 0xf4, 0xb2, 0x58, 0x81, 0xdd, 0x13, 0xb2, 0x69, 0xb6, 0x74, 0xda, 0x8e,
+                0x32, 0x96,
+            ],
             1_798_761_600,
         )),
         "testnet" => Ok((
-            [0xbd,0xbe,0x80,0x3b,0xd8,0x25,0xdb,0x69,0x4a,0x5b,0xdd,0x49,0x4d,0x44,0x21,0x4a],
+            [
+                0xbd, 0xbe, 0x80, 0x3b, 0xd8, 0x25, 0xdb, 0x69, 0x4a, 0x5b, 0xdd, 0x49, 0x4d, 0x44,
+                0x21, 0x4a,
+            ],
             1_798_761_601,
         )),
         "regtest" => Ok((
-            [0xc0,0x35,0x07,0xae,0xfe,0xa2,0x29,0xae,0x79,0x18,0x48,0x03,0xd2,0x4a,0xd8,0xfa],
+            [
+                0xc0, 0x35, 0x07, 0xae, 0xfe, 0xa2, 0x29, 0xae, 0x79, 0x18, 0x48, 0x03, 0xd2, 0x4a,
+                0xd8, 0xfa,
+            ],
             1_798_761_602,
         )),
         _ => Err("network must be mainnet, testnet, or regtest".into()),
@@ -69,7 +76,9 @@ fn network_parameters(name: &str) -> Result<([u8; 16], u64), Box<dyn Error>> {
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 || args.len() > 4 {
-        return Err("usage: genesis_miner <mainnet|testnet|regtest> [target_hex] [max_nonce]".into());
+        return Err(
+            "usage: genesis_miner <mainnet|testnet|regtest> [target_hex] [max_nonce]".into(),
+        );
     }
     let network = args[1].as_str();
     let (network_id, timestamp) = network_parameters(network)?;
@@ -92,7 +101,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let key = key_hasher.finalize();
 
     let engine = RandomXEngine::new(&key).map_err(|error| {
-        std::io::Error::new(std::io::ErrorKind::Other, format!("RandomX initialization failed: {error:?}"))
+        std::io::Error::new(
+            std::io::ErrorKind::Other,
+            format!("RandomX initialization failed: {error:?}"),
+        )
     })?;
     let mut header = BlockHeader {
         version: 1,
@@ -105,9 +117,14 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     for nonce in 0..=max_nonce {
         header.nonce = nonce;
-        let digest = engine.try_hash(&key, &header.serialize()).map_err(|error| {
-            std::io::Error::new(std::io::ErrorKind::Other, format!("RandomX hash failed: {error:?}"))
-        })?;
+        let digest = engine
+            .try_hash(&key, &header.serialize())
+            .map_err(|error| {
+                std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    format!("RandomX hash failed: {error:?}"),
+                )
+            })?;
         if digest <= target {
             println!("network={network}");
             println!("genesis_key={}", hex(&key));
@@ -122,5 +139,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
 
-    Err(format!("no valid genesis nonce found through {max_nonce}; fields were not modified").into())
+    Err(
+        format!("no valid genesis nonce found through {max_nonce}; fields were not modified")
+            .into(),
+    )
 }
