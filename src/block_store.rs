@@ -835,5 +835,4 @@ mod tests {
         drop(store);
         fs::remove_dir_all(path).unwrap();
     }
-
 }
