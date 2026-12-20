@@ -444,6 +444,7 @@ pub struct NodeNetworkPollConfig {
 #[derive(Debug, Default)]
 pub struct NodeNetworkPollReport {
     pub accepted_inbound: crate::p2p_runtime::InboundAcceptReport,
+    pub connected_outbound: crate::p2p_runtime::OutboundConnectReport,
     pub expired_peers: Vec<u64>,
     pub transaction_retries: TransactionRequestRetryReport,
     pub peers: PeerPollReport,
@@ -1845,10 +1846,13 @@ impl<E: PowEngine> NodeRuntime<E> {
     /// peers are removed first, timed-out transaction requests are retried on
     /// eligible established peers, inbound accepts are bounded by peer capacity,
     /// and each remaining peer receives one read/dispatch/write pass.
-    pub fn poll_network_once_from_chainstate<F, I>(
+    pub fn poll_network_once_from_chainstate<F, I, O>(
         &mut self,
         listener: &crate::p2p_tcp::PeerTcpListener,
         inbound_connections: I,
+        outbound_candidates: O,
+        node_config: &crate::node_config::NodeConfig,
+        outbound_timeout: Duration,
         now: Instant,
         config: &NodeNetworkPollConfig,
         block_id: F,
@@ -1856,11 +1860,17 @@ impl<E: PowEngine> NodeRuntime<E> {
     where
         F: Fn(&crate::block::Block) -> crate::pow::Hash256,
         I: IntoIterator<Item = crate::p2p_peer::PeerConnection>,
+        O: IntoIterator<Item = (std::net::SocketAddr, crate::p2p_peer::PeerConnection)>,
     {
         let expired_peers = self.expire_peers(now, config.handshake_timeout, config.idle_timeout);
         let transaction_retries =
             self.retry_expired_transaction_requests(now, config.transaction_request_timeout);
         let accepted_inbound = self.accept_inbound_batch(listener, inbound_connections);
+        let connected_outbound = self.connect_outbound_batch(
+            outbound_candidates,
+            outbound_timeout,
+            node_config,
+        );
         let peers = self.poll_peers_once_from_chainstate(
             config.max_block_bytes,
             config.max_block_response_bytes,
@@ -1879,6 +1889,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             .then(|| self.poll_external_miner(config.adjusted_time));
         NodeNetworkPollReport {
             accepted_inbound,
+            connected_outbound,
             expired_peers,
             transaction_retries,
             peers,
@@ -2338,12 +2349,17 @@ mod miner_rollover_time_tests {
         let poll = runtime.poll_network_once_from_chainstate(
             &listener,
             std::iter::once(inbound_connection),
+            std::iter::empty(),
+            &crate::node_config::NodeConfig::default(),
+            Duration::from_secs(1),
             Instant::now(),
             &poll_config,
             |_| [0; 32],
         );
         assert_eq!(poll.accepted_inbound.accepted.len(), 1);
         assert!(poll.accepted_inbound.failed.is_empty());
+        assert_eq!(poll.connected_outbound.attempted, 0);
+        assert!(poll.connected_outbound.connected.is_empty());
         assert!(poll.external_miner.is_none());
         assert_eq!(poll.peers.flush.bytes_written.len(), 1);
         drop(client);
