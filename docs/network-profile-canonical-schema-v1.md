@@ -119,7 +119,7 @@ A profile fingerprint must commit to every consensus-critical value, not only th
 - **Timestamp validity:** median-time-past window, strict comparison, future-time allowance, and the branch sampling rule. The adjusted-clock source is node-operational rather than a fixed consensus profile value, but the consensus bound itself must be fingerprinted.
 - **Issuance and rewards:** atomic units per coin, initial and later subsidy amounts, issuance tranche threshold, lifetime cap, truncation rule, genesis issuance/allocation rule, fee accounting and reward ceiling.
 - **Transaction/block validity:** coinbase maturity, transaction version/finality, reserved outpoint, same-block dependency rules, duplicate-input behavior, exact spend-template and signature-message version identifiers, sighash mode, coinbase extra-nonce commitment tag/width/position and rollover semantics.
-- **Consensus resource limits:** maximum serialized block and transaction bytes, transaction count per block, input/output counts, and serialized coinbase maximum. The v1 fixed ordinary script bounds (48-byte locking script and 64-byte signature unlocking data) also need explicit representation. Values still unselected must remain unresolved and prevent production loadability.
+- **Consensus resource limits:** six variable values—maximum serialized block bytes, maximum serialized transaction bytes, maximum transactions per block, maximum inputs per transaction, maximum outputs per transaction, and maximum serialized coinbase transaction bytes—plus three fixed format lengths that must be represented explicitly: 48-byte ordinary locking script, 64-byte ordinary signature unlocking data, and 0-byte coinbase unlocking data. Only the six variable values are benchmark-selected; any unresolved variable value blocks production loadability.
 - **Fork choice:** exact cumulative-work formula and equal-work local tie-break classification; consensus work formula must be encoded, while the local tie-break should be explicitly classified as non-consensus and excluded from fingerprint if it does not affect validity or shared chain rules.
 - **Version/activation:** v1-from-genesis rule and explicit version namespace identifiers. Future activation schedules are absent in v1, but the policy defining fail-closed unknown versions and no peer-selected rules must be represented as a fixed schema constant or policy identifier.
 
@@ -217,7 +217,10 @@ The section-by-section crosswalk is maintained in `network-profile-consensus-cov
    - candidate_validity: contextual-validity-required-v1
    - equal_work_tiebreak: local-policy-non-consensus-v1; excluded from shared consensus semantics
 9. resource_limits:
-   - max_block_bytes, max_transaction_bytes, max_transactions_per_block, max_inputs_per_transaction, max_outputs_per_transaction, max_locking_script_bytes, max_unlocking_data_bytes, max_coinbase_transaction_bytes: unsigned integers; benchmark-dependent values unresolved except ordinary v1 script bounds 48 and 64 bytes respectively.
+   - max_block_bytes, max_transaction_bytes, max_transactions_per_block, max_inputs_per_transaction, max_outputs_per_transaction, max_coinbase_transaction_bytes: unsigned integers; six benchmark-selected values, unresolved for mainnet/testnet until measured and approved.
+   - max_locking_script_bytes: u32, exactly 48; fixed ordinary v1 spend-template length, not benchmark-selected.
+   - max_unlocking_data_bytes: u32, exactly 64; fixed ordinary v1 Ed25519 signature length, not benchmark-selected.
+   - coinbase_unlocking_data_bytes: u32, exactly 0; fixed empty v1 coinbase input unlocking data, not benchmark-selected.
 10. activation:
    - v1_activation: genesis-v1
    - future_deployments: network-specific-fixed-height-reviewed-v1
