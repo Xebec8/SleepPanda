@@ -1974,8 +1974,7 @@ mod miner_rollover_time_tests {
     use crate::block_index::IndexedBlock;
     use crate::chainstate_transition::ChainTip;
     use crate::mempool::MempoolLimits;
-    use crate::node_chainstate::{NodeChainstateConfig, NETWORK_ID_LENGTH};
-    use crate::signing::NETWORK_ID_LENGTH as SIGNING_NETWORK_ID_LENGTH;
+    use crate::signing::NETWORK_ID_LENGTH;
     use crate::transaction::{Transaction, TxOutput};
     use crate::transaction_hash::TransactionEncodingLimits;
     use crate::utxo::UtxoSet;
@@ -2061,7 +2060,7 @@ mod miner_rollover_time_tests {
             NodeChainstateConfig {
                 genesis_block_hash: genesis,
                 validation,
-                network_id: [0x51; SIGNING_NETWORK_ID_LENGTH],
+                network_id: [0x51; NETWORK_ID_LENGTH],
                 block_limits,
                 block_store_recovery_limits: BlockStoreRecoveryLimits::default(),
             },
