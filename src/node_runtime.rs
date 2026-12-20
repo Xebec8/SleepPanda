@@ -10,8 +10,8 @@ use crate::block_sync::{BlockBatchRequest, BlockDownloadLimits};
 use crate::mempool::{Mempool, MempoolError};
 use crate::miner::{MiningJob, MiningJobCoordinator};
 use crate::mining_service::{
-    accept_miner_candidate_with_mempool, build_active_mempool_work, AcceptedMinerBlock,
-    MiningServiceError,
+    accept_miner_candidate_with_mempool, build_active_mempool_work,
+    build_active_mempool_work_with_extra_nonce, AcceptedMinerBlock, MiningServiceError,
 };
 use crate::node_chainstate::NodeChainstate;
 use crate::p2p_block_requests::{ExpiredBlockRequest, PendingBlockRequests};
@@ -435,6 +435,17 @@ pub enum ExternalMinerContinuation {
     NonceSpaceExhausted,
 }
 
+/// Node-owned inputs required to rebuild a fresh coinbase after nonce-space exhaustion.
+#[derive(Clone)]
+struct ExternalMinerRolloverPolicy {
+    payout_script: Vec<u8>,
+    max_transaction_bytes: usize,
+    timestamp: u64,
+    adjusted_time: u64,
+    max_attempts: u64,
+    extra_nonce: u64,
+}
+
 /// The in-process integration point for the network-facing node services.
 ///
 /// Owns one proof-of-work engine, recovered chainstate, transaction pool, and
@@ -452,6 +463,7 @@ pub struct NodeRuntime<E: PowEngine> {
     mining_coordinator: MiningJobCoordinator,
     active_mining_transactions: Vec<Transaction>,
     last_miner_exhaustion: Option<(u64, u64)>,
+    external_miner_rollover: Option<ExternalMinerRolloverPolicy>,
     external_miner: crate::miner_process::MinerProcessSupervisor,
 }
 
@@ -486,6 +498,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             mining_coordinator: MiningJobCoordinator::default(),
             active_mining_transactions: Vec::new(),
             last_miner_exhaustion: None,
+            external_miner_rollover: None,
             external_miner: crate::miner_process::MinerProcessSupervisor::default(),
         }
     }
@@ -539,6 +552,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         );
         self.active_mining_transactions = transactions;
         self.last_miner_exhaustion = None;
+        self.external_miner_rollover = None;
         Ok(job)
     }
 
@@ -564,6 +578,7 @@ impl<E: PowEngine> NodeRuntime<E> {
                 crate::work_protocol::ProtocolError::InvalidAttemptBudget,
             ));
         }
+        let rollover_payout_script = payout_script.clone();
         let (work, transactions) = build_active_mempool_work(
             &self.chainstate,
             &self.mempool,
@@ -578,6 +593,14 @@ impl<E: PowEngine> NodeRuntime<E> {
         let frame =
             crate::work_protocol::encode_work(&work).map_err(NodeRuntimeError::WorkProtocol)?;
         let job = self.publish_mining_work_snapshot(&work, transactions)?;
+        self.external_miner_rollover = Some(ExternalMinerRolloverPolicy {
+            payout_script: rollover_payout_script,
+            max_transaction_bytes,
+            timestamp,
+            adjusted_time,
+            max_attempts,
+            extra_nonce: 0,
+        });
         Ok((frame, job))
     }
 
@@ -701,6 +724,90 @@ impl<E: PowEngine> NodeRuntime<E> {
         Ok(ExternalMinerContinuation::Continued {
             job_id: next_job_id,
             next_nonce,
+        })
+    }
+
+    /// Rebuild the coinbase with the next node-owned extra nonce after the
+    /// complete u64 header-nonce space has been exhausted. The replacement
+    /// work is fully built and encoded before publication; publishing it
+    /// atomically makes the previous job stale before the worker receives it.
+    pub fn rollover_external_miner_after_nonce_exhaustion(
+        &mut self,
+        next_job_id: u64,
+        adjusted_time: u64,
+    ) -> Result<ExternalMinerContinuation, NodeRuntimeError> {
+        let (exhausted_job_id, attempts) = self.last_miner_exhaustion.ok_or_else(|| {
+            NodeRuntimeError::Mining(MiningServiceError::Registry(
+                crate::work_registry::WorkRegistryError::InvalidExhaustionReport,
+            ))
+        })?;
+        if !self.external_miner.is_persistent_active() {
+            return Err(NodeRuntimeError::MinerProcess(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "coinbase rollover requires an active persistent miner",
+            )));
+        }
+        let active = self
+            .mining_registry
+            .active_work()
+            .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
+        if active.job_id != exhausted_job_id
+            || next_nonce_after_exhausted_batch(active.header.nonce, attempts).is_some()
+        {
+            return Err(NodeRuntimeError::Mining(MiningServiceError::Registry(
+                crate::work_registry::WorkRegistryError::InvalidExhaustionReport,
+            )));
+        }
+        let mut policy = self.external_miner_rollover.clone().ok_or_else(|| {
+            NodeRuntimeError::MinerProcess(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "no retained template policy is available for coinbase rollover",
+            ))
+        })?;
+        policy.extra_nonce = policy.extra_nonce.checked_add(1).ok_or_else(|| {
+            NodeRuntimeError::MinerProcess(std::io::Error::new(
+                std::io::ErrorKind::Other,
+                "coinbase extra-nonce space exhausted",
+            ))
+        })?;
+        let (work, transactions) = build_active_mempool_work_with_extra_nonce(
+            &self.chainstate,
+            &self.mempool,
+            policy.payout_script.clone(),
+            policy.extra_nonce,
+            policy.max_transaction_bytes,
+            policy.timestamp,
+            adjusted_time.max(policy.adjusted_time),
+            next_job_id,
+            policy.max_attempts,
+        )
+        .map_err(NodeRuntimeError::Mining)?;
+        let frame =
+            crate::work_protocol::encode_work(&work).map_err(NodeRuntimeError::WorkProtocol)?;
+
+        self.mining_registry
+            .publish(work.clone())
+            .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
+        self.mining_coordinator.start_job(
+            work.key.clone(),
+            work.header.clone(),
+            work.pow_limit,
+        );
+        self.active_mining_transactions = transactions;
+        self.last_miner_exhaustion = None;
+        if let Err(error) = self.external_miner.send_work_frame(&frame) {
+            let _ = self.mining_registry.invalidate();
+            self.mining_coordinator.cancel_active();
+            self.active_mining_transactions.clear();
+            self.external_miner_rollover = None;
+            let _ = self.external_miner.cancel();
+            return Err(NodeRuntimeError::MinerProcess(error));
+        }
+        policy.adjusted_time = adjusted_time.max(policy.adjusted_time);
+        self.external_miner_rollover = Some(policy);
+        Ok(ExternalMinerContinuation::Continued {
+            job_id: next_job_id,
+            next_nonce: 0,
         })
     }
 
@@ -1779,6 +1886,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         let work_invalidation_error = self.mining_registry.invalidate().err();
         self.active_mining_transactions.clear();
         self.last_miner_exhaustion = None;
+        self.external_miner_rollover = None;
         let miner_cancel_error = self.external_miner.cancel().err();
         let disconnected_peers = self.shutdown_peers();
         NodeShutdownReport {
