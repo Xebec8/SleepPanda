@@ -278,11 +278,12 @@ fn persistent_worker_processes_multiple_jobs_without_restart() {
     assert!(!supervisor.is_active());
 }
 
-
 #[test]
 fn persistent_worker_exit_is_reported_and_reaped() {
     use sleeppanda_consensus::header::BlockHeader;
-    use sleeppanda_consensus::work_protocol::{decode_worker_result, encode_work, MiningWork, WorkerResult};
+    use sleeppanda_consensus::work_protocol::{
+        decode_worker_result, encode_work, MiningWork, WorkerResult,
+    };
 
     let executable = Path::new(env!("CARGO_BIN_EXE_spnd-miner-worker"));
     let initial = encode_work(&MiningWork {
@@ -309,7 +310,10 @@ fn persistent_worker_exit_is_reported_and_reaped() {
     loop {
         match supervisor.poll() {
             WorkerPoll::Running => {
-                assert!(Instant::now() < deadline, "initial persistent job timed out");
+                assert!(
+                    Instant::now() < deadline,
+                    "initial persistent job timed out"
+                );
                 std::thread::sleep(Duration::from_millis(10));
             }
             WorkerPoll::Result(frame) => {
