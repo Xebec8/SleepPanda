@@ -2291,11 +2291,8 @@ mod miner_rollover_time_tests {
         );
         assert!(runtime.mining_registry.validate_exhausted(11, 1).is_ok());
 
-        let listener = crate::p2p_tcp::PeerTcpListener::bind(
-            "127.0.0.1:0".parse().unwrap(),
-            true,
-        )
-        .unwrap();
+        let listener =
+            crate::p2p_tcp::PeerTcpListener::bind("127.0.0.1:0".parse().unwrap(), true).unwrap();
         let poll_config = NodeNetworkPollConfig {
             max_block_bytes: 1_000_000,
             max_block_response_bytes: 1_000_000,
