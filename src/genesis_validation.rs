@@ -1,0 +1,202 @@
+//! Exact validator for the checked-in regtest genesis trust anchor.
+//!
+//! This is intentionally limited to the draft regtest vector. It does not
+//! authorize mainnet/testnet startup or promote the regtest manifest to an
+//! approved production network profile.
+
+use sha2::{Digest, Sha256};
+
+use crate::block::Block;
+use crate::block_index::IndexedBlock;
+use crate::pow::Hash256;
+use crate::pow_engine::PowEngine;
+use crate::transaction::Transaction;
+use crate::transaction_hash::{
+    serialize_full_transaction, transaction_id, TransactionEncodingLimits,
+};
+use crate::utxo::{BlockUndo, UtxoSet};
+
+const REGTEST_SIGNING_ID: [u8; 16] = [
+    0xc0, 0x35, 0x07, 0xae, 0xfe, 0xa2, 0x29, 0xae,
+    0x79, 0x18, 0x48, 0x03, 0xd2, 0x4a, 0xd8, 0xfa,
+];
+const GENESIS_KEY_DOMAIN: &[u8] = b"SleepPanda/RandomX/genesis-key/v1\\0";
+const EXPECTED_GENESIS_KEY: Hash256 = [0xc7, 0x1f, 0x37, 0x91, 0x5f, 0x50, 0x15, 0x30, 0xf3, 0xb0, 0x6a, 0x35, 0x05, 0x2e, 0x4a, 0xf7, 0x5f, 0xbc, 0x51, 0xc4, 0xd7, 0xda, 0x7f, 0x8f, 0x03, 0x90, 0xf2, 0xf3, 0x24, 0xbf, 0xbf, 0x29];
+const EXPECTED_TXID: Hash256 = [0x82, 0x50, 0x66, 0x7e, 0xe4, 0x38, 0x6f, 0x8f, 0xda, 0xb1, 0xc4, 0xae, 0xb2, 0x04, 0x2b, 0xca, 0xe0, 0x3a, 0x76, 0x83, 0x4c, 0x5f, 0xc5, 0x1d, 0x85, 0x8b, 0x6a, 0x81, 0x2a, 0x5a, 0xed, 0x3e];
+const EXPECTED_BLOCK_ID: Hash256 = [0xf8, 0x4c, 0x3a, 0x44, 0xf4, 0x7d, 0x14, 0xc8, 0xe1, 0x59, 0xfe, 0xd3, 0xd4, 0x2f, 0xe4, 0x86, 0xec, 0x9e, 0xa3, 0xd9, 0xe4, 0x02, 0x6e, 0x67, 0x87, 0x54, 0x43, 0xbb, 0x1d, 0x67, 0xff, 0x3b];
+const GENESIS_TIMESTAMP: u64 = 1_798_761_602;
+const GENESIS_TX_HEX: &str = "01000000010000000000000000000000000000000000000000000000000000000000000000000000ffffffff00000000ffffffff010000000000000000000000010000006a00000000";
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum RegtestGenesisError<E> {
+    WrongBlockId,
+    WrongHeader,
+    WrongTransactionCount,
+    WrongGenesisTransaction,
+    WrongTransactionId,
+    NonEmptyGenesisUtxoSet,
+    PowEngine(E),
+}
+
+fn decode_hex(input: &str) -> Vec<u8> {
+    input.as_bytes().chunks_exact(2).map(|pair| {
+        let digit = |b: u8| match b {
+            b'0'..=b'9' => b - b'0',
+            b'a'..=b'f' => b - b'a' + 10,
+            _ => panic!("invalid internal genesis hex constant"),
+        };
+        digit(pair[0]) * 16 + digit(pair[1])
+    }).collect()
+}
+
+/// Validate the exact regtest genesis block and return its trusted index record.
+///
+/// The engine must implement the approved RandomX v2.0.1 behavior. This function
+/// checks the exact transaction bytes, header fields, key derivation and digest.
+/// It never accepts a caller-provided genesis ID without independently recomputing it.
+pub fn validate_regtest_genesis<E: PowEngine>(
+    supplied_id: &[u8; 32],
+    block: &Block,
+    transactions: &[Transaction],
+    staged_utxos: &mut UtxoSet,
+    engine: &E,
+) -> Result<(IndexedBlock, BlockUndo), RegtestGenesisError<E::Error>> {
+    if !staged_utxos.is_empty() {
+        return Err(RegtestGenesisError::NonEmptyGenesisUtxoSet);
+    }
+    if block.transactions.len() != 1 || transactions.len() != 1 {
+        return Err(RegtestGenesisError::WrongTransactionCount);
+    }
+    let expected_tx = decode_hex(GENESIS_TX_HEX);
+    if block.transactions[0] != expected_tx {
+        return Err(RegtestGenesisError::WrongGenesisTransaction);
+    }
+    let limits = TransactionEncodingLimits {
+        max_encoded_bytes: 256,
+        max_inputs: 1,
+        max_outputs: 1,
+        max_locking_script_bytes: 1,
+        max_unlocking_data_bytes: 1,
+    };
+    let full_encoding = serialize_full_transaction(&transactions[0], limits)
+        .map_err(|_| RegtestGenesisError::WrongGenesisTransaction)?;
+    if full_encoding != expected_tx {
+        return Err(RegtestGenesisError::WrongGenesisTransaction);
+    }
+    let txid = transaction_id(&transactions[0], limits)
+        .map_err(|_| RegtestGenesisError::WrongTransactionId)?;
+    if txid != EXPECTED_TXID {
+        return Err(RegtestGenesisError::WrongTransactionId);
+    }
+
+    let header = &block.header;
+    if header.version != 1
+        || header.previous_block_hash != [0; 32]
+        || header.transaction_merkle_root != EXPECTED_TXID
+        || header.timestamp != GENESIS_TIMESTAMP
+        || header.target != [0xff; 32]
+        || header.nonce != 0
+    {
+        return Err(RegtestGenesisError::WrongHeader);
+    }
+
+    let derived_key: Hash256 =
+        Sha256::digest([GENESIS_KEY_DOMAIN, REGTEST_SIGNING_ID.as_slice()].concat()).into();
+    if derived_key != EXPECTED_GENESIS_KEY {
+        return Err(RegtestGenesisError::WrongHeader);
+    }
+    let digest = engine
+        .hash(&derived_key, &header.serialize())
+        .map_err(RegtestGenesisError::PowEngine)?;
+    if digest != EXPECTED_BLOCK_ID || supplied_id != &EXPECTED_BLOCK_ID {
+        return Err(RegtestGenesisError::WrongBlockId);
+    }
+
+    Ok((
+        IndexedBlock {
+            hash: EXPECTED_BLOCK_ID,
+            parent_hash: [0; 32],
+            height: 0,
+            timestamp: GENESIS_TIMESTAMP,
+            target: [0xff; 32],
+            cumulative_subsidy_issued: 0,
+        },
+        BlockUndo::default(),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::header::BlockHeader;
+    use crate::transaction::{OutPoint, TxInput, TxOutput};
+
+    struct ExpectedVectorEngine;
+    impl PowEngine for ExpectedVectorEngine {
+        type Error = ();
+        fn hash(&self, key: &[u8], input: &[u8]) -> Result<Hash256, Self::Error> {
+            assert_eq!(key, EXPECTED_GENESIS_KEY);
+            assert_eq!(input.len(), 116);
+            assert_eq!(u32::from_le_bytes(input[0..4].try_into().unwrap()), 1);
+            Ok(EXPECTED_BLOCK_ID)
+        }
+    }
+
+    fn fixture() -> (Block, Vec<Transaction>) {
+        let tx = Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: OutPoint {
+                    transaction_id: [0; 32],
+                    output_index: u32::MAX,
+                },
+                unlocking_data: vec![],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput { value: 0, locking_script: vec![0x6a] }],
+            lock_time: 0,
+        };
+        let block = Block {
+            header: BlockHeader {
+                version: 1,
+                previous_block_hash: [0; 32],
+                transaction_merkle_root: EXPECTED_TXID,
+                timestamp: GENESIS_TIMESTAMP,
+                target: [0xff; 32],
+                nonce: 0,
+            },
+            transactions: vec![decode_hex(GENESIS_TX_HEX)],
+        };
+        (block, vec![tx])
+    }
+
+    #[test]
+    fn validates_exact_regtest_genesis_vector() {
+        let (block, txs) = fixture();
+        let (indexed, undo) = validate_regtest_genesis(
+            &EXPECTED_BLOCK_ID, &block, &txs, &mut UtxoSet::new(), &ExpectedVectorEngine,
+        ).unwrap();
+        assert_eq!(indexed.hash, EXPECTED_BLOCK_ID);
+        assert_eq!(indexed.height, 0);
+        assert_eq!(undo, BlockUndo::default());
+    }
+
+    #[test]
+    fn rejects_a_different_genesis_timestamp_before_hashing() {
+        let (mut block, txs) = fixture();
+        block.header.timestamp += 1;
+        let result = validate_regtest_genesis(
+            &EXPECTED_BLOCK_ID, &block, &txs, &mut UtxoSet::new(), &ExpectedVectorEngine,
+        );
+        assert_eq!(result, Err(RegtestGenesisError::WrongHeader));
+    }
+
+    #[test]
+    fn rejects_a_different_genesis_id() {
+        let (block, txs) = fixture();
+        let result = validate_regtest_genesis(
+            &[1; 32], &block, &txs, &mut UtxoSet::new(), &ExpectedVectorEngine,
+        );
+        assert_eq!(result, Err(RegtestGenesisError::WrongBlockId));
+    }
+}
