@@ -81,6 +81,7 @@ impl From<BlockStoreError> for BlockStoreIoError {
     }
 }
 
+#[derive(Clone)]
 pub struct BlockStore {
     directory: PathBuf,
 }
