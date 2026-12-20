@@ -93,3 +93,20 @@ A profile with `status: draft`, unresolved-field metadata, any null, or incomple
 ## Open items
 
 This schema proposal still needs owner approval, cross-checking against the final consensus spec and manifest generator, a machine-readable schema/validator, independent canonicalization vectors, and a separately reviewed storage-schema identifier. It does not authorize replacing the current draft manifests or starting the daemon.
+
+## Draft-manifest normalization mapping (proposal)
+
+The checked-in draft manifests currently encode several schema constants as descriptive prose. That representation is not canonical: prose can vary without changing semantics. Before a production serializer or fingerprint is implemented, these fields must be normalized to exact identifiers. The following identifiers are proposed, not owner-approved:
+
+| Field | Proposed canonical string | Meaning |
+|---|---|---|
+| `consensus.block_identifier` | `randomx-header-digest-v1` | Block ID is the RandomX digest of the exact 116-byte header, represented in natural byte order. |
+| `consensus.proof_of_work.genesis_key_derivation` | `sha256-network-signing-id-v1` | SHA-256 over the approved domain tag, NUL separator, and 16-byte signing network ID. |
+| `consensus.proof_of_work.target_policy` | `benchmark-60s-v1` | Mainnet/testnet target and limit are benchmark-calibrated for 60-second blocks; still unresolved until numeric values and reference hardware are approved. |
+| `consensus.proof_of_work.target_policy` | `max-uint256-v1` | Regtest target and PoW limit are the maximum unsigned 256-bit value. |
+| `consensus.ordinary_randomx_key_schedule.key` | `scheduled-ancestor-block-id-v1` | Ordinary candidate key is the raw 32-byte scheduled ancestor ID selected on the candidate parent branch. |
+| `genesis_transaction.structure` | `genesis-coinbase-op-return-v1` | One null-outpoint input and one zero-value OP_RETURN output under the approved exact serialization. |
+
+This normalization changes only the encoding of descriptive profile metadata; it does not authorize any consensus-rule change. A production profile generator must use the identifiers exactly as selected by the final approved schema and must not fingerprint the current free-form strings as though they were canonical.
+
+The draft manifests' `status` and `unresolved_fields` remain outside the canonical preimage, and their presence continues to make those files non-loadable. Do not rewrite the manifests to these proposed identifiers until the schema and fingerprint policy receive explicit approval.
