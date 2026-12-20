@@ -91,6 +91,10 @@ It fixes the approved timestamp, parent ID, Merkle root, network-derived genesis
 - Consensus limits must be identical across validation, relay acceptance, wallet construction, and mining-template construction for a given network profile. Local policy may be stricter for mempool admission, but may never make an invalid block valid or a valid block invalid.
 - Do not promote test fixture constants, peer frame limits, database recovery caps, or arbitrary round numbers into consensus values.
 
+## 4.2 Independent consensus arithmetic
+
+The repository CI runs `tools/verify_consensus_math.py`, a separate Python arbitrary-precision implementation of the normative cumulative-work formula, 256-bit retarget arithmetic, clamp/floor/cap/zero-result rules, Option A boundary heights, and timestamp rules. This is independent of the Rust four-limb U256 implementation. These vectors verify the approved arithmetic baseline; they do not resolve mainnet/testnet targets or resource-limit values.
+
 ## 4.1 Calibration evidence validator
 
 Before a calibration report is considered reviewable, run:
