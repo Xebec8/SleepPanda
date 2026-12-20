@@ -107,7 +107,7 @@ The coinbase TxId is calculated with the approved unsigned transaction encoding;
 
 The node exclusively owns the extra-nonce counter; workers receive immutable work. The counter advances by checked increment only after exhaustion of the 64-bit header nonce space. The node MUST retire the old job, rebuild the coinbase/TxId/Merkle root/header, assign a strictly greater job ID, and publish new work. Neither counter may wrap. If both counters are exhausted, mining MUST stop explicitly. Restart may reset the extra nonce only if all prior jobs are invalidated. A block validator MUST independently parse and enforce the exact commitment encoding. The 26-byte script counts against all applicable transaction, block, and coinbase resource limits. AuthId is not used as the block's transaction commitment.
 
-**Important nonce constraint:** changing only coinbase unlocking data does not change TxId or the Merkle root. Therefore a miner MUST NOT assume that changing unlocking data alone provides a new Merkle root after nonce exhaustion. A consensus-defined committed coinbase extra-nonce field/encoding or another explicitly committed template mutation is still required before a production miner can safely roll over its nonce space. This sub-format is intentionally left as a launch-gate item rather than silently changing the approved TxId definition.
+**Nonce constraint and status:** changing only coinbase unlocking data does not change TxId or the Merkle root. The committed extra-nonce format defined above is the approved v1 solution for nonce-space rollover; it does not change the TxId rule. Production readiness still requires implementation, exact parsing, and independent vectors for values 0, 1, and u64::MAX, rollover, stale-job rejection, and restart/job invalidation. These are verification and implementation gates, not unresolved format-design decisions.
 
 ### 4.2 Genesis coinbase
 
@@ -229,7 +229,7 @@ The following remain separate decisions or engineering launch gates and are not 
 - genesis header, genesis transaction set, genesis timestamp, and fixed network-specific genesis identifiers; zero spendable genesis allocation is approved for all three networks, with no genesis subsidy issuance and the ordinary initial subsidy schedule beginning at height 1;
 
 - numeric resource limits resulting from benchmark evidence;
-- committed coinbase extra-nonce representation compatible with the approved TxId rule;
+- implementation and independent verification of the approved committed coinbase extra-nonce representation compatible with the TxId rule;
 - activation/versioning rules and network upgrade policy;
 - persistent full-block validation, atomic reorganization, and crash-recovery implementation.
 
