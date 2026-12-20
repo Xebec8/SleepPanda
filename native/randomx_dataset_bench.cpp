@@ -56,6 +56,10 @@ static bool run_sample(randomx_dataset* dataset, unsigned int workers,
         threads.emplace_back([&, i]() {
             uint8_t input[116] = {};
             input[0] = 1; // canonical v1 header version; remaining fields are benchmark data
+            // Give each worker a distinct deterministic header field as well as a nonce
+            // sequence, avoiding identical work across threads.
+            input[4] = static_cast<uint8_t>(i);
+            input[5] = static_cast<uint8_t>(i >> 8);
             uint64_t nonce = 0;
             uint8_t output[32];
             while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
