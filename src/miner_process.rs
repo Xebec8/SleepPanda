@@ -134,6 +134,18 @@ impl MinerProcessSupervisor {
             }
         }
 
+        // A malformed/truncated result or stdout read failure is terminal.
+        // Do not leave a child running indefinitely after it has closed or
+        // corrupted its output stream while retaining the process handle.
+        if let Some(Err(error)) = active.pending_output.as_ref() {
+            let error = error.clone();
+            if let Some(mut active) = self.active.take() {
+                let _ = active.child.kill();
+                let _ = active.child.wait();
+            }
+            return WorkerPoll::Failed(error);
+        }
+
         match active.child.try_wait() {
             Ok(Some(status)) => {
                 // The child may have exited just before the reader thread has
