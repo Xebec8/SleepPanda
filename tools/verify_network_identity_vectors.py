@@ -66,7 +66,10 @@ def unsigned_transaction_encoding(serialized: bytes) -> bytes:
             raise ValueError("truncated input outpoint")
         out += serialized[offset:offset + 36]
         offset += 36
-        script_length, offset = read_compact_size(serialized, offset)
+        if offset + 4 > len(serialized):
+            raise ValueError("truncated input unlocking-data length")
+        script_length = int.from_bytes(serialized[offset:offset + 4], "little")
+        offset += 4
         if offset + script_length + 4 > len(serialized):
             raise ValueError("truncated input unlocking data or sequence")
         offset += script_length
@@ -79,10 +82,13 @@ def unsigned_transaction_encoding(serialized: bytes) -> bytes:
             raise ValueError("truncated output value")
         out += serialized[offset:offset + 8]
         offset += 8
-        script_length, offset = read_compact_size(serialized, offset)
+        if offset + 4 > len(serialized):
+            raise ValueError("truncated output locking-script length")
+        script_length = int.from_bytes(serialized[offset:offset + 4], "little")
+        out += serialized[offset:offset + 4]
+        offset += 4
         if offset + script_length > len(serialized):
             raise ValueError("truncated output script")
-        out += compact_size(script_length)
         out += serialized[offset:offset + script_length]
         offset += script_length
     if offset + 4 != len(serialized):
