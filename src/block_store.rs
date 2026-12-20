@@ -826,10 +826,7 @@ mod tests {
         let second_id = [0x42; 32];
 
         store.put(&first_id, b"written by original", 100).unwrap();
-        assert_eq!(
-            shared.get(&first_id, 100).unwrap(),
-            b"written by original"
-        );
+        assert_eq!(shared.get(&first_id, 100).unwrap(), b"written by original");
 
         shared.put(&second_id, b"written by clone", 100).unwrap();
         assert_eq!(store.get(&second_id, 100).unwrap(), b"written by clone");
