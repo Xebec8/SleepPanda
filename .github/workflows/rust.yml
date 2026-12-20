@@ -42,3 +42,14 @@ jobs:
         run: cmake -S native -B build-randomx-bench -DCMAKE_BUILD_TYPE=Release -DSLEEPPANDA_BUILD_BENCHMARKS=ON
       - name: Compile optional benchmark
         run: cmake --build build-randomx-bench --target randomx_dataset_bench --config Release --parallel 2
+
+  network-vectors:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Independently verify network and genesis vectors
+        run: python3 tools/verify_network_identity_vectors.py
