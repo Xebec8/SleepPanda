@@ -453,6 +453,17 @@ impl<E: PowEngine> NodeRuntime<E> {
             max_attempts,
         )
         .map_err(NodeRuntimeError::Mining)?;
+        let job = self.publish_mining_work_snapshot(&work, transactions)?;
+        Ok((work, job))
+    }
+
+    /// Publish a fully constructed work snapshot after all fallible preparation
+    /// (including optional wire encoding) has completed.
+    fn publish_mining_work_snapshot(
+        &mut self,
+        work: &MiningWork,
+        transactions: Vec<Transaction>,
+    ) -> Result<MiningJob, NodeRuntimeError> {
         self.mining_registry
             .publish(work.clone())
             .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
@@ -462,7 +473,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             work.pow_limit,
         );
         self.active_mining_transactions = transactions;
-        Ok((work, job))
+        Ok(job)
     }
 
     /// Build and publish a mining job, returning the bounded work frame
@@ -487,16 +498,20 @@ impl<E: PowEngine> NodeRuntime<E> {
                 crate::work_protocol::ProtocolError::InvalidAttemptBudget,
             ));
         }
-        let (work, job) = self.publish_mining_work(
+        let (work, transactions) = build_active_mempool_work(
+            &self.chainstate,
+            &self.mempool,
             payout_script,
             max_transaction_bytes,
             timestamp,
             adjusted_time,
             job_id,
             max_attempts,
-        )?;
+        )
+        .map_err(NodeRuntimeError::Mining)?;
         let frame =
             crate::work_protocol::encode_work(&work).map_err(NodeRuntimeError::WorkProtocol)?;
+        let job = self.publish_mining_work_snapshot(&work, transactions)?;
         Ok((frame, job))
     }
 
