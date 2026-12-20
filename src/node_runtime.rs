@@ -14,6 +14,7 @@ use crate::mining_service::{
     build_active_mempool_work_with_extra_nonce, AcceptedMinerBlock, MiningServiceError,
 };
 use crate::node_chainstate::NodeChainstate;
+use crate::p2p_address_book::PeerAddressBook;
 use crate::p2p_block_requests::{ExpiredBlockRequest, PendingBlockRequests};
 use crate::p2p_message::{
     PeerMessage, TransactionInventoryPayload, MAX_WIRE_TRANSACTION_INVENTORY_ENTRIES,
@@ -2092,6 +2093,41 @@ impl<E: PowEngine> NodeRuntime<E> {
         I: IntoIterator<Item = crate::p2p_peer::PeerConnection>,
     {
         self.peers.accept_inbound_batch(listener, connections)
+    }
+
+    /// Dial due addresses from the bounded retry book and record each outcome.
+    ///
+    /// The factory must create protocol state using this node's trusted network
+    /// identity and handshake policy. Discovery remains application-owned.
+    /// Existing connections are marked connected so they are not retried.
+    pub fn connect_due_outbound_addresses<F>(
+        &mut self,
+        address_book: &mut PeerAddressBook,
+        now: Instant,
+        timeout: Duration,
+        config: &crate::node_config::NodeConfig,
+        mut connection_for: F,
+    ) -> crate::p2p_runtime::OutboundConnectReport
+    where
+        F: FnMut(std::net::SocketAddr) -> crate::p2p_peer::PeerConnection,
+    {
+        let due = address_book.due_addresses(now, config.max_outbound_attempts);
+        let candidates = due
+            .iter()
+            .copied()
+            .map(|address| (address, connection_for(address)))
+            .collect::<Vec<_>>();
+        let report = self.connect_outbound_batch(candidates, timeout, config);
+        for (address, _) in &report.connected {
+            address_book.record_success(*address);
+        }
+        for (address, _) in &report.failed {
+            address_book.record_failure(*address, now);
+        }
+        for address in &report.skipped_duplicates {
+            address_book.record_success(*address);
+        }
+        report
     }
 
     /// Attempt one configured batch of outbound peers.
