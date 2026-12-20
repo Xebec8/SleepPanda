@@ -93,7 +93,14 @@ impl NodeWorkRegistry {
                 CandidateValidationError::StaleJob,
             ));
         }
-        if attempts != work.max_attempts {
+        // A nonce range can end before its attempt budget when it reaches
+        // u64::MAX. Require the exact number of nonce values available from
+        // this job's starting nonce, rather than always requiring the budget.
+        let available_nonces = u128::from(u64::MAX)
+            - u128::from(work.header.nonce)
+            + 1;
+        let expected_attempts = u128::from(work.max_attempts).min(available_nonces);
+        if u128::from(attempts) != expected_attempts {
             return Err(WorkRegistryError::InvalidExhaustionReport);
         }
         Ok(())
@@ -221,6 +228,17 @@ mod tests {
         assert_eq!(registry.validate_exhausted(7, 4), Ok(()));
         assert_eq!(
             registry.validate_exhausted(7, 3),
+            Err(WorkRegistryError::InvalidExhaustionReport)
+        );
+        // The final nonce may exhaust the u64 nonce space before the
+        // configured attempt budget is consumed.
+        let mut boundary_work = work(8);
+        boundary_work.header.nonce = u64::MAX - 1;
+        boundary_work.max_attempts = 4;
+        registry.publish(boundary_work).unwrap();
+        assert_eq!(registry.validate_exhausted(8, 2), Ok(()));
+        assert_eq!(
+            registry.validate_exhausted(8, 4),
             Err(WorkRegistryError::InvalidExhaustionReport)
         );
         assert_eq!(
