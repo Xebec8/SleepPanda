@@ -135,23 +135,6 @@ def verify(network: str) -> None:
         assert pow_profile["network_pow_limit"] == maximum_target
         assert pow_profile["target_policy"] == "maximum uint256 target; regtest only"
         assert manifest["genesis_header"]["target"] == maximum_target
-        expected_header = (
-            (1).to_bytes(4, "little")
-            + bytes(32)
-            + bytes.fromhex(expected_txid)
-            + GENESIS_TIMESTAMPS[network].to_bytes(8, "little")
-            + bytes.fromhex(maximum_target)
-            + (0).to_bytes(8, "little")
-        )
-        assert len(expected_header) == 116
-        genesis = manifest["genesis_header"]
-        assert genesis["nonce"] == 0
-        assert genesis["serialized_header"] == expected_header.hex()
-        assert genesis["randomx_digest"] == (
-            "f84c3a44f47d14c8e159fed3d42fe486ec9ea3d9e4026e67875443bb1d67ff3b"
-        )
-        assert genesis["block_id"] == genesis["randomx_digest"]
-        assert bytes.fromhex(genesis["randomx_digest"]) <= bytes.fromhex(maximum_target)
     else:
         assert pow_profile["target"] is None, network + ": benchmark target must remain unresolved"
         assert pow_profile["network_pow_limit"] is None, network + ": PoW limit must remain unresolved"
@@ -183,6 +166,26 @@ def verify(network: str) -> None:
     expected_txid = sha256(GENESIS_TXID_DOMAIN + unsigned).hex()
     assert tx["txid"] == expected_txid, network + ": genesis TxId mismatch"
     assert manifest["genesis_header"]["merkle_root"] == expected_txid, network + ": one-leaf Merkle root mismatch"
+
+    if network == "regtest":
+        maximum_target = "ff" * 32
+        expected_header = (
+            (1).to_bytes(4, "little")
+            + bytes(32)
+            + bytes.fromhex(expected_txid)
+            + GENESIS_TIMESTAMPS[network].to_bytes(8, "little")
+            + bytes.fromhex(maximum_target)
+            + (0).to_bytes(8, "little")
+        )
+        assert len(expected_header) == 116
+        genesis = manifest["genesis_header"]
+        assert genesis["nonce"] == 0
+        assert genesis["serialized_header"] == expected_header.hex()
+        assert genesis["randomx_digest"] == (
+            "f84c3a44f47d14c8e159fed3d42fe486ec9ea3d9e4026e67875443bb1d67ff3b"
+        )
+        assert genesis["block_id"] == genesis["randomx_digest"]
+        assert bytes.fromhex(genesis["randomx_digest"]) <= bytes.fromhex(maximum_target)
 
     expected_genesis_key = sha256(GENESIS_KEY_DOMAIN + bytes.fromhex(expected_network_id)).hex()
     assert len(bytes.fromhex(expected_genesis_key)) == 32
