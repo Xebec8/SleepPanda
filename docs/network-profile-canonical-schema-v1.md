@@ -126,3 +126,6 @@ A profile fingerprint must commit to every consensus-critical value, not only th
 This audit is a schema completeness checklist, not an assertion that all values are finalized. Some of these values are approved in the design spec, some are numeric launch gates, and some have required independent vectors. The canonical schema must distinguish fixed approved values from unresolved values; any unresolved consensus field blocks production loading and fingerprint generation for production use.
 
 A revised schema should define nested ordered objects for these rule groups, then add a coverage table mapping each normative consensus-spec paragraph to one canonical profile field or an explicit schema constant. Approval should be sought only after that mapping is complete and reviewed.
+
+
+The section-by-section crosswalk is maintained in `network-profile-consensus-coverage-v1.md`. The crosswalk is a review aid and does not approve the expanded schema.
