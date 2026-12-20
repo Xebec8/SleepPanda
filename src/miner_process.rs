@@ -431,7 +431,7 @@ mod tests {
     fn persistent_reader_delivers_consecutive_bounded_frames() {
         let first = exhaustion_frame();
         let mut second = exhaustion_frame();
-        second[10..18].copy_from_slice(&10u64.to_le_bytes());
+        second[11..19].copy_from_slice(&10u64.to_le_bytes());
         let mut stream = first.clone();
         stream.extend_from_slice(&second);
         let mut input = stream.as_slice();
