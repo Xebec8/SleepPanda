@@ -99,9 +99,15 @@ impl BlockStore {
         Ok(lock)
     }
 
-    pub fn open(directory: impl AsRef<Path>) -> Result<Self, BlockStoreIoError> {
-        fs::create_dir_all(directory.as_ref())?;
-        if !directory.as_ref().is_dir() {
+    /// Open an existing block-store directory without creating it.
+    ///
+    /// Startup code should use this after validating trusted network/profile
+    /// metadata when it must refuse missing storage rather than implicitly
+    /// creating a new directory. This constructor performs no writes; methods
+    /// that acquire locks or persist blocks retain their normal write behavior.
+    pub fn open_existing(directory: impl AsRef<Path>) -> Result<Self, BlockStoreIoError> {
+        let metadata = fs::metadata(directory.as_ref())?;
+        if !metadata.is_dir() {
             return Err(io::Error::new(
                 io::ErrorKind::NotADirectory,
                 "block store path is not a directory",
@@ -111,6 +117,15 @@ impl BlockStore {
         Ok(Self {
             directory: directory.as_ref().to_path_buf(),
         })
+    }
+
+    /// Open a block-store directory, creating it if it does not yet exist.
+    ///
+    /// Use only after startup has validated the trusted network/profile
+    /// configuration and decided that creating fresh storage is permitted.
+    pub fn open(directory: impl AsRef<Path>) -> Result<Self, BlockStoreIoError> {
+        fs::create_dir_all(directory.as_ref())?;
+        Self::open_existing(directory)
     }
 
     /// Insert validated serialized block bytes. Returns false for an identical existing record.
@@ -815,6 +830,36 @@ mod tests {
             decode_frame(&trailing, &id, 100),
             Err(BlockStoreError::TrailingBytes)
         );
+    }
+
+    #[test]
+    fn open_existing_does_not_create_missing_directory() {
+        let path = directory();
+        assert!(!path.exists());
+        assert!(matches!(
+            BlockStore::open_existing(&path),
+            Err(BlockStoreIoError::Io(error)) if error.kind() == io::ErrorKind::NotFound
+        ));
+        assert!(!path.exists());
+
+        fs::create_dir_all(&path).unwrap();
+        let store = BlockStore::open_existing(&path).unwrap();
+        assert!(store.list_block_ids().unwrap().is_empty());
+        assert!(!path.join(".store.lock").exists());
+        drop(store);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn open_existing_rejects_regular_file_without_mutation() {
+        let path = directory();
+        fs::write(&path, b"not a directory").unwrap();
+        assert!(matches!(
+            BlockStore::open_existing(&path),
+            Err(BlockStoreIoError::Io(error)) if error.kind() == io::ErrorKind::NotADirectory
+        ));
+        assert_eq!(fs::read(&path).unwrap(), b"not a directory");
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
