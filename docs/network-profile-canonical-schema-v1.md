@@ -129,3 +129,103 @@ A revised schema should define nested ordered objects for these rule groups, the
 
 
 The section-by-section crosswalk is maintained in `network-profile-consensus-coverage-v1.md`. The crosswalk is a review aid and does not approve the expanded schema.
+
+## Expanded ordered consensus object (proposal v2)
+
+**Draft only:** the following ordered shape is a concrete schema proposal, not owner-approved or implemented. Nested objects emit compactly in exactly the listed order. Types are unsigned integers unless specified. Draft files may retain nulls for unresolved numeric values; production profiles may not.
+
+### consensus (expanded order)
+
+1. header:
+   - version: u32, 1
+   - serialized_length_bytes: u32, 116
+   - field_encoding: fixed identifier header-fields-v1-le-target-be
+   - block_identifier: fixed identifier randomx-header-digest-v1
+   - pow_digest_byte_order: fixed identifier unsigned-big-endian-v1
+2. proof_of_work:
+   - algorithm: fixed identifier randomx-v2.0.1
+   - upstream_commit: approved lowercase commit hex
+   - header_input: canonical-116-byte-header-v1
+   - genesis_key_derivation: sha256-network-signing-id-v1
+   - ordinary_key_schedule object ordered as epoch_length_blocks (u32, 2048), activation_lag_blocks (u32, 64), key (scheduled-ancestor-block-id-v1), branch_selection (candidate-parent-branch-v1), preactivation_key (genesis-derived-key-v1)
+   - execution_modes: light-full-byte-identical-v1
+   - failure_policy: validation-error-no-fallback-v1
+   - target_comparison: digest-le-target-unsigned-be-v1
+   - initial_target: 32-byte hex; unresolved mainnet/testnet, all-ff regtest
+   - network_pow_limit: 32-byte hex; unresolved mainnet/testnet, all-ff regtest
+   - target_policy: benchmark-60s-v1 (mainnet/testnet), max-uint256-v1 (regtest)
+   - genesis_nonce_search: ascending-u64-first-match-no-wrap-v1
+3. difficulty:
+   - retarget_interval_blocks: u32, 2016
+   - target_spacing_seconds: u32, 60
+   - target_timespan_seconds: u32, 120960
+   - clamp_min_seconds: u32, 30240
+   - clamp_max_seconds: u32, 483840
+   - first_retarget_height: u64, 2016
+   - sampled_parent_height: fixed identifier candidate-height-minus-one-v1
+   - sampled_ancestor_height: fixed identifier boundary-minus-interval-v1 (first boundary samples height 0)
+   - arithmetic: integer-floor-multiply-divide-v1
+   - zero_result: reject-v1
+   - early_history: no-early-retarget-v1
+   - missing_history: reject-missing-ancestor-v1
+   - branch_selection: candidate-parent-branch-v1
+   - sample_timestamp_order: adjacent-nondecreasing-v1
+4. timestamps:
+   - median_time_past_window_blocks: u32, 11
+   - median_comparison: candidate-strictly-greater-v1
+   - future_time_allowance_seconds: u32, 7200
+   - ancestry: candidate-parent-branch-v1
+5. transactions:
+   - txid_domain: txid-domain-v1
+   - authid_domain: authid-domain-v1
+   - pubkey_hash_domain: pubkeyhash-domain-v1
+   - merkle_rule: merkle-node-domain-odd-duplicate-single-leaf-v1
+   - ordinary_version: u32, 1
+   - lock_time: u32, 0
+   - sequence: u32, 4294967295
+   - reserved_null_outpoint: coinbase-only-v1
+   - same_block_dependencies: earlier-transaction-outputs-only-v1
+   - duplicate_inputs: reject-v1
+   - spend_template: single-ed25519-v1
+   - signature_message: network-bound-sighash-all-v1
+   - unknown_scripts: fail-closed-v1
+6. coinbase:
+   - position: u32, 0
+   - input_count: u32, 1
+   - unlocking_data: empty-v1
+   - maturity_blocks: u32, 100
+   - extra_nonce_output_index: u32, 1
+   - extra_nonce_initial_value: u64, 0
+   - extra_nonce_script: op-return-spnd-cbextra-v1-u64le
+   - utxo_accounting: commitment-output-unspendable-excluded-v1
+   - rollover: checked-u64-after-header-nonce-exhaustion-retire-job-v1
+   - genesis_exception: single-zero-value-op-return-output-v1
+7. issuance:
+   - atomic_units_per_coin: u64, 100000000
+   - initial_subsidy_atomic_units: u64, 5000000000
+   - initial_tranche_atomic_units: u64, 300000000000000
+   - later_subsidy_atomic_units: u64, 100000000
+   - lifetime_cap_atomic_units: u64, 2200000000000000
+   - truncation: remaining-cap-exact-v1
+   - genesis_issuance: zero-v1
+   - first_subsidy_height: u64, 1
+   - fees: transferred-value-not-new-issuance-v1
+   - reward_limit: subsidy-plus-valid-fees-v1
+8. fork_choice:
+   - work_formula: target-derived-integer-work-v1 (must be checked against the exact normative spec/source formula before approval)
+   - cumulative_work: checked-exact-sum-no-wrap-v1
+   - candidate_validity: contextual-validity-required-v1
+   - equal_work_tiebreak: local-policy-non-consensus-v1; excluded from shared consensus semantics
+9. resource_limits:
+   - max_block_bytes, max_transaction_bytes, max_transactions_per_block, max_inputs_per_transaction, max_outputs_per_transaction, max_locking_script_bytes, max_unlocking_data_bytes, max_coinbase_transaction_bytes: unsigned integers; benchmark-dependent values unresolved except ordinary v1 script bounds 48 and 64 bytes respectively.
+10. activation:
+   - v1_activation: genesis-v1
+   - future_deployments: network-specific-fixed-height-reviewed-v1
+   - transition_branch: candidate-parent-branch-v1
+   - unknown_versions: reject-v1
+   - peer_rule_selection: local-consensus-only-v1
+   - storage_binding: profile-fingerprint-and-schema-refusal-no-v1-migration
+
+### Qualification
+
+This ordered shape makes proposed field names and identifiers concrete for review. Some identifiers remain candidates; the fork-choice work formula especially requires verification against the exact normative rule. The schema also requires reconciliation with genesis manifest layout and fingerprint proposal. This draft implies no approval, fingerprint generation, manifest rewrite, production loader, tests, or benchmarks.
