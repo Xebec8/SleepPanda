@@ -277,7 +277,10 @@ mod tests {
             lock_time: 0,
         };
         let expected = "01000000010000000000000000000000000000000000000000000000000000000000000000000000ffffffff00000000ffffffff010000000000000000000000010000006a00000000";
-        assert_eq!(hex(&serialize_full_transaction(&genesis, LIMITS).unwrap()), expected);
+        assert_eq!(
+            hex(&serialize_full_transaction(&genesis, LIMITS).unwrap()),
+            expected
+        );
         assert_eq!(
             hex(&transaction_id(&genesis, LIMITS).unwrap()),
             "8250667ee4386f8fdab1c4aeb2042bcae03a76834c5fc51d858b6a812a5aed3e"
