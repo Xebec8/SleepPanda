@@ -77,6 +77,9 @@ def validate(report: dict) -> tuple[int, int, Fraction]:
     rate = median_fraction(samples)
     target = target_for_rate(rate)
     require(target > 0, "calculated target is zero; calibration is invalid")
+    pow_limit_policy = report["network_pow_limit_policy"]
+    require(isinstance(pow_limit_policy, str) and pow_limit_policy.strip(),
+            "network_pow_limit_policy must document the selected consensus policy")
     pow_limit_hex = report["network_pow_limit_hex"]
     require(
         isinstance(pow_limit_hex, str)
