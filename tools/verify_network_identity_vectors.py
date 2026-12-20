@@ -36,12 +36,7 @@ EXPECTED_UNRESOLVED = {
         "genesis_header.block_id",
         "consensus.proof_of_work.network_pow_limit (mainnet/testnet only)",
     ],
-    "regtest": [
-        "genesis_header.nonce",
-        "genesis_header.serialized_header",
-        "genesis_header.randomx_digest",
-        "genesis_header.block_id",
-    ],
+    "regtest": [],
 }
 ZERO32 = bytes(32)
 GENESIS_TXID_DOMAIN = b"SleepPanda/TxId/v1\0"
@@ -140,6 +135,23 @@ def verify(network: str) -> None:
         assert pow_profile["network_pow_limit"] == maximum_target
         assert pow_profile["target_policy"] == "maximum uint256 target; regtest only"
         assert manifest["genesis_header"]["target"] == maximum_target
+        expected_header = (
+            (1).to_bytes(4, "little")
+            + bytes(32)
+            + bytes.fromhex(expected_txid)
+            + GENESIS_TIMESTAMPS[network].to_bytes(8, "little")
+            + bytes.fromhex(maximum_target)
+            + (0).to_bytes(8, "little")
+        )
+        assert len(expected_header) == 116
+        genesis = manifest["genesis_header"]
+        assert genesis["nonce"] == 0
+        assert genesis["serialized_header"] == expected_header.hex()
+        assert genesis["randomx_digest"] == (
+            "f84c3a44f47d14c8e159fed3d42fe486ec9ea3d9e4026e67875443bb1d67ff3b"
+        )
+        assert genesis["block_id"] == genesis["randomx_digest"]
+        assert bytes.fromhex(genesis["randomx_digest"]) <= bytes.fromhex(maximum_target)
     else:
         assert pow_profile["target"] is None, network + ": benchmark target must remain unresolved"
         assert pow_profile["network_pow_limit"] is None, network + ": PoW limit must remain unresolved"
