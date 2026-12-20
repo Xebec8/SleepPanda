@@ -249,6 +249,7 @@ mod tests {
         let store = BlockStore::open(root.join("blocks")).unwrap();
         let journal = root.join("chainstate.wal");
         let (block, _) = fixture();
+        let engine = crate::randomx::RandomXEngine::new(&EXPECTED_GENESIS_KEY).unwrap();
         store
             .put_block(
                 &EXPECTED_BLOCK_ID,
@@ -298,10 +299,10 @@ mod tests {
                 block_store_recovery_limits: BlockStoreRecoveryLimits::default(),
             },
             &UtxoSet::new(),
-            &ExpectedVectorEngine,
+            &engine,
             GENESIS_TIMESTAMP,
             |id, block, transactions, utxos| {
-                validate_regtest_genesis(id, block, transactions, utxos, &ExpectedVectorEngine)
+                validate_regtest_genesis(id, block, transactions, utxos, &engine)
                     .map_err(|error| format!("{error:?}"))
             },
         )
