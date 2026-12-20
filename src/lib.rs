@@ -20,6 +20,7 @@ pub mod chainwork;
 pub mod coinbase_builder;
 pub mod coinbase_maturity;
 pub mod difficulty;
+pub mod genesis_validation;
 pub mod header;
 pub mod mempool;
 pub mod merkle;
