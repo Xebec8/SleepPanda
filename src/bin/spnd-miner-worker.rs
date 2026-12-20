@@ -7,13 +7,14 @@
 //! consensus-authoritative; the receiving node must independently validate
 //! every candidate and full block.
 
-use sleeppanda_consensus::miner::{mine_nonce_range, MinedHeader};
+use sleeppanda_consensus::miner::{mine_nonce_range_cancellable, MinedHeader, MiningBatchOutcome};
 use sleeppanda_consensus::randomx::RandomXEngine;
 use sleeppanda_consensus::work_protocol::{
     decode_work, encode_worker_result, CandidateBlock, WorkerResult,
 };
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
+use std::sync::atomic::AtomicBool;
 
 const MAX_WORK_FRAME_BYTES: u64 = 10 + 256;
 
@@ -42,16 +43,17 @@ fn run() -> Result<(), String> {
     }
     .map_err(|error| format!("RandomX initialization failed: {error:?}"))?;
 
-    match mine_nonce_range(
+    match mine_nonce_range_cancellable(
         &engine,
         &work.key,
         &work.header,
         &work.pow_limit,
         work.max_attempts,
+        &AtomicBool::new(false),
     )
     .map_err(|error| format!("RandomX hashing failed: {error:?}"))?
     {
-        Some(MinedHeader { header, digest, .. }) => {
+        MiningBatchOutcome::Found(MinedHeader { header, digest, .. }) => {
             let result = WorkerResult::Candidate(CandidateBlock {
                 job_id: work.job_id,
                 header,
@@ -59,10 +61,15 @@ fn run() -> Result<(), String> {
             });
             write_result_frame(&result)
         }
-        None => write_result_frame(&WorkerResult::Exhausted {
-            job_id: work.job_id,
-            attempts: work.max_attempts,
-        }),
+        MiningBatchOutcome::Exhausted { hashes_attempted } => {
+            write_result_frame(&WorkerResult::Exhausted {
+                job_id: work.job_id,
+                attempts: hashes_attempted,
+            })
+        }
+        MiningBatchOutcome::Cancelled { .. } => {
+            Err("one-shot miner was unexpectedly cancelled".into())
+        }
     }
 }
 
@@ -119,24 +126,30 @@ fn run_persistent(fast: bool) -> Result<(), String> {
         }
 
         let (_, engine) = cached_engine.as_ref().expect("engine initialized above");
-        let result = match mine_nonce_range(
+        let result = match mine_nonce_range_cancellable(
             engine,
             &work.key,
             &work.header,
             &work.pow_limit,
             work.max_attempts,
+            &AtomicBool::new(false),
         )
         .map_err(|error| format!("RandomX hashing failed: {error:?}"))?
         {
-            Some(MinedHeader { header, digest, .. }) => WorkerResult::Candidate(CandidateBlock {
+            MiningBatchOutcome::Found(MinedHeader { header, digest, .. }) => {
+                WorkerResult::Candidate(CandidateBlock {
+                    job_id: work.job_id,
+                    header,
+                    digest,
+                })
+            }
+            MiningBatchOutcome::Exhausted { hashes_attempted } => WorkerResult::Exhausted {
                 job_id: work.job_id,
-                header,
-                digest,
-            }),
-            None => WorkerResult::Exhausted {
-                job_id: work.job_id,
-                attempts: work.max_attempts,
+                attempts: hashes_attempted,
             },
+            MiningBatchOutcome::Cancelled { .. } => {
+                return Err("persistent miner job was unexpectedly cancelled".into())
+            }
         };
         write_result_frame(&result)?;
     }
