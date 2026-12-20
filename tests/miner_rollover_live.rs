@@ -113,7 +113,8 @@ fn runtime_fixture(root: &Path) -> NodeRuntime<RandomXEngine> {
                 sleeppanda_consensus::utxo::BlockUndo::default(),
             ))
         },
-    ).unwrap();
+    )
+    .unwrap();
     let mempool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
     let peers = PeerTcpRuntime::new(7, 2, 256, 256).unwrap();
     NodeRuntime::new(
