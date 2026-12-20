@@ -2007,11 +2007,8 @@ impl<E: PowEngine> NodeRuntime<E> {
     where
         I: IntoIterator<Item = (std::net::SocketAddr, crate::p2p_peer::PeerConnection)>,
     {
-        self.peers.connect_outbound_batch(
-            candidates,
-            timeout,
-            config.max_outbound_attempts,
-        )
+        self.peers
+            .connect_outbound_batch(candidates, timeout, config.max_outbound_attempts)
     }
 
     /// Establish and register one outbound TCP peer with a bounded connect timeout.
