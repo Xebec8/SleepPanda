@@ -151,6 +151,9 @@ pub fn encode_worker_result(result: &WorkerResult) -> Result<Vec<u8>, ProtocolEr
     let mut payload = Vec::with_capacity(1 + 8 + BLOCK_HEADER_SIZE + 32);
     match result {
         WorkerResult::Exhausted { job_id, attempts } => {
+            if *attempts == 0 {
+                return Err(ProtocolError::InvalidAttemptBudget);
+            }
             payload.push(0);
             payload.extend_from_slice(&job_id.to_le_bytes());
             payload.extend_from_slice(&attempts.to_le_bytes());
@@ -170,10 +173,16 @@ pub fn decode_worker_result(input: &[u8]) -> Result<WorkerResult, ProtocolError>
     let (kind, payload) = unframe(input)?;
     if kind != KIND_WORKER_RESULT { return Err(ProtocolError::UnknownMessageKind); }
     match payload.first().copied() {
-        Some(0) if payload.len() == 17 => Ok(WorkerResult::Exhausted {
-            job_id: u64::from_le_bytes(payload[1..9].try_into().expect("fixed job id")),
-            attempts: u64::from_le_bytes(payload[9..17].try_into().expect("fixed attempts")),
-        }),
+        Some(0) if payload.len() == 17 => {
+            let attempts = u64::from_le_bytes(payload[9..17].try_into().expect("fixed attempts"));
+            if attempts == 0 {
+                return Err(ProtocolError::InvalidAttemptBudget);
+            }
+            Ok(WorkerResult::Exhausted {
+                job_id: u64::from_le_bytes(payload[1..9].try_into().expect("fixed job id")),
+                attempts,
+            })
+        },
         Some(1) if payload.len() == 1 + 8 + BLOCK_HEADER_SIZE + 32 => {
             let candidate_payload = &payload[1..];
             let candidate_frame = frame(KIND_CANDIDATE, candidate_payload)?;
@@ -228,6 +237,17 @@ mod tests {
         for outcome in outcomes {
             assert_eq!(decode_worker_result(&encode_worker_result(&outcome).unwrap()), Ok(outcome));
         }
+    }
+
+    #[test]
+    fn worker_result_rejects_zero_exhaustion_budget() {
+        assert_eq!(
+            encode_worker_result(&WorkerResult::Exhausted { job_id: 1, attempts: 0 }),
+            Err(ProtocolError::InvalidAttemptBudget)
+        );
+        let mut bytes = encode_worker_result(&WorkerResult::Exhausted { job_id: 1, attempts: 1 }).unwrap();
+        bytes[19..27].copy_from_slice(&0u64.to_le_bytes());
+        assert_eq!(decode_worker_result(&bytes), Err(ProtocolError::InvalidAttemptBudget));
     }
 
     #[test]
