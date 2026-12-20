@@ -66,11 +66,14 @@ impl PeerAddressBook {
         if self.entries.len() >= self.capacity {
             return Err(PeerAddressBookError::CapacityReached);
         }
-        self.entries.insert(address, AddressState {
-            failures: 0,
-            next_attempt: now,
-            connected: false,
-        });
+        self.entries.insert(
+            address,
+            AddressState {
+                failures: 0,
+                next_attempt: now,
+                connected: false,
+            },
+        );
         Ok(true)
     }
 
@@ -92,12 +95,11 @@ impl PeerAddressBook {
         state.connected = false;
         state.failures = state.failures.saturating_add(1);
         let exponent = state.failures.saturating_sub(1).min(31);
-        let delay = self.base_retry_delay
+        let delay = self
+            .base_retry_delay
             .saturating_mul(1u32 << exponent)
             .min(self.max_retry_delay);
-        state.next_attempt = now
-            .checked_add(delay)
-            .unwrap_or(now);
+        state.next_attempt = now.checked_add(delay).unwrap_or(now);
         true
     }
 
@@ -117,7 +119,8 @@ impl PeerAddressBook {
             return false;
         };
         state.connected = false;
-        state.next_attempt = now.checked_add(self.base_retry_delay)
+        state.next_attempt = now
+            .checked_add(self.base_retry_delay)
             .unwrap_or(now + self.max_retry_delay);
         true
     }
@@ -163,7 +166,8 @@ mod tests {
     #[test]
     fn insertion_is_idempotent_and_capacity_is_bounded() {
         let now = Instant::now();
-        let mut book = PeerAddressBook::new(1, Duration::from_secs(1), Duration::from_secs(8)).unwrap();
+        let mut book =
+            PeerAddressBook::new(1, Duration::from_secs(1), Duration::from_secs(8)).unwrap();
         assert_eq!(book.insert(address(1), now), Ok(true));
         assert_eq!(book.insert(address(1), now), Ok(false));
         assert_eq!(
@@ -221,7 +225,8 @@ mod tests {
 
     #[test]
     fn unknown_addresses_do_not_change_book() {
-        let mut book = PeerAddressBook::new(1, Duration::from_secs(1), Duration::from_secs(4)).unwrap();
+        let mut book =
+            PeerAddressBook::new(1, Duration::from_secs(1), Duration::from_secs(4)).unwrap();
         let now = Instant::now();
         assert!(!book.record_failure(address(9), now));
         assert!(!book.record_success(address(9)));
