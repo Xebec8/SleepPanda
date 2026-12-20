@@ -61,6 +61,7 @@ class CalibrationToolTests(unittest.TestCase):
             },
             "repository_commit": "a" * 40,
             "randomx_commit": RANDOMX_COMMIT,
+            "network_pow_limit_hex": "ff" * 32,
             "benchmark": {
                 "mode": "full-memory",
                 "worker_count": 16,
@@ -90,8 +91,9 @@ class CalibrationToolTests(unittest.TestCase):
             },
             "approval": {"independent_reviewer": "reviewer-1", "approved": True},
         }
-        target, rate = validate(report)
+        target, pow_limit, rate = validate(report)
         self.assertGreater(target, 0)
+        self.assertEqual(pow_limit, (1 << 256) - 1)
         self.assertEqual(rate, Fraction(1000, 1))
 
     def test_inconsistent_block_limit_is_rejected(self):
