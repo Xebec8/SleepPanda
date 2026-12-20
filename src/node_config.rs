@@ -509,7 +509,7 @@ mod tests {
         ));
         std::fs::write(
             &path,
-            "listen=127.0.0.1:19000\\nmax_peers=12\\npoll_ms=40\\nmax_outbound=3\\n",
+            "listen=127.0.0.1:19000\nmax_peers=12\npoll_ms=40\nmax_outbound=3\n",
         )
         .unwrap();
 
@@ -536,7 +536,7 @@ mod tests {
             "sleeppanda-node-config-duplicate-{}.conf",
             std::process::id()
         ));
-        std::fs::write(&path, "max_peers=16\\nmax_outbound=4\\n").unwrap();
+        std::fs::write(&path, "max_peers=16\nmax_outbound=4\n").unwrap();
 
         let result = NodeConfig::from_process_args([
             "--config".to_owned(),
