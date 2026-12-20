@@ -159,8 +159,11 @@ def validate(report: dict) -> tuple[int, int, Fraction]:
             "combined worst-case p95 latency exceeds operational budget")
 
     approval = report["approval"]
+    require(approval["owner"].strip(), "project owner identity is missing")
+    require(approval["owner_approved"] is True, "project owner has not approved the selected values")
     require(approval["independent_reviewer"].strip(), "independent reviewer sign-off is missing")
-    require(approval["approved"] is True, "report has not been explicitly approved")
+    require(approval["independent_review_approved"] is True, "independent reviewer has not approved the evidence")
+    require(approval["approved"] is True, "calibration report has not been explicitly approved")
     return target, network_pow_limit, rate
 
 
