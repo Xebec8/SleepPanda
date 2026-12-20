@@ -229,3 +229,6 @@ The section-by-section crosswalk is maintained in `network-profile-consensus-cov
 ### Qualification
 
 This ordered shape makes proposed field names and identifiers concrete for review. Some identifiers remain candidates; the fork-choice work formula especially requires verification against the exact normative rule. The schema also requires reconciliation with genesis manifest layout and fingerprint proposal. This draft implies no approval, fingerprint generation, manifest rewrite, production loader, tests, or benchmarks.
+
+
+The manifest-by-manifest reconciliation is documented in `network-profile-schema-manifest-reconciliation-v1.md`; it records field mappings, absent consensus groups, and unresolved canonical preimage choices. This is review material, not approval.
