@@ -8,7 +8,7 @@
 
 use std::io::{self, Read, Write};
 use std::path::Path;
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
@@ -18,6 +18,7 @@ const MAX_WORKER_FRAME_SIZE: usize = FRAME_HEADER_SIZE + 256;
 struct ActiveWorker {
     child: Child,
     output: Receiver<Result<Vec<u8>, String>>,
+    pending_output: Option<Result<Vec<u8>, String>>,
 }
 
 /// Result of polling the currently active worker.
@@ -86,7 +87,7 @@ impl MinerProcessSupervisor {
                 let _ = sender.send(result);
             })?;
 
-        self.active = Some(ActiveWorker { child, output });
+        self.active = Some(ActiveWorker { child, output, pending_output: None });
         Ok(())
     }
 
@@ -100,44 +101,34 @@ impl MinerProcessSupervisor {
             return WorkerPoll::Failed("no miner worker is active".into());
         };
 
-        match active.output.try_recv() {
-            Ok(output) => {
+        if active.pending_output.is_none() {
+            match active.output.try_recv() {
+                Ok(output) => active.pending_output = Some(output),
+                Err(TryRecvError::Disconnected) => {
+                    let _ = self.active.take();
+                    return WorkerPoll::Failed("miner worker output thread stopped".into());
+                }
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+
+        match active.child.try_wait() {
+            Ok(Some(status)) => {
                 let mut active = self.active.take().expect("active worker exists");
-                let status = active.child.wait();
-                match (output, status) {
-                    (Ok(frame), Ok(status)) if status.success() => WorkerPoll::Result(frame),
-                    (Ok(_), Ok(status)) => {
+                let output = active.pending_output.take().or_else(|| active.output.recv().ok());
+                match (output, status.success()) {
+                    (Some(Ok(frame)), true) => WorkerPoll::Result(frame),
+                    (Some(Ok(_)), false) => {
                         WorkerPoll::Failed(format!("miner worker exited with {status}"))
                     }
-                    (Err(error), _) => WorkerPoll::Failed(error),
-                    (_, Err(error)) => {
-                        WorkerPoll::Failed(format!("could not reap miner worker: {error}"))
-                    }
+                    (Some(Err(error)), _) => WorkerPoll::Failed(error),
+                    (None, _) => WorkerPoll::Failed(format!(
+                        "miner worker exited with {status} and produced no result"
+                    )),
                 }
             }
-            Err(TryRecvError::Disconnected) => {
-                let _ = self.active.take();
-                WorkerPoll::Failed("miner worker output thread stopped".into())
-            }
-            Err(TryRecvError::Empty) => match active.child.try_wait() {
-                Ok(Some(status)) => {
-                    let active = self.active.take().expect("active worker exists");
-                    match active.output.recv() {
-                        Ok(Ok(_)) if status.success() => {
-                            WorkerPoll::Failed("miner worker output was already consumed".into())
-                        }
-                        Ok(Ok(_)) => {
-                            WorkerPoll::Failed(format!("miner worker exited with {status}"))
-                        }
-                        Ok(Err(error)) => WorkerPoll::Failed(error),
-                        Err(_) => WorkerPoll::Failed(format!(
-                            "miner worker exited with {status} and produced no result"
-                        )),
-                    }
-                }
-                Ok(None) => WorkerPoll::Running,
-                Err(error) => WorkerPoll::Failed(format!("could not inspect miner worker: {error}")),
-            },
+            Ok(None) => WorkerPoll::Running,
+            Err(error) => WorkerPoll::Failed(format!("could not inspect miner worker: {error}")),
         }
     }
 
@@ -203,7 +194,6 @@ fn read_bounded_worker_result<R: Read>(input: &mut R) -> Result<Vec<u8>, String>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::header::BlockHeader;
     use crate::work_protocol::{encode_worker_result, WorkerResult};
 
     fn exhaustion_frame() -> Vec<u8> {
