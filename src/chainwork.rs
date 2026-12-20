@@ -285,7 +285,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn best_work_tip_scans_all_leaves_and_retains_active_on_equal_work() {
         let mut index = BranchBlockIndex::new();
         index.insert_genesis(block(1, 0, 0, [0xff; 32])).unwrap();
@@ -313,6 +312,7 @@ mod tests {
         );
     }
 
+    #[test]
     fn checked_sum_detects_320_bit_overflow() {
         let max = [u64::MAX; 5];
         assert_eq!(
