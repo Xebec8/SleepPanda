@@ -67,7 +67,7 @@ The exact-arithmetic calculator is:
 python3 tools/calculate_pow_target.py <measured_hashes_per_second>
 ```
 
-It prints a 32-byte big-endian target. The same value is the initial network PoW limit unless a separately approved policy explicitly defines a stricter limit. No result becomes a consensus value until raw benchmark evidence and independent review are approved.
+It prints the calibrated initial target as a 32-byte big-endian value. The network PoW limit is a separate consensus parameter: it must be nonzero and greater than or equal to the initial target, and its numeric value/policy must be supplied and independently approved rather than inferred by the calculator. No result becomes a consensus value until raw benchmark evidence and independent review are approved.
 
 The deterministic genesis generator is:
 
@@ -103,7 +103,7 @@ Before a calibration report is considered reviewable, run:
 python3 tools/validate_consensus_calibration.py calibration-report.json
 ```
 
-The JSON report must include the exact reference-machine identity and topology, full repository and RandomX commits, at least five full-memory hashrate samples, the selected worker count, all six variable limit candidates, at-limit and over-limit workload evidence for each limit, aggregate RSS and p95 latency budgets, and independent reviewer approval. The validator checks arithmetic feasibility between block, transaction, count, input/output, and coinbase limits; it rejects fixture values without measured evidence. It prints a target proposal from the median hashrate but never writes manifests or treats a report as approved by itself.
+The JSON report must include the exact reference-machine identity and topology, full repository and RandomX commits, at least five full-memory hashrate samples, the selected worker count, an explicit 32-byte `network_pow_limit_hex` candidate (checked separately against the calculated initial target), all six variable limit candidates, at-limit and over-limit workload evidence for each limit, aggregate RSS and p95 latency budgets, and independent reviewer approval. The validator checks arithmetic feasibility between block, transaction, count, input/output, and coinbase limits; it rejects fixture values without measured evidence. It prints a target proposal from the median hashrate but never writes manifests or treats a report as approved by itself.
 
 The six variable limits are exactly: maximum block bytes, maximum transaction bytes, maximum transactions per block, maximum inputs per transaction, maximum outputs per transaction, and maximum serialized coinbase transaction bytes. The ordinary 48-byte locking script, 64-byte unlocking signature, and empty coinbase unlocking data are fixed v1 rules, not three more tunable limits.
 
