@@ -17,7 +17,7 @@ use sleeppanda_consensus::transaction::{Transaction, TxOutput};
 use sleeppanda_consensus::transaction_hash::TransactionEncodingLimits;
 use sleeppanda_consensus::utxo::UtxoSet;
 use sleeppanda_consensus::utxo_store::ChainstateJournal;
-use sleeppanda_consensus::work_protocol::{decode_work, encode_work, encode_worker_result, WorkerResult};
+use sleeppanda_consensus::work_protocol::{encode_worker_result, WorkerResult};
 
 struct AcceptAll;
 impl PowEngine for AcceptAll {
@@ -113,16 +113,15 @@ fn live_persistent_worker_rolls_over_to_fresh_coinbase_work() {
     ));
     std::fs::create_dir_all(&root).unwrap();
     let mut runtime = runtime_fixture(&root);
-    let (initial_frame, _) = runtime.publish_mining_work_frame(
-        vec![0x51], 100_000, 1_700_000_001, 1_700_000_100, 10, 1,
+    // Start at the final nonce so a single real worker attempt exhausts
+    // the complete nonce space represented by the node-owned work snapshot.
+    let (initial_frame, _) = runtime.publish_mining_work_frame_at_nonce(
+        vec![0x51], 100_000, 1_700_000_001, 1_700_000_100, 10, u64::MAX, 1,
     ).unwrap();
-
-    // Force the real worker to exhaust this single-attempt batch while retaining
-    // the node-published job identity and rollover policy.
-    let mut exhausted_work = decode_work(&initial_frame).unwrap();
+    let mut exhausted_frame = initial_frame;
+    let mut exhausted_work = sleeppanda_consensus::work_protocol::decode_work(&exhausted_frame).unwrap();
     exhausted_work.header.target = [0; 32];
-    exhausted_work.header.nonce = u64::MAX;
-    let exhausted_frame = encode_work(&exhausted_work).unwrap();
+    exhausted_frame = sleeppanda_consensus::work_protocol::encode_work(&exhausted_work).unwrap();
     let worker = Path::new(env!("CARGO_BIN_EXE_spnd-miner-worker"));
     runtime.start_external_miner_persistent(worker, &exhausted_frame, false).unwrap();
 
