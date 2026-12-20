@@ -141,8 +141,16 @@ pub fn validate_regtest_genesis<E: PowEngine>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::block::BlockEncodingLimits;
+    use crate::block_store::{BlockStore, BlockStoreRecoveryLimits};
+    use crate::block_validation::BlockValidationParams;
+    use crate::chainstate_transition::ChainTip;
     use crate::header::BlockHeader;
+    use crate::node_chainstate::{NodeChainstate, NodeChainstateConfig};
     use crate::transaction::{OutPoint, TxInput, TxOutput};
+    use crate::transaction_hash::TransactionEncodingLimits;
+    use crate::utxo_store::ChainstateJournal;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     struct ExpectedVectorEngine;
     impl PowEngine for ExpectedVectorEngine {
@@ -227,6 +235,84 @@ mod tests {
             &ExpectedVectorEngine,
         );
         assert_eq!(result, Err(RegtestGenesisError::WrongBlockId));
+    }
+
+
+    #[test]
+    fn exact_genesis_validator_is_used_by_chainstate_recovery() {
+        let root = std::env::temp_dir().join(format!(
+            "spnd-regtest-genesis-recovery-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let store = BlockStore::open(root.join("blocks")).unwrap();
+        let journal = root.join("chainstate.wal");
+        let (block, _) = fixture();
+        store
+            .put_block(
+                &EXPECTED_BLOCK_ID,
+                &block,
+                BlockEncodingLimits {
+                    max_block_bytes: 1_000_000,
+                    max_transactions: 10,
+                    max_transaction_bytes: 100_000,
+                },
+            )
+            .unwrap();
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal,
+            ChainTip {
+                height: 0,
+                hash: EXPECTED_BLOCK_ID,
+                cumulative_subsidy_issued: 0,
+            },
+            &UtxoSet::new(),
+        )
+        .unwrap();
+
+        let recovered = NodeChainstate::recover_with_consensus(
+            store,
+            &journal,
+            NodeChainstateConfig {
+                genesis_block_hash: EXPECTED_BLOCK_ID,
+                validation: BlockValidationParams {
+                    network_pow_limit: [0xff; 32],
+                    retarget_interval: 2_016,
+                    target_timespan_seconds: 120_960,
+                    max_timespan_factor: 4,
+                    transaction_limits: TransactionEncodingLimits {
+                        max_encoded_bytes: 100_000,
+                        max_inputs: 100,
+                        max_outputs: 100,
+                        max_locking_script_bytes: 10_000,
+                        max_unlocking_data_bytes: 10_000,
+                    },
+                },
+                network_id: [0x52; crate::signing::NETWORK_ID_LENGTH],
+                block_limits: BlockEncodingLimits {
+                    max_block_bytes: 1_000_000,
+                    max_transactions: 10,
+                    max_transaction_bytes: 100_000,
+                },
+                block_store_recovery_limits: BlockStoreRecoveryLimits::default(),
+            },
+            &UtxoSet::new(),
+            &ExpectedVectorEngine,
+            GENESIS_TIMESTAMP,
+            |id, block, transactions, utxos| {
+                validate_regtest_genesis(id, block, transactions, utxos, &ExpectedVectorEngine)
+                    .map_err(|error| format!("{error:?}"))
+            },
+        )
+        .unwrap();
+
+        assert_eq!(recovered.active_tip().hash, EXPECTED_BLOCK_ID);
+        assert_eq!(recovered.active_tip().height, 0);
+        assert!(recovered.utxos().is_empty());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
