@@ -1873,11 +1873,16 @@ impl<E: PowEngine> NodeRuntime<E> {
             config.adjusted_time,
             block_id,
         );
+        let external_miner = self
+            .external_miner
+            .has_worker()
+            .then(|| self.poll_external_miner(config.adjusted_time));
         NodeNetworkPollReport {
             accepted_inbound,
             expired_peers,
             transaction_retries,
             peers,
+            external_miner,
         }
     }
 
