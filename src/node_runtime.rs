@@ -447,6 +447,8 @@ pub struct NodeNetworkPollReport {
     pub expired_peers: Vec<u64>,
     pub transaction_retries: TransactionRequestRetryReport,
     pub peers: PeerPollReport,
+    /// A nonblocking miner result poll, present only while a worker is owned.
+    pub external_miner: Option<Result<ExternalMinerPoll, NodeRuntimeError>>,
 }
 
 /// Outcome of polling the node-owned external miner process.
