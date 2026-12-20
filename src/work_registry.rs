@@ -15,6 +15,7 @@ pub enum WorkRegistryError {
     LockPoisoned,
     JobIdNotIncreasing,
     NoActiveJob,
+    InvalidExhaustionReport,
     Candidate(CandidateValidationError),
 }
 
@@ -74,6 +75,23 @@ impl NodeWorkRegistry {
             .active
             .clone()
             .ok_or(WorkRegistryError::NoActiveJob)
+    }
+
+    /// Verify that an exhaustion response accounts for the complete active
+    /// nonce budget. A worker cannot silently abandon part of its assigned range.
+    pub fn validate_exhausted(&self, job_id: u64, attempts: u64) -> Result<(), WorkRegistryError> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| WorkRegistryError::LockPoisoned)?;
+        let work = state.active.as_ref().ok_or(WorkRegistryError::NoActiveJob)?;
+        if work.job_id != job_id {
+            return Err(WorkRegistryError::Candidate(CandidateValidationError::StaleJob));
+        }
+        if attempts != work.max_attempts {
+            return Err(WorkRegistryError::InvalidExhaustionReport);
+        }
+        Ok(())
     }
 
     /// Validate a miner response only against the node's current snapshot.
@@ -188,6 +206,26 @@ mod tests {
         assert_eq!(
             registry.publish(work(1)),
             Err(WorkRegistryError::JobIdNotIncreasing)
+        );
+    }
+
+    #[test]
+    fn exhaustion_report_must_match_active_job_and_full_attempt_budget() {
+        let registry = NodeWorkRegistry::default();
+        registry.publish(work(7)).unwrap();
+        assert_eq!(registry.validate_exhausted(7, 4), Ok(()));
+        assert_eq!(
+            registry.validate_exhausted(7, 3),
+            Err(WorkRegistryError::InvalidExhaustionReport)
+        );
+        assert_eq!(
+            registry.validate_exhausted(8, 4),
+            Err(WorkRegistryError::Candidate(CandidateValidationError::StaleJob))
+        );
+        registry.invalidate().unwrap();
+        assert_eq!(
+            registry.validate_exhausted(7, 4),
+            Err(WorkRegistryError::NoActiveJob)
         );
     }
 
