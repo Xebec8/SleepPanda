@@ -171,7 +171,8 @@ mod tests {
     fn zero_reward_still_has_structurally_valid_output() {
         let built = build_coinbase_transaction(MAX_SUPPLY, 0, vec![0x51], limits()).unwrap();
         assert_eq!(built.reward, 0);
-        assert_eq!(built.transaction.outputs.len(), 1);
+        assert_eq!(built.transaction.outputs.len(), 2);
+        assert_eq!(built.transaction.outputs[1].value, 0);
     }
 
     #[test]
