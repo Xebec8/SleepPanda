@@ -121,6 +121,7 @@ fn live_persistent_worker_rolls_over_to_fresh_coinbase_work() {
     // the node-published job identity and rollover policy.
     let mut exhausted_work = decode_work(&initial_frame).unwrap();
     exhausted_work.header.target = [0; 32];
+    exhausted_work.header.nonce = u64::MAX;
     let exhausted_frame = encode_work(&exhausted_work).unwrap();
     let worker = Path::new(env!("CARGO_BIN_EXE_spnd-miner-worker"));
     runtime.start_external_miner_persistent(worker, &exhausted_frame, false).unwrap();
