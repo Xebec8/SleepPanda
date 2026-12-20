@@ -5,7 +5,10 @@
 //! mempool storage, define wallet payout policy, or persist job IDs.
 
 use crate::block_validation::ConnectedBlock;
-use crate::coinbase_builder::{build_coinbase_transaction, BuiltCoinbase, CoinbaseBuildError};
+use crate::coinbase_builder::{
+    build_coinbase_transaction, build_coinbase_transaction_with_extra_nonce, BuiltCoinbase,
+    CoinbaseBuildError,
+};
 use crate::header::BlockHeader;
 use crate::mempool::Mempool;
 use crate::mining_template::{build_mining_work, MiningTemplateError};
@@ -52,12 +55,23 @@ pub fn build_active_coinbase(
     validated_fees: u64,
     payout_script: Vec<u8>,
 ) -> Result<BuiltCoinbase, MiningServiceError> {
+    build_active_coinbase_with_extra_nonce(chainstate, validated_fees, payout_script, 0)
+}
+
+/// Build a coinbase with the caller's node-managed extra-nonce value.
+pub fn build_active_coinbase_with_extra_nonce(
+    chainstate: &NodeChainstate,
+    validated_fees: u64,
+    payout_script: Vec<u8>,
+    extra_nonce: u64,
+) -> Result<BuiltCoinbase, MiningServiceError> {
     let issued_subsidy = chainstate.active_tip().cumulative_subsidy_issued;
     let limits: TransactionEncodingLimits = chainstate.validation_params().transaction_limits;
-    build_coinbase_transaction(
+    build_coinbase_transaction_with_extra_nonce(
         issued_subsidy,
         u128::from(validated_fees),
         payout_script,
+        extra_nonce,
         limits,
     )
     .map_err(MiningServiceError::Coinbase)
@@ -126,6 +140,47 @@ pub fn build_active_mempool_work(
             .into_iter()
             .map(|entry| entry.transaction().clone()),
     );
+    let work = crate::mining_template::build_mining_work(
+        chainstate.index(),
+        chainstate.validation_params(),
+        chainstate.active_tip().hash,
+        &transactions,
+        timestamp,
+        adjusted_time,
+        job_id,
+        max_attempts,
+    )
+    .map_err(MiningServiceError::Template)?;
+    Ok((work, transactions))
+}
+
+/// Assemble a complete mining job using an explicit extra-nonce value.
+pub fn build_active_mempool_work_with_extra_nonce(
+    chainstate: &NodeChainstate,
+    mempool: &Mempool,
+    payout_script: Vec<u8>,
+    extra_nonce: u64,
+    max_transaction_bytes: usize,
+    timestamp: u64,
+    adjusted_time: u64,
+    job_id: u64,
+    max_attempts: u64,
+) -> Result<(MiningWork, Vec<Transaction>), MiningServiceError> {
+    if mempool
+        .active_tip_hash()
+        .is_some_and(|tip| tip != chainstate.active_tip().hash)
+    {
+        return Err(MiningServiceError::MempoolStale);
+    }
+    let selected = mempool.select(max_transaction_bytes);
+    let fees = selected.iter().try_fold(0u64, |total, entry| {
+        total.checked_add(entry.fee()).ok_or(MiningServiceError::FeeOverflow)
+    })?;
+    let coinbase =
+        build_active_coinbase_with_extra_nonce(chainstate, fees, payout_script, extra_nonce)?;
+    let mut transactions = Vec::with_capacity(selected.len() + 1);
+    transactions.push(coinbase.transaction);
+    transactions.extend(selected.into_iter().map(|entry| entry.transaction().clone()));
     let work = crate::mining_template::build_mining_work(
         chainstate.index(),
         chainstate.validation_params(),
