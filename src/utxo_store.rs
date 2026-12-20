@@ -1332,7 +1332,7 @@ impl ChainstateJournal {
 
     /// Initialize an empty journal with an explicit version-2 genesis checkpoint.
     /// This must be called once before the first block is connected through the v2 path.
-    pub(crate) fn initialize_v2_checkpoint(
+    pub fn initialize_v2_checkpoint(
         path: impl AsRef<Path>,
         genesis_tip: ChainTip,
         utxos: &UtxoSet,
