@@ -84,9 +84,14 @@ impl NodeWorkRegistry {
             .state
             .lock()
             .map_err(|_| WorkRegistryError::LockPoisoned)?;
-        let work = state.active.as_ref().ok_or(WorkRegistryError::NoActiveJob)?;
+        let work = state
+            .active
+            .as_ref()
+            .ok_or(WorkRegistryError::NoActiveJob)?;
         if work.job_id != job_id {
-            return Err(WorkRegistryError::Candidate(CandidateValidationError::StaleJob));
+            return Err(WorkRegistryError::Candidate(
+                CandidateValidationError::StaleJob,
+            ));
         }
         if attempts != work.max_attempts {
             return Err(WorkRegistryError::InvalidExhaustionReport);
