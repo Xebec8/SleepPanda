@@ -177,7 +177,7 @@ def main() -> None:
     print(f"proposed_initial_target={target:064x}")
     print(f"proposed_network_pow_limit={network_pow_limit:064x}")
     print("resource_limits=validated")
-    print("status=complete evidence package; owner approval still required before profile update")
+    print("status=calibration evidence and approvals validated; canonical profile schema/fingerprint approval remains separate")
 
 
 if __name__ == "__main__":
