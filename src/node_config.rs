@@ -33,6 +33,7 @@ pub enum NodeConfigError {
     InvalidListenAddress,
     InvalidNumber(&'static str),
     UnknownArgument(String),
+    DuplicateArgument(&'static str),
     HelpRequested,
     MalformedConfigLine(usize),
     UnknownConfigKey(String),
@@ -48,11 +49,38 @@ impl NodeConfig {
         S: Into<String>,
     {
         let mut config = Self::default();
+        let mut seen_options = HashSet::new();
         let mut args = args.into_iter().map(Into::into);
 
         while let Some(option) = args.next() {
             if option == "--help" || option == "-h" {
                 return Err(NodeConfigError::HelpRequested);
+            }
+
+            let option_name = match option.as_str() {
+                "--listen" => Some("--listen"),
+                "--max-peers" => Some("--max-peers"),
+                "--poll-ms" => Some("--poll-ms"),
+                "--max-outbound" => Some("--max-outbound"),
+                _ => None,
+            };
+            if let Some(name) = option_name {
+                if !seen_options.insert(name) {
+                    return Err(NodeConfigError::DuplicateArgument(name));
+                }
+            }
+
+            let option_name = match option.as_str() {
+                "--listen" => Some("--listen"),
+                "--max-peers" => Some("--max-peers"),
+                "--poll-ms" => Some("--poll-ms"),
+                "--max-outbound" => Some("--max-outbound"),
+                _ => None,
+            };
+            if let Some(name) = option_name {
+                if !seen_options.insert(name) {
+                    return Err(NodeConfigError::DuplicateArgument(name));
+                }
             }
 
             let value = args.next().ok_or_else(|| match option.as_str() {
@@ -197,6 +225,7 @@ impl NodeConfig {
         S: Into<String>,
     {
         let mut config = Self::from_config_str(input)?;
+        let mut seen_options = HashSet::new();
         let mut args = args.into_iter().map(Into::into);
         while let Some(option) = args.next() {
             if option == "--help" || option == "-h" {
@@ -419,6 +448,21 @@ mod tests {
                 ["--max-outbound", "3"],
             ),
             Err(NodeConfigError::OutboundAttemptsExceedPeerLimit)
+        );
+    }
+
+    #[test]
+    fn rejects_repeated_cli_options_instead_of_silently_overriding() {
+        assert_eq!(
+            NodeConfig::from_args(["--max-peers", "8", "--max-peers", "16"]),
+            Err(NodeConfigError::DuplicateArgument("--max-peers"))
+        );
+        assert_eq!(
+            NodeConfig::from_config_and_args(
+                "max_peers=8\n",
+                ["--max-peers", "12", "--max-peers", "16"],
+            ),
+            Err(NodeConfigError::DuplicateArgument("--max-peers"))
         );
     }
 
