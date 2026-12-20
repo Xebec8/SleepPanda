@@ -235,7 +235,8 @@ mod tests {
         let tx = sample_transaction(vec![]);
         let previous = previous_output();
         let base = build_signing_preimage(&tx, 0, &previous, &[0x01; NETWORK_ID_LENGTH]).unwrap();
-        let other_network = build_signing_preimage(&tx, 0, &previous, &[0x02; NETWORK_ID_LENGTH]).unwrap();
+        let other_network =
+            build_signing_preimage(&tx, 0, &previous, &[0x02; NETWORK_ID_LENGTH]).unwrap();
         let other_value = build_signing_preimage(
             &tx,
             0,
@@ -264,7 +265,12 @@ mod tests {
     #[test]
     fn rejects_input_index_out_of_range() {
         assert_eq!(
-            build_signing_preimage(&sample_transaction(vec![]), 2, &previous_output(), &[0; NETWORK_ID_LENGTH]),
+            build_signing_preimage(
+                &sample_transaction(vec![]),
+                2,
+                &previous_output(),
+                &[0; NETWORK_ID_LENGTH]
+            ),
             Err(SigningMessageError::InputIndexOutOfRange)
         );
     }
