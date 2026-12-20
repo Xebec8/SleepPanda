@@ -17,6 +17,10 @@ NETWORKS = ("mainnet", "testnet", "regtest")
 ZERO32 = bytes(32)
 GENESIS_TXID_DOMAIN = b"SleepPanda/TxId/v1\0"
 GENESIS_KEY_DOMAIN = b"SleepPanda/RandomX/genesis-key/v1\0"
+GENESIS_TX_HEX = (
+    "01000000010000000000000000000000000000000000000000000000000000000000000000"
+    "ffffffff00000000ffffffff010000000000000000000000010000006a00000000"
+)
 NETWORK_ID_DOMAIN = b"SleepPanda/network-id/v1\0"
 P2P_MAGIC_DOMAIN = b"SleepPanda/p2p-magic/v1\0"
 
@@ -82,6 +86,15 @@ def verify(network: str) -> None:
     assert identity["signing_network_id"] == expected_network_id, network + ": signing ID mismatch"
     assert identity["p2p_magic"] == expected_magic, network + ": P2P magic mismatch"
 
+    assert tx["count"] == 1, network + ": genesis transaction count mismatch"
+    assert tx["version"] == 1, network + ": genesis transaction version mismatch"
+    assert tx["structure"] == (
+        "one null-outpoint input; empty unlocking data; final sequence; "
+        "one zero-value OP_RETURN output; lock_time 0"
+    ), network + ": genesis transaction structure mismatch"
+    assert tx["serialized_transaction_hex"] == GENESIS_TX_HEX, (
+        network + ": genesis transaction bytes differ from the approved fixed encoding"
+    )
     serialized = bytes.fromhex(tx["serialized_transaction_hex"])
     unsigned = unsigned_transaction_encoding(serialized)
     expected_txid = sha256(GENESIS_TXID_DOMAIN + unsigned).hex()
@@ -91,6 +104,10 @@ def verify(network: str) -> None:
     expected_genesis_key = sha256(GENESIS_KEY_DOMAIN + bytes.fromhex(expected_network_id)).hex()
     assert len(bytes.fromhex(expected_genesis_key)) == 32
     assert pow_profile["upstream_commit"] == "aaafe71322df6602c21a5c72937ac284724ae561"
+    assert pow_profile["genesis_key_derivation"] == (
+        "SHA256(ASCII bytes 'SleepPanda/RandomX/genesis-key/v1' || "
+        "0x00 || 16-byte signing_network_id)"
+    ), network + ": genesis RandomX key derivation mismatch"
 
     print(
         f"{network}: OK "
