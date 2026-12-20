@@ -688,6 +688,12 @@ impl<E: PowEngine> NodeRuntime<E> {
         let next_nonce = match next_nonce_after_exhausted_batch(next_work.header.nonce, attempts) {
             Some(nonce) => nonce,
             None => {
+                if let Some(policy) = self.external_miner_rollover.as_ref() {
+                    return self.rollover_external_miner_after_nonce_exhaustion(
+                        next_job_id,
+                        policy.adjusted_time,
+                    );
+                }
                 self.mining_registry.invalidate().map_err(|error| {
                     NodeRuntimeError::Mining(MiningServiceError::Registry(error))
                 })?;
@@ -764,12 +770,22 @@ impl<E: PowEngine> NodeRuntime<E> {
                 "no retained template policy is available for coinbase rollover",
             ))
         })?;
-        policy.extra_nonce = policy.extra_nonce.checked_add(1).ok_or_else(|| {
-            NodeRuntimeError::MinerProcess(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                "coinbase extra-nonce space exhausted",
-            ))
-        })?;
+        policy.extra_nonce = match policy.extra_nonce.checked_add(1) {
+            Some(extra_nonce) => extra_nonce,
+            None => {
+                self.mining_registry.invalidate().map_err(|error| {
+                    NodeRuntimeError::Mining(MiningServiceError::Registry(error))
+                })?;
+                self.mining_coordinator.cancel_active();
+                self.active_mining_transactions.clear();
+                self.last_miner_exhaustion = None;
+                self.external_miner_rollover = None;
+                self.external_miner
+                    .cancel()
+                    .map_err(NodeRuntimeError::MinerProcess)?;
+                return Ok(ExternalMinerContinuation::NonceSpaceExhausted);
+            }
+        };
         let (work, transactions) = build_active_mempool_work_with_extra_nonce(
             &self.chainstate,
             &self.mempool,
@@ -842,6 +858,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         .map_err(NodeRuntimeError::Mining)?;
         self.active_mining_transactions.clear();
         self.last_miner_exhaustion = None;
+        self.external_miner_rollover = None;
         self.mining_coordinator.cancel_active();
         let _ = self.external_miner.cancel();
         Ok(accepted)
@@ -964,6 +981,8 @@ impl<E: PowEngine> NodeRuntime<E> {
             self.mining_coordinator.cancel_active();
             let _ = self.external_miner.cancel();
             self.active_mining_transactions.clear();
+            self.last_miner_exhaustion = None;
+            self.external_miner_rollover = None;
         }
         let admitted = admission_result.map_err(NodeRuntimeError::Admission)?;
         let received_ids: Vec<[u8; 32]> = blocks.iter().map(&block_id).collect();
