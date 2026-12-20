@@ -446,6 +446,39 @@ struct ExternalMinerRolloverPolicy {
     extra_nonce: u64,
 }
 
+/// Prepare the next coinbase/work snapshot without publishing it. Keeping
+/// preparation separate lets the rollover path validate the complete new
+/// template before replacing the active job.
+fn build_external_miner_rollover_work(
+    chainstate: &NodeChainstate,
+    mempool: &Mempool,
+    policy: &ExternalMinerRolloverPolicy,
+    next_job_id: u64,
+    adjusted_time: u64,
+) -> Result<
+    Option<(MiningWork, Vec<Transaction>, ExternalMinerRolloverPolicy)>,
+    MiningServiceError,
+> {
+    let Some(extra_nonce) = policy.extra_nonce.checked_add(1) else {
+        return Ok(None);
+    };
+    let mut next_policy = policy.clone();
+    next_policy.extra_nonce = extra_nonce;
+    next_policy.adjusted_time = adjusted_time.max(policy.adjusted_time);
+    let (work, transactions) = build_active_mempool_work_with_extra_nonce(
+        chainstate,
+        mempool,
+        next_policy.payout_script.clone(),
+        next_policy.extra_nonce,
+        next_policy.max_transaction_bytes,
+        next_policy.timestamp,
+        next_policy.adjusted_time,
+        next_job_id,
+        next_policy.max_attempts,
+    )?;
+    Ok(Some((work, transactions, next_policy)))
+}
+
 /// The in-process integration point for the network-facing node services.
 ///
 /// Owns one proof-of-work engine, recovered chainstate, transaction pool, and
@@ -659,8 +692,8 @@ impl<E: PowEngine> NodeRuntime<E> {
     /// Continue a validated exhausted batch without restarting the persistent worker.
     /// The next job retains the exact key, target, header template and transaction body;
     /// only the job ID and starting nonce change. Returns NonceSpaceExhausted when
-    /// the previous batch consumed the final available nonce; no wrapping or
-    /// implicit coinbase extra-nonce rollover is attempted.
+    /// the previous batch consumed the final available nonce and the node
+    /// has no remaining coinbase extra-nonce space.
     pub fn continue_external_miner_after_exhaustion(
         &mut self,
         next_job_id: u64,
@@ -770,34 +803,26 @@ impl<E: PowEngine> NodeRuntime<E> {
                 "no retained template policy is available for coinbase rollover",
             ))
         })?;
-        policy.extra_nonce = match policy.extra_nonce.checked_add(1) {
-            Some(extra_nonce) => extra_nonce,
-            None => {
-                self.mining_registry.invalidate().map_err(|error| {
-                    NodeRuntimeError::Mining(MiningServiceError::Registry(error))
-                })?;
-                self.mining_coordinator.cancel_active();
-                self.active_mining_transactions.clear();
-                self.last_miner_exhaustion = None;
-                self.external_miner_rollover = None;
-                self.external_miner
-                    .cancel()
-                    .map_err(NodeRuntimeError::MinerProcess)?;
-                return Ok(ExternalMinerContinuation::NonceSpaceExhausted);
-            }
-        };
-        let (work, transactions) = build_active_mempool_work_with_extra_nonce(
+        let Some((work, transactions, next_policy)) = build_external_miner_rollover_work(
             &self.chainstate,
             &self.mempool,
-            policy.payout_script.clone(),
-            policy.extra_nonce,
-            policy.max_transaction_bytes,
-            policy.timestamp,
-            adjusted_time.max(policy.adjusted_time),
+            &policy,
             next_job_id,
-            policy.max_attempts,
+            adjusted_time,
         )
-        .map_err(NodeRuntimeError::Mining)?;
+        .map_err(NodeRuntimeError::Mining)? else {
+            self.mining_registry.invalidate().map_err(|error| {
+                NodeRuntimeError::Mining(MiningServiceError::Registry(error))
+            })?;
+            self.mining_coordinator.cancel_active();
+            self.active_mining_transactions.clear();
+            self.last_miner_exhaustion = None;
+            self.external_miner_rollover = None;
+            self.external_miner
+                .cancel()
+                .map_err(NodeRuntimeError::MinerProcess)?;
+            return Ok(ExternalMinerContinuation::NonceSpaceExhausted);
+        };
         let frame =
             crate::work_protocol::encode_work(&work).map_err(NodeRuntimeError::WorkProtocol)?;
 
@@ -816,8 +841,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             let _ = self.external_miner.cancel();
             return Err(NodeRuntimeError::MinerProcess(error));
         }
-        policy.adjusted_time = adjusted_time.max(policy.adjusted_time);
-        self.external_miner_rollover = Some(policy);
+        self.external_miner_rollover = Some(next_policy);
         Ok(ExternalMinerContinuation::Continued {
             job_id: next_job_id,
             next_nonce: 0,
