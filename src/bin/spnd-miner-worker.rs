@@ -161,3 +161,62 @@ fn main() -> ExitCode {
         }
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sleeppanda_consensus::header::BlockHeader;
+    use sleeppanda_consensus::work_protocol::{encode_work, MiningWork};
+    use std::io::Cursor;
+
+    fn sample_work(job_id: u64) -> Vec<u8> {
+        encode_work(&MiningWork {
+            job_id,
+            key: vec![7; 32],
+            header: BlockHeader {
+                version: 1,
+                previous_block_hash: [1; 32],
+                transaction_merkle_root: [2; 32],
+                timestamp: 1_700_000_000,
+                target: [0xff; 32],
+                nonce: 0,
+            },
+            pow_limit: [0xff; 32],
+            max_attempts: 10,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn persistent_reader_handles_multiple_frames_and_clean_eof() {
+        let first = sample_work(1);
+        let second = sample_work(2);
+        let mut stream = first.clone();
+        stream.extend_from_slice(&second);
+        let mut input = Cursor::new(stream);
+
+        assert_eq!(read_stream_frame(&mut input).unwrap(), Some(first));
+        assert_eq!(read_stream_frame(&mut input).unwrap(), Some(second));
+        assert_eq!(read_stream_frame(&mut input).unwrap(), None);
+    }
+
+    #[test]
+    fn persistent_reader_rejects_truncated_header_and_payload() {
+        let mut truncated_header = Cursor::new(b"SPNW".to_vec());
+        assert!(read_stream_frame(&mut truncated_header).is_err());
+
+        let mut truncated_payload = sample_work(3);
+        truncated_payload.pop();
+        let mut input = Cursor::new(truncated_payload);
+        assert!(read_stream_frame(&mut input).is_err());
+    }
+
+    #[test]
+    fn persistent_reader_rejects_oversized_payload_before_allocation() {
+        let mut header = *b"SPNW\\x01\\x01\\x01\\x01\\x00\\x00\\x00";
+        header[6..10].copy_from_slice(&257u32.to_le_bytes());
+        let mut input = Cursor::new(header.to_vec());
+        assert!(read_stream_frame(&mut input).is_err());
+    }
+}
