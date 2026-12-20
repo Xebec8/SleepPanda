@@ -76,6 +76,12 @@ jobs:
           key="$(printf '%s\\n' "$output" | sed -n 's/^genesis_key=//p')"
           header="$(printf '%s\\n' "$output" | sed -n 's/^serialized_header=//p')"
           rust_digest="$(printf '%s\\n' "$output" | sed -n 's/^randomx_digest=//p')"
+          nonce="$(printf '%s\\n' "$output" | sed -n 's/^nonce=//p')"
+          expected_header="$(python3 -c 'import json; print(json.load(open("networks/regtest/genesis-v1.json"))["genesis_header"]["serialized_header"])')"
+          expected_digest="$(python3 -c 'import json; print(json.load(open("networks/regtest/genesis-v1.json"))["genesis_header"]["randomx_digest"])')"
+          test "$nonce" = "0"
+          test "$header" = "$expected_header"
+          test "$rust_digest" = "$expected_digest"
           native_digest="$(./build-randomx-vector/randomx_hash_vector "$key" "$header")"
           echo "independent_native_mode=light-memory" | tee -a genesis-regtest-vector.txt
           echo "independent_native_digest=$native_digest" | tee -a genesis-regtest-vector.txt
