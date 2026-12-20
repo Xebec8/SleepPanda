@@ -2341,7 +2341,11 @@ mod miner_rollover_time_tests {
         assert!(poll.expired_peers.is_empty());
         assert!(poll.transaction_retries.retried.is_empty());
         assert!(poll.peers.peer_reads.is_empty());
-        assert!(poll.peers.read_failures.is_empty());
+        assert_eq!(poll.peers.read_failures.len(), 1);
+        assert!(matches!(
+            poll.peers.read_failures[0].1,
+            crate::p2p_runtime::PeerRuntimeError::Tcp(crate::p2p_tcp::PeerTcpError::WouldBlock)
+        ));
         assert!(poll.peers.flush.failed_peers.is_empty());
 
         drop(runtime);
