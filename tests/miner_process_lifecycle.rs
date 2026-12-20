@@ -99,3 +99,44 @@ fn real_worker_success_returns_one_bounded_candidate_frame() {
 
     assert!(!supervisor.is_active());
 }
+
+#[test]
+fn active_worker_can_be_cancelled_and_reaped() {
+    use sleeppanda_consensus::header::BlockHeader;
+    use sleeppanda_consensus::work_protocol::{encode_work, MiningWork};
+
+    let executable = Path::new(env!("CARGO_BIN_EXE_spnd-miner-worker"));
+    let work_frame = encode_work(&MiningWork {
+        job_id: 88,
+        key: vec![8; 32],
+        header: BlockHeader {
+            version: 1,
+            previous_block_hash: [3; 32],
+            transaction_merkle_root: [4; 32],
+            timestamp: 1_700_000_001,
+            target: [0; 32],
+            nonce: 0,
+        },
+        pow_limit: [0xff; 32],
+        max_attempts: u64::MAX,
+    })
+    .expect("valid long-running work frame");
+    let mut supervisor = MinerProcessSupervisor::default();
+
+    supervisor
+        .start(executable, &work_frame, false)
+        .expect("worker process should start");
+    assert!(supervisor.is_active());
+
+    // Allow the child to enter initialization/hashing, then exercise the
+    // supervisor's process-level cancellation path.
+    std::thread::sleep(Duration::from_millis(100));
+    supervisor
+        .cancel()
+        .expect("active worker should be killed and reaped");
+
+    assert!(!supervisor.is_active());
+    supervisor
+        .cancel()
+        .expect("repeated cancellation should remain safe");
+}
