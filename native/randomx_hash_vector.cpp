@@ -11,8 +11,9 @@ static bool decode_hex(const std::string& text, std::vector<uint8_t>& output) {
     output.clear();
     output.reserve(text.size() / 2);
     for (std::size_t i = 0; i < text.size(); i += 2) {
+        const std::string pair = text.substr(i, 2);
         char* end = nullptr;
-        const unsigned long value = std::strtoul(text.substr(i, 2).c_str(), &end, 16);
+        const unsigned long value = std::strtoul(pair.c_str(), &end, 16);
         if (end == nullptr || *end != '\0' || value > 255) return false;
         output.push_back(static_cast<uint8_t>(value));
     }
