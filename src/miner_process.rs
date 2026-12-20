@@ -382,6 +382,12 @@ impl MinerProcessSupervisor {
         active.persistent && matches!(active.child.try_wait(), Ok(None))
     }
 
+    /// Whether a child process is still owned by this supervisor, including
+    /// one that has exited but has not yet been reaped by `poll`.
+    pub fn has_worker(&self) -> bool {
+        self.active.is_some()
+    }
+
     /// Whether a child process is currently owned by this supervisor.
     pub fn is_active(&mut self) -> bool {
         let Some(active) = self.active.as_mut() else {
