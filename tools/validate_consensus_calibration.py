@@ -58,6 +58,10 @@ def validate(report: dict) -> tuple[int, int, Fraction]:
     require(machine["memory_gib"] == 128, "reference machine must have 128 GiB RAM")
     require(machine["memory_type"] == "ECC DDR4-3200", "reference memory must be ECC DDR4-3200")
     require(machine["memory_channels"] == 8, "all eight memory channels must be populated")
+    require(machine["storage_interface"] == "NVMe", "reference storage must be NVMe")
+    require(machine["storage_class"] == "enterprise", "reference storage must be enterprise class")
+    require(machine["storage_capacity_gib"] >= 900, "reference storage must be approximately 1 TB or larger")
+    require(machine["os_release"].startswith("Ubuntu Server 24.04"), "reference OS must be Ubuntu Server 24.04 LTS")
     for field in ("memory_population", "storage_model", "storage_firmware", "os_release", "kernel", "microcode", "numa_topology", "compiler", "cmake"):
         require(str(machine.get(field, "")).strip(), f"missing reference-machine field: {field}")
 
