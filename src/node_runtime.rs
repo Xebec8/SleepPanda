@@ -1965,3 +1965,152 @@ impl<E: PowEngine> NodeRuntime<E> {
         &mut self.peers
     }
 }
+
+
+#[cfg(test)]
+mod miner_rollover_time_tests {
+    use super::*;
+    use crate::block::{Block, BlockEncodingLimits};
+    use crate::block_index::IndexedBlock;
+    use crate::chainstate_transition::ChainTip;
+    use crate::mempool::MempoolLimits;
+    use crate::node_chainstate::{NodeChainstateConfig, NETWORK_ID_LENGTH};
+    use crate::signing::NETWORK_ID_LENGTH as SIGNING_NETWORK_ID_LENGTH;
+    use crate::transaction::{Transaction, TxOutput};
+    use crate::transaction_hash::TransactionEncodingLimits;
+    use crate::utxo::UtxoSet;
+    use crate::utxo_store::ChainstateJournal;
+    use crate::block_store::BlockStoreRecoveryLimits;
+    use crate::work_protocol::{encode_worker_result, WorkerResult};
+    use std::fs;
+
+    struct AcceptAll;
+    impl PowEngine for AcceptAll {
+        type Error = std::convert::Infallible;
+        fn hash(&self, _key: &[u8], _input: &[u8]) -> Result<[u8; 32], Self::Error> {
+            Ok([1; 32])
+        }
+    }
+
+    #[test]
+    fn validated_exhaustion_retains_the_latest_adjusted_time_for_rollover() {
+        let root = std::env::temp_dir().join(format!(
+            "spnd-miner-rollover-time-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let block_limits = BlockEncodingLimits {
+            max_block_bytes: 1_000_000,
+            max_transactions: 10,
+            max_transaction_bytes: 100_000,
+        };
+        let genesis = [0x71; 32];
+        let genesis_block = Block {
+            header: crate::header::BlockHeader {
+                version: 1,
+                previous_block_hash: [0; 32],
+                transaction_merkle_root: [1; 32],
+                timestamp: 1_700_000_000,
+                target: [0xff; 32],
+                nonce: 0,
+            },
+            transactions: vec![Transaction {
+                version: 1,
+                inputs: vec![],
+                outputs: vec![TxOutput {
+                    value: 1,
+                    locking_script: vec![0x51],
+                }],
+                lock_time: 0,
+            }
+            .serialize()
+            .unwrap()],
+        };
+        let validation = crate::block_validation::BlockValidationParams {
+            network_pow_limit: [0xff; 32],
+            retarget_interval: 2_016,
+            target_timespan_seconds: 120_960,
+            max_timespan_factor: 4,
+            transaction_limits: TransactionEncodingLimits {
+                max_encoded_bytes: 100_000,
+                max_inputs: 100,
+                max_outputs: 100,
+                max_locking_script_bytes: 10_000,
+                max_unlocking_data_bytes: 10_000,
+            },
+        };
+        let store = BlockStore::open(root.join("blocks")).unwrap();
+        store.put_block(&genesis, &genesis_block, block_limits).unwrap();
+        let journal = root.join("chainstate.wal");
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal,
+            ChainTip {
+                height: 0,
+                hash: genesis,
+                cumulative_subsidy_issued: 0,
+            },
+            &UtxoSet::new(),
+        )
+        .unwrap();
+        let chainstate = NodeChainstate::recover_with_consensus(
+            store,
+            &journal,
+            NodeChainstateConfig {
+                genesis_block_hash: genesis,
+                validation,
+                network_id: [0x51; SIGNING_NETWORK_ID_LENGTH],
+                block_limits,
+                block_store_recovery_limits: BlockStoreRecoveryLimits::default(),
+            },
+            &UtxoSet::new(),
+            &AcceptAll,
+            1_700_000_100,
+            |id, block, _transactions, _utxos| {
+                Ok::<_, std::convert::Infallible>((
+                    IndexedBlock {
+                        hash: *id,
+                        parent_hash: block.header.previous_block_hash,
+                        height: 0,
+                        timestamp: block.header.timestamp,
+                        target: block.header.target,
+                        cumulative_subsidy_issued: 0,
+                    },
+                    crate::utxo::BlockUndo::default(),
+                ))
+            },
+        )
+        .unwrap();
+        let mempool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let peers = PeerTcpRuntime::new(7, 2, 256, 256).unwrap();
+        let mut runtime = NodeRuntime::new(AcceptAll, chainstate, mempool, peers);
+        runtime
+            .publish_mining_work_frame(
+                vec![0x51],
+                100_000,
+                1_700_000_001,
+                1_700_000_100,
+                10,
+                1,
+            )
+            .unwrap();
+        let exhaustion = encode_worker_result(&WorkerResult::Exhausted {
+            job_id: 10,
+            attempts: 1,
+        })
+        .unwrap();
+
+        runtime
+            .accept_miner_worker_result_frame(&exhaustion, 1_700_000_250)
+            .unwrap();
+
+        assert_eq!(
+            runtime.external_miner_rollover.as_ref().unwrap().adjusted_time,
+            1_700_000_250
+        );
+        drop(runtime);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
