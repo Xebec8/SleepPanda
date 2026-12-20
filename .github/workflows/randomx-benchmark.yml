@@ -38,7 +38,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          ./build-randomx-bench/randomx_dataset_bench 10 3 | tee -a benchmark-results/randomx-hash-throughput.txt
+          ./build-randomx-bench/randomx_dataset_bench 10 5 | tee -a benchmark-results/randomx-hash-throughput.txt
       - name: Add result to run summary
         if: always()
         run: |
