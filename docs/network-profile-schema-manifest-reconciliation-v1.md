@@ -57,7 +57,7 @@ Every value needs to be checked against the normative consensus spec and source 
 
 ## Canonical preimage decisions still needed
 
-1. Whether the expanded schema is a replacement for the old `consensus` shape or is assigned a new schema version. Backward compatibility should not be implied by reusing schema_version 1 with changed field structure.
+1. **Schema-version boundary (recommended, still awaiting owner approval):** the expanded ten-group consensus shape materially changes the v1 draft's `consensus` object. Treat it as a new canonical schema version (schema_version 2) rather than reusing schema_version 1. Preserve the checked-in v1 drafts and their historical proposal as non-loadable drafts; do not imply backward compatibility. The current file name ending in `-v1` is historical and should be revised only after the schema version is explicitly approved.
 2. Exact field placement for genesis timestamp and previous block ID, and treatment of duplicated target fields.
 3. Stable identifiers and exact semantics for every rule constant, cross-checked against spec/source.
 4. Exact fork-choice work formula; do not adopt the current candidate identifier until verified.
