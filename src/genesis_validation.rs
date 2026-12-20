@@ -199,4 +199,24 @@ mod tests {
         );
         assert_eq!(result, Err(RegtestGenesisError::WrongBlockId));
     }
+
+    #[test]
+    fn rejects_nonempty_pre_genesis_utxo_state() {
+        let (block, txs) = fixture();
+        let mut utxos = UtxoSet::new();
+        utxos.insert_trusted(
+            crate::transaction::OutPoint {
+                transaction_id: [9; 32],
+                output_index: 0,
+            },
+            crate::transaction::TxOutput {
+                value: 1,
+                locking_script: vec![0x51],
+            },
+        ).unwrap();
+        let result = validate_regtest_genesis(
+            &EXPECTED_BLOCK_ID, &block, &txs, &mut utxos, &ExpectedVectorEngine,
+        );
+        assert_eq!(result, Err(RegtestGenesisError::NonEmptyGenesisUtxoSet));
+    }
 }
