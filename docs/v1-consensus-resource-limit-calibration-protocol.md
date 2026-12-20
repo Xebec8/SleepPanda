@@ -38,6 +38,14 @@ This is a hardware specification, not evidence that a matching physical host has
 
 The GitHub-hosted benchmark workflow is exploratory only: its runner is variable and MUST NOT be presented as the named reference-machine result.
 
+On the actual reference host, run the guarded local procedure from a clean checkout:
+
+```sh
+bash tools/run_reference_pow_calibration.sh
+```
+
+It refuses a non-EPYC-7313P/16-core/32-thread or non-Ubuntu-24.04 host, captures machine/toolchain metadata, builds the full-memory RandomX worker sweep with five timed samples per worker count, cross-checks the regtest header digest through the direct upstream C API, and runs the ignored full-memory/light-mode equivalence test for that exact genesis header. It does not qualify a host whose memory population, ECC/speed, storage model/firmware, or NUMA topology differs from the approved profile; those fields must still be recorded and checked in the calibration report. It does not replace the six separate resource-limit workload measurements.
+
 ## 3. Benchmark matrix
 
 Measure both valid-at-limit and invalid-over-limit cases. Exercise:
