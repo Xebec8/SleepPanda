@@ -77,6 +77,7 @@ jobs:
           header="$(printf '%s\\n' "$output" | sed -n 's/^serialized_header=//p')"
           rust_digest="$(printf '%s\\n' "$output" | sed -n 's/^randomx_digest=//p')"
           native_digest="$(./build-randomx-vector/randomx_hash_vector "$key" "$header")"
+          echo "independent_native_mode=light-memory" | tee -a genesis-regtest-vector.txt
           echo "independent_native_digest=$native_digest" | tee -a genesis-regtest-vector.txt
           test "$native_digest" = "$rust_digest"
       - name: Upload regtest genesis vector
