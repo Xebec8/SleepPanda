@@ -136,11 +136,19 @@ impl MinerProcessSupervisor {
 
         match active.child.try_wait() {
             Ok(Some(status)) => {
-                let mut active = self.active.take().expect("active worker exists");
-                let output = active
-                    .pending_output
-                    .take()
-                    .or_else(|| active.output.recv().ok());
+                // The child may have exited just before the reader thread has
+                // delivered its final frame. Never wait synchronously here:
+                // poll() is called from the node event loop, and inherited pipe
+                // handles can otherwise keep recv() blocked indefinitely.
+                let output = match active.pending_output.take() {
+                    Some(output) => Some(output),
+                    None => match active.output.try_recv() {
+                        Ok(output) => Some(output),
+                        Err(TryRecvError::Empty) => return WorkerPoll::Running,
+                        Err(TryRecvError::Disconnected) => None,
+                    },
+                };
+                let _active = self.active.take().expect("active worker exists");
                 match (output, status.success()) {
                     (Some(Ok(frame)), true) => WorkerPoll::Result(frame),
                     (Some(Ok(_)), false) => {
