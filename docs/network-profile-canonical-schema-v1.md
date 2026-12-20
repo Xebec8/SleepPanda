@@ -212,7 +212,7 @@ The section-by-section crosswalk is maintained in `network-profile-consensus-cov
    - fees: transferred-value-not-new-issuance-v1
    - reward_limit: subsidy-plus-valid-fees-v1
 8. fork_choice:
-   - work_formula: target-derived-integer-work-v1 (must be checked against the exact normative spec/source formula before approval)
+   - work_formula: target-derived-integer-work-v1 (floor(2^256 / (target + 1)); verified against the normative spec; implementation and independent vectors remain gates)
    - cumulative_work: checked-exact-sum-no-wrap-v1
    - candidate_validity: contextual-validity-required-v1
    - equal_work_tiebreak: local-policy-non-consensus-v1; excluded from shared consensus semantics
@@ -228,7 +228,7 @@ The section-by-section crosswalk is maintained in `network-profile-consensus-cov
 
 ### Qualification
 
-This ordered shape makes proposed field names and identifiers concrete for review. Some identifiers remain candidates; the fork-choice work formula especially requires verification against the exact normative rule. The schema also requires reconciliation with genesis manifest layout and fingerprint proposal. This draft implies no approval, fingerprint generation, manifest rewrite, production loader, tests, or benchmarks.
+This ordered shape makes proposed field names and identifiers concrete for review. Some identifiers remain candidates. The fork-choice work formula identifier is aligned with the normative specification's floor(2^256 / (target + 1)) definition; source implementation and independent arithmetic vectors remain verification gates. The schema also requires reconciliation with genesis manifest layout and fingerprint proposal. This draft implies no approval, fingerprint generation, manifest rewrite, production loader, tests, or benchmarks.
 
 
 The manifest-by-manifest reconciliation is documented in `network-profile-schema-manifest-reconciliation-v1.md`; it records field mappings, absent consensus groups, and unresolved canonical preimage choices. This is review material, not approval.
