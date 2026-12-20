@@ -1993,6 +1993,20 @@ impl<E: PowEngine> NodeRuntime<E> {
             .map_err(NodeRuntimeError::Peer)
     }
 
+    /// Accept a bounded batch of inbound TCP peers through the node-owned
+    /// peer runtime. The caller supplies protocol state configured for this
+    /// node's network identity and handshake policy.
+    pub fn accept_inbound_batch<I>(
+        &mut self,
+        listener: &crate::p2p_tcp::PeerTcpListener,
+        connections: I,
+    ) -> crate::p2p_runtime::InboundAcceptReport
+    where
+        I: IntoIterator<Item = crate::p2p_peer::PeerConnection>,
+    {
+        self.peers.accept_inbound_batch(listener, connections)
+    }
+
     /// Attempt one configured batch of outbound peers.
     ///
     /// The operational configuration supplies the per-batch dial budget;
