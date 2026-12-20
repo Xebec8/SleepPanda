@@ -43,6 +43,20 @@ impl From<PeerConnectionError> for PeerRuntimeError {
     }
 }
 
+
+/// Result of one bounded outbound dial batch.
+#[derive(Debug, Default)]
+pub struct OutboundConnectReport {
+    /// Number of TCP connection attempts actually made.
+    pub attempted: usize,
+    /// Successfully registered outbound peers, paired with their addresses.
+    pub connected: Vec<(SocketAddr, PeerId)>,
+    /// Failed dials or peer registrations, paired with their addresses.
+    pub failed: Vec<(SocketAddr, PeerRuntimeError)>,
+    /// Addresses already represented by an active peer and therefore not dialed.
+    pub skipped_duplicates: Vec<SocketAddr>,
+}
+
 /// Coordinates socket ownership, peer admission, protocol progress, and
 /// lifecycle expiry. It does not spawn threads or perform consensus work.
 pub struct PeerTcpRuntime {
@@ -121,6 +135,47 @@ impl PeerTcpRuntime {
         stream.set_nonblocking(true)?;
         let remote = stream.peer_addr()?;
         self.add_stream(stream, connection, PeerDirection::Outbound, remote)
+    }
+
+    /// Attempt a bounded batch of outbound connections.
+    ///
+    /// The caller supplies already-configured protocol connections so this
+    /// transport layer never chooses network identity or handshake policy.
+    /// Existing peer addresses are skipped, failures are reported per address,
+    /// and the batch never exceeds either the requested attempt budget or the
+    /// manager's currently available peer slots.
+    pub fn connect_outbound_batch<I>(
+        &mut self,
+        candidates: I,
+        timeout: Duration,
+        max_attempts: usize,
+    ) -> OutboundConnectReport
+    where
+        I: IntoIterator<Item = (SocketAddr, PeerConnection)>,
+    {
+        let mut report = OutboundConnectReport::default();
+        let mut known_addresses: std::collections::BTreeSet<SocketAddr> = self
+            .peers
+            .peer_ids()
+            .filter_map(|id| self.peers.address(id))
+            .collect();
+        let attempt_limit = max_attempts.min(self.peers.available_slots());
+
+        for (address, connection) in candidates {
+            if report.attempted >= attempt_limit {
+                break;
+            }
+            if !known_addresses.insert(address) {
+                report.skipped_duplicates.push(address);
+                continue;
+            }
+            report.attempted += 1;
+            match self.connect_outbound(address, timeout, connection) {
+                Ok(peer_id) => report.connected.push((address, peer_id)),
+                Err(error) => report.failed.push((address, error)),
+            }
+        }
+        report
     }
 
     /// Read once from a peer, feed protocol bytes, validate newly learned
