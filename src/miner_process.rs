@@ -21,6 +21,7 @@ struct ActiveWorker {
     pending_output: Option<Result<Vec<u8>, String>>,
     persistent: bool,
     input: Option<ChildStdin>,
+    awaiting_result: bool,
 }
 
 /// Result of polling the currently active worker.
@@ -101,6 +102,7 @@ impl MinerProcessSupervisor {
             pending_output: None,
             persistent: false,
             input: None,
+            awaiting_result: false,
         });
         Ok(())
     }
@@ -145,7 +147,7 @@ impl MinerProcessSupervisor {
             let _ = child.kill(); let _ = child.wait(); return Err(error);
         }
         self.active = Some(ActiveWorker {
-            child, output, pending_output: None, persistent: true, input: Some(input),
+            child, output, pending_output: None, persistent: true, input: Some(input), awaiting_result: true,
         });
         Ok(())
     }
@@ -163,10 +165,15 @@ impl MinerProcessSupervisor {
         if !matches!(active.child.try_wait(), Ok(None)) {
             return Err(io::Error::new(io::ErrorKind::BrokenPipe, "persistent miner worker has exited"));
         }
+        if active.awaiting_result {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, "persistent miner is still processing a job"));
+        }
         let input = active.input.as_mut().ok_or_else(|| io::Error::new(
             io::ErrorKind::BrokenPipe, "persistent miner stdin is closed"))?;
         input.write_all(work_frame)?;
-        input.flush()
+        input.flush()?;
+        active.awaiting_result = true;
+        Ok(())
     }
 
     fn poll_persistent(&mut self) -> WorkerPoll {
@@ -175,7 +182,10 @@ impl MinerProcessSupervisor {
             None => return WorkerPoll::Failed("no miner worker is active".into()),
         };
         match received {
-            Ok(Ok(frame)) => return WorkerPoll::Result(frame),
+            Ok(Ok(frame)) => {
+                if let Some(active) = self.active.as_mut() { active.awaiting_result = false; }
+                return WorkerPoll::Result(frame);
+            }
             Ok(Err(error)) => {
                 let _ = self.cancel();
                 return WorkerPoll::Failed(error);
