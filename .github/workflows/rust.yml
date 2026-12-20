@@ -61,8 +61,22 @@ jobs:
         run: python3 -m py_compile tools/calculate_pow_target.py tools/validate_consensus_calibration.py
       - name: Test calibration arithmetic and report validation
         run: python3 -m unittest discover -s tools -p 'test_*.py'
-      - name: Generate regtest genesis RandomX known-answer vector
-        run: cargo run --release --bin genesis_miner -- regtest | tee genesis-regtest-vector.txt
+      - name: Configure native RandomX verifier
+        run: cmake -S native -B build-randomx-vector -DCMAKE_BUILD_TYPE=Release -DSLEEPPANDA_BUILD_BENCHMARKS=ON
+      - name: Build direct upstream RandomX verifier
+        run: cmake --build build-randomx-vector --target randomx_hash_vector --config Release --parallel 2
+      - name: Generate and independently verify regtest genesis vector
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$(cargo run --quiet --release --bin genesis_miner -- regtest)"
+          printf '%s\\n' "$output" | tee genesis-regtest-vector.txt
+          key="$(printf '%s\\n' "$output" | sed -n 's/^genesis_key=//p')"
+          header="$(printf '%s\\n' "$output" | sed -n 's/^serialized_header=//p')"
+          rust_digest="$(printf '%s\\n' "$output" | sed -n 's/^randomx_digest=//p')"
+          native_digest="$(./build-randomx-vector/randomx_hash_vector "$key" "$header")"
+          echo "independent_native_digest=$native_digest" | tee -a genesis-regtest-vector.txt
+          test "$native_digest" = "$rust_digest"
       - name: Upload regtest genesis vector
         uses: actions/upload-artifact@v4
         with:
