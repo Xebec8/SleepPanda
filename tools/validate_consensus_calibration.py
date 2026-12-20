@@ -75,6 +75,19 @@ def validate(report: dict) -> tuple[int, Fraction]:
     rate = median_fraction(samples)
     target = target_for_rate(rate)
     require(target > 0, "calculated target is zero; calibration is invalid")
+    pow_limit_hex = report["network_pow_limit_hex"]
+    require(
+        isinstance(pow_limit_hex, str)
+        and len(pow_limit_hex) == 64
+        and pow_limit_hex == pow_limit_hex.lower(),
+        "network_pow_limit_hex must be 64 lowercase hexadecimal characters",
+    )
+    try:
+        network_pow_limit = int(pow_limit_hex, 16)
+    except ValueError as error:
+        raise ValueError("network_pow_limit_hex is not valid hexadecimal") from error
+    require(0 < target <= network_pow_limit <= (1 << 256) - 1,
+            "network PoW limit must be nonzero and at least the calibrated initial target")
 
     limits = report["resource_limits"]
     require(set(limits) == set(VARIABLE_LIMITS), "resource_limits must contain exactly the six variable v1 limits")
@@ -131,7 +144,7 @@ def validate(report: dict) -> tuple[int, Fraction]:
     approval = report["approval"]
     require(approval["independent_reviewer"].strip(), "independent reviewer sign-off is missing")
     require(approval["approved"] is True, "report has not been explicitly approved")
-    return target, rate
+    return target, network_pow_limit, rate
 
 
 def main() -> None:
@@ -139,9 +152,10 @@ def main() -> None:
     parser.add_argument("report", type=Path)
     args = parser.parse_args()
     report = json.loads(args.report.read_text(encoding="utf-8"))
-    target, rate = validate(report)
+    target, network_pow_limit, rate = validate(report)
     print(f"median_full_memory_hashrate={rate} hashes/second")
     print(f"proposed_initial_target={target:064x}")
+    print(f"proposed_network_pow_limit={network_pow_limit:064x}")
     print("resource_limits=validated")
     print("status=complete evidence package; owner approval still required before profile update")
 
