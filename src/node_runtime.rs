@@ -1854,8 +1854,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         F: Fn(&crate::block::Block) -> crate::pow::Hash256,
         I: IntoIterator<Item = crate::p2p_peer::PeerConnection>,
     {
-        let expired_peers =
-            self.expire_peers(now, config.handshake_timeout, config.idle_timeout);
+        let expired_peers = self.expire_peers(now, config.handshake_timeout, config.idle_timeout);
         let transaction_retries =
             self.retry_expired_transaction_requests(now, config.transaction_request_timeout);
         let accepted_inbound = self.accept_inbound_batch(listener, inbound_connections);
