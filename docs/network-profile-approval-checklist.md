@@ -13,11 +13,11 @@ Use the linked decision records for technical detail. Resolve these grouped deci
 - [x] Assign three distinct fixed 16-byte transaction-signature network IDs and distinct 4-byte P2P magic values (owner-approved 2026-12-19; exact constants and one-time derivation are in `network-id-assignment-record.md`).
 - [ ] Bind each approved network ID and magic to its canonical genesis identifier, profile version, and activation policy; publish independent positive/negative cross-network signing and handshake vectors.
 - [x] Zero spendable genesis allocation approved for mainnet, testnet, and regtest; genesis adds zero to cumulative subsidy issuance and the ordinary 50 SPND initial subsidy begins at height 1.
-- [x] Genesis transaction structure approved: exactly one coinbase transaction with one zero-value provably unspendable output and no additional transactions; exact script bytes remain pending v1 script rules.
+- [x] Genesis transaction structure and exact bytes approved: exactly one coinbase transaction with one zero-value output using the one-byte `OP_RETURN` (`6a`) script, and no additional transactions.
 - [x] Fixed genesis timestamps approved: mainnet `1798761600`, testnet `1798761601`, regtest `1798761602` (UTC 2027-01-01 00:00:00/01/02).
 - [x] Target policy approved: benchmark-calibrated mainnet/testnet targets for a 60-second interval; maximum 256-bit target reserved for regtest local mining only.
 - [x] Genesis nonce-search procedure approved: start at zero, scan unsigned 64-bit nonce values in ascending order, select the first valid digest, never wrap or silently mutate another header field.
-- [ ] Benchmark and independently review numeric mainnet/testnet targets/PoW limits; finalize canonical coinbase serialization and unspendable script bytes; run the approved nonce search and independently reproduce genesis hashes.
+- [ ] Benchmark and independently review numeric mainnet/testnet targets/PoW limits; reproduce the approved canonical genesis coinbase bytes and TxId; run the approved nonce search and independently reproduce genesis hashes.
 - [ ] Verify genesis and cross-network signing vectors independently.
 
 Decision records: `network-id-assignment-record.md`, `genesis-profile-decision-record.md`.
@@ -62,7 +62,7 @@ Decision record: `consensus-activation-versioning-decision-record.md`.
 
 ## E. Resource limits and operational budgets
 
-- [ ] Benchmark and approve the seven v1 consensus limits on documented modest reference hardware: serialized block bytes, serialized transaction bytes, transactions per block, inputs per transaction, outputs per transaction, locking-script bytes, unlocking-data bytes, and coinbase-data bytes.
+- [ ] Benchmark and approve the six variable v1 consensus limits on documented reference hardware: serialized block bytes, serialized transaction bytes, transactions per block, inputs per transaction, outputs per transaction, and maximum serialized coinbase-transaction bytes. The approved v1 spend template fixes ordinary locking-script and unlocking-data maxima at 48 and 64 bytes respectively; include them in the eight-limit profile package without treating them as benchmark-selected values.
 - [ ] Separately approve operational budgets: total/per-peer memory and queues, peer/rate limits, in-flight requests, CPU/validation concurrency, disk/recovery limits, and logging/metrics retention.
 - [ ] Keep test fixture values, peer framing caps, and local storage safety caps distinct from consensus validity limits.
 
