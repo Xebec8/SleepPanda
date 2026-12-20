@@ -420,6 +420,35 @@ pub struct PeerPollReport {
     pub flush: PeerFlushReport,
 }
 
+/// Consensus and resource limits for one node-owned network polling cycle.
+///
+/// Peer identity/handshake construction, outbound candidate discovery, and
+/// scheduling remain the caller's responsibility; this groups the stable
+/// per-cycle service limits so a process loop does not need a long argument list.
+pub struct NodeNetworkPollConfig {
+    pub max_block_bytes: usize,
+    pub max_block_response_bytes: usize,
+    pub block_limits: BlockEncodingLimits,
+    pub download_limits: BlockDownloadLimits,
+    pub transaction_limits: TransactionEncodingLimits,
+    pub max_transaction_bytes: usize,
+    pub max_request_entries: usize,
+    pub max_transaction_response_bytes: usize,
+    pub adjusted_time: u64,
+    pub handshake_timeout: Duration,
+    pub idle_timeout: Duration,
+    pub transaction_request_timeout: Duration,
+}
+
+/// Aggregate outcome of one bounded node network polling cycle.
+#[derive(Debug, Default)]
+pub struct NodeNetworkPollReport {
+    pub accepted_inbound: crate::p2p_runtime::InboundAcceptReport,
+    pub expired_peers: Vec<u64>,
+    pub transaction_retries: TransactionRequestRetryReport,
+    pub peers: PeerPollReport,
+}
+
 /// Outcome of polling the node-owned external miner process.
 pub enum ExternalMinerPoll {
     Running,
@@ -1805,6 +1834,49 @@ impl<E: PowEngine> NodeRuntime<E> {
             adjusted_time,
             block_id,
         )
+    }
+
+    /// Run one bounded network service cycle using the chainstate-owned block store.
+    ///
+    /// The caller supplies preconfigured inbound peer protocol states. Expired
+    /// peers are removed first, timed-out transaction requests are retried on
+    /// eligible established peers, inbound accepts are bounded by peer capacity,
+    /// and each remaining peer receives one read/dispatch/write pass.
+    pub fn poll_network_once_from_chainstate<F, I>(
+        &mut self,
+        listener: &crate::p2p_tcp::PeerTcpListener,
+        inbound_connections: I,
+        now: Instant,
+        config: &NodeNetworkPollConfig,
+        block_id: F,
+    ) -> NodeNetworkPollReport
+    where
+        F: Fn(&crate::block::Block) -> crate::pow::Hash256,
+        I: IntoIterator<Item = crate::p2p_peer::PeerConnection>,
+    {
+        let expired_peers =
+            self.expire_peers(now, config.handshake_timeout, config.idle_timeout);
+        let transaction_retries =
+            self.retry_expired_transaction_requests(now, config.transaction_request_timeout);
+        let accepted_inbound = self.accept_inbound_batch(listener, inbound_connections);
+        let peers = self.poll_peers_once_from_chainstate(
+            config.max_block_bytes,
+            config.max_block_response_bytes,
+            config.block_limits,
+            config.download_limits,
+            config.transaction_limits,
+            config.max_transaction_bytes,
+            config.max_request_entries,
+            config.max_transaction_response_bytes,
+            config.adjusted_time,
+            block_id,
+        );
+        NodeNetworkPollReport {
+            accepted_inbound,
+            expired_peers,
+            transaction_retries,
+            peers,
+        }
     }
 
     pub fn flush_peer_writes_once(&mut self) -> PeerFlushReport {
