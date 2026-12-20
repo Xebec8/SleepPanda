@@ -184,6 +184,7 @@ pub enum NodeRuntimeError {
     BlocksRequireRequestContext,
     InvalidControlMessage,
     Mining(MiningServiceError),
+    WorkProtocol(crate::work_protocol::ProtocolError),
 }
 
 /// Outcome of queuing a transaction announcement to established peers.
@@ -491,6 +492,22 @@ impl<E: PowEngine> NodeRuntime<E> {
         self.active_mining_transactions.clear();
         self.mining_coordinator.cancel_active();
         Ok(accepted)
+    }
+
+    /// Decode a candidate frame emitted by the one-shot miner worker and
+    /// submit it to the same full candidate-validation path as in-process work.
+    ///
+    /// The frame is untrusted input: the active job, header, proof of work,
+    /// transaction body, and current chainstate are still checked by
+    /// `accept_mined_candidate`.
+    pub fn accept_mined_candidate_frame(
+        &mut self,
+        frame: &[u8],
+        adjusted_time: u64,
+    ) -> Result<(AcceptedMinerBlock, Vec<[u8; 32]>), NodeRuntimeError> {
+        let candidate = crate::work_protocol::decode_candidate(frame)
+            .map_err(NodeRuntimeError::WorkProtocol)?;
+        self.accept_mined_candidate(&candidate, adjusted_time)
     }
 
     /// Decode a request-bound Blocks response, validate and durably admit each
