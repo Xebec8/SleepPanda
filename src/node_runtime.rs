@@ -399,6 +399,13 @@ pub enum ExternalMinerPoll {
     Accepted(AcceptedMinerBlock, Vec<[u8; 32]>),
 }
 
+/// Result of advancing an exhausted external-miner batch on the same template.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExternalMinerContinuation {
+    Continued { job_id: u64, next_nonce: u64 },
+    NonceSpaceExhausted,
+}
+
 /// The in-process integration point for the network-facing node services.
 ///
 /// Owns one proof-of-work engine, recovered chainstate, transaction pool, and
@@ -415,6 +422,7 @@ pub struct NodeRuntime<E: PowEngine> {
     mining_registry: NodeWorkRegistry,
     mining_coordinator: MiningJobCoordinator,
     active_mining_transactions: Vec<Transaction>,
+    last_miner_exhaustion: Option<(u64, u64)>,
     external_miner: crate::miner_process::MinerProcessSupervisor,
 }
 
@@ -448,6 +456,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             mining_registry: NodeWorkRegistry::default(),
             mining_coordinator: MiningJobCoordinator::default(),
             active_mining_transactions: Vec::new(),
+            last_miner_exhaustion: None,
             external_miner: crate::miner_process::MinerProcessSupervisor::default(),
         }
     }
@@ -500,6 +509,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             work.pow_limit,
         );
         self.active_mining_transactions = transactions;
+        self.last_miner_exhaustion = None;
         Ok(job)
     }
 
@@ -594,6 +604,65 @@ impl<E: PowEngine> NodeRuntime<E> {
         }
     }
 
+    /// Continue a validated exhausted batch without restarting the persistent worker.
+    /// The next job retains the exact key, target, header template and transaction body;
+    /// only the job ID and starting nonce change. Returns NonceSpaceExhausted when
+    /// the previous batch consumed the final available nonce; no wrapping or
+    /// implicit coinbase extra-nonce rollover is attempted.
+    pub fn continue_external_miner_after_exhaustion(
+        &mut self,
+        next_job_id: u64,
+    ) -> Result<ExternalMinerContinuation, NodeRuntimeError> {
+        let (exhausted_job_id, attempts) = self.last_miner_exhaustion.ok_or_else(|| {
+            NodeRuntimeError::Mining(MiningServiceError::Registry(
+                crate::work_registry::WorkRegistryError::InvalidExhaustionReport,
+            ))
+        })?;
+        let mut next_work = self.mining_registry.active_work().map_err(|error| {
+            NodeRuntimeError::Mining(MiningServiceError::Registry(error))
+        })?;
+        if next_work.job_id != exhausted_job_id {
+            return Err(NodeRuntimeError::Mining(MiningServiceError::Registry(
+                crate::work_registry::WorkRegistryError::InvalidExhaustionReport,
+            )));
+        }
+        let available = u128::from(u64::MAX) - u128::from(next_work.header.nonce) + 1;
+        if u128::from(attempts) >= available {
+            self.last_miner_exhaustion = None;
+            return Ok(ExternalMinerContinuation::NonceSpaceExhausted);
+        }
+        let next_nonce = next_work.header.nonce.checked_add(attempts).ok_or_else(|| {
+            NodeRuntimeError::Mining(MiningServiceError::Registry(
+                crate::work_registry::WorkRegistryError::InvalidExhaustionReport,
+            ))
+        })?;
+        next_work.job_id = next_job_id;
+        next_work.header.nonce = next_nonce;
+        let frame = crate::work_protocol::encode_work(&next_work)
+            .map_err(NodeRuntimeError::WorkProtocol)?;
+        self.mining_registry.publish(next_work.clone()).map_err(|error| {
+            NodeRuntimeError::Mining(MiningServiceError::Registry(error))
+        })?;
+        self.mining_coordinator.start_job(
+            next_work.key.clone(),
+            next_work.header.clone(),
+            next_work.pow_limit,
+        );
+        if let Err(error) = self.external_miner.send_work_frame(&frame) {
+            let _ = self.mining_registry.invalidate();
+            self.mining_coordinator.cancel_active();
+            self.active_mining_transactions.clear();
+            self.last_miner_exhaustion = None;
+            let _ = self.external_miner.cancel();
+            return Err(NodeRuntimeError::MinerProcess(error));
+        }
+        self.last_miner_exhaustion = None;
+        Ok(ExternalMinerContinuation::Continued {
+            job_id: next_job_id,
+            next_nonce,
+        })
+    }
+
     /// Explicitly stop external mining, for shutdown or operator cancellation.
     pub fn cancel_external_miner(&mut self) -> std::io::Result<()> {
         self.external_miner.cancel()
@@ -624,6 +693,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         )
         .map_err(NodeRuntimeError::Mining)?;
         self.active_mining_transactions.clear();
+        self.last_miner_exhaustion = None;
         self.mining_coordinator.cancel_active();
         let _ = self.external_miner.cancel();
         Ok(accepted)
@@ -665,6 +735,7 @@ impl<E: PowEngine> NodeRuntime<E> {
                     .map_err(|error| {
                         NodeRuntimeError::Mining(MiningServiceError::Registry(error))
                     })?;
+                self.last_miner_exhaustion = Some((job_id, attempts));
                 Ok(None)
             }
         }
@@ -1666,6 +1737,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         self.mining_coordinator.cancel_active();
         let work_invalidation_error = self.mining_registry.invalidate().err();
         self.active_mining_transactions.clear();
+        self.last_miner_exhaustion = None;
         let miner_cancel_error = self.external_miner.cancel().err();
         let disconnected_peers = self.shutdown_peers();
         NodeShutdownReport {
