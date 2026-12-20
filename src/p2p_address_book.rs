@@ -182,10 +182,11 @@ mod tests {
         assert!(book.record_failure(address(1), now));
         assert_eq!(book.due_addresses(now + Duration::from_secs(1), 8), vec![address(2)]);
         assert!(book.record_failure(address(1), now + base));
-        assert!(book.due_addresses(now + Duration::from_secs(5), 8).contains(&address(1)));
-        assert!(book.record_failure(address(1), now + Duration::from_secs(5)));
-        assert!(!book.due_addresses(now + Duration::from_secs(9), 8).contains(&address(1)));
-        assert!(book.due_addresses(now + Duration::from_secs(10), 8).contains(&address(1)));
+        assert!(!book.due_addresses(now + Duration::from_secs(5), 8).contains(&address(1)));
+        assert!(book.due_addresses(now + Duration::from_secs(6), 8).contains(&address(1)));
+        assert!(book.record_failure(address(1), now + Duration::from_secs(6)));
+        assert!(!book.due_addresses(now + Duration::from_secs(10), 8).contains(&address(1)));
+        assert!(book.due_addresses(now + Duration::from_secs(11), 8).contains(&address(1)));
     }
 
     #[test]
