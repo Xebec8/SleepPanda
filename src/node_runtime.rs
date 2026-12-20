@@ -604,13 +604,34 @@ impl<E: PowEngine> NodeRuntime<E> {
         job_id: u64,
         max_attempts: u64,
     ) -> Result<(Vec<u8>, MiningJob), NodeRuntimeError> {
+        self.publish_mining_work_frame_at_nonce(
+            payout_script, max_transaction_bytes, timestamp, adjusted_time, job_id, 0, max_attempts,
+        )
+    }
+
+    /// Publish mining work beginning at a caller-selected nonce cursor.
+    ///
+    /// This supports resuming a persisted or externally managed nonce range.
+    /// The cursor is part of the node-owned active snapshot, not merely a
+    /// worker-side frame override, so exhaustion accounting remains exact.
+    #[allow(clippy::too_many_arguments)]
+    pub fn publish_mining_work_frame_at_nonce(
+        &mut self,
+        payout_script: Vec<u8>,
+        max_transaction_bytes: usize,
+        timestamp: u64,
+        adjusted_time: u64,
+        job_id: u64,
+        starting_nonce: u64,
+        max_attempts: u64,
+    ) -> Result<(Vec<u8>, MiningJob), NodeRuntimeError> {
         if max_attempts == 0 {
             return Err(NodeRuntimeError::WorkProtocol(
                 crate::work_protocol::ProtocolError::InvalidAttemptBudget,
             ));
         }
         let rollover_payout_script = payout_script.clone();
-        let (work, transactions) = build_active_mempool_work(
+        let (mut work, transactions) = build_active_mempool_work(
             &self.chainstate,
             &self.mempool,
             payout_script,
@@ -621,6 +642,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             max_attempts,
         )
         .map_err(NodeRuntimeError::Mining)?;
+        work.header.nonce = starting_nonce;
         let frame =
             crate::work_protocol::encode_work(&work).map_err(NodeRuntimeError::WorkProtocol)?;
         let job = self.publish_mining_work_snapshot(&work, transactions)?;
