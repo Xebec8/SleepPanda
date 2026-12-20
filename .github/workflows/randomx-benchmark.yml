@@ -1,4 +1,4 @@
-name: RandomX dataset benchmark
+name: RandomX full-memory hash throughput benchmark
 
 on:
   workflow_dispatch:
@@ -8,45 +8,49 @@ permissions:
 
 jobs:
   benchmark:
-    name: Same-runner worker sweep (1–8)
+    name: Runner-specific full-memory hash-rate sweep
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - name: Install native build tools
         run: sudo apt-get update && sudo apt-get install -y cmake build-essential git
-      - name: Record runner hardware
+      - name: Record runner hardware and toolchain
         run: |
           mkdir -p benchmark-results
           {
-            echo "Sweep: worker counts 1 through 8 on one runner"
+            echo "Benchmark: RandomX v2 full-memory sustained 116-byte header hashing"
             echo "Runner: $RUNNER_OS / $RUNNER_ARCH"
+            echo "Commit: $GITHUB_SHA"
             echo
             lscpu
             echo
             free -h
-          } | tee benchmark-results/randomx-worker-sweep.txt
+            echo
+            cmake --version
+            c++ --version
+          } | tee benchmark-results/randomx-hash-throughput.txt
       - name: Configure benchmark
         run: cmake -S native -B build-randomx-bench -DCMAKE_BUILD_TYPE=Release -DSLEEPPANDA_BUILD_BENCHMARKS=ON
       - name: Build benchmark
         run: cmake --build build-randomx-bench --target randomx_dataset_bench --config Release --parallel 2
-      - name: Run same-runner worker sweep
+      - name: Run sustained hash-rate sweep
         shell: bash
         run: |
           set -o pipefail
-          ./build-randomx-bench/randomx_dataset_bench --sweep | tee -a benchmark-results/randomx-worker-sweep.txt
+          ./build-randomx-bench/randomx_dataset_bench 10 3 | tee -a benchmark-results/randomx-hash-throughput.txt
       - name: Add result to run summary
         if: always()
         run: |
           {
-            echo "## RandomX worker sweep (same runner)"
-            cat benchmark-results/randomx-worker-sweep.txt 2>/dev/null || echo "No benchmark output was produced."
+            echo "## RandomX full-memory hash throughput (runner-specific; not reference-hardware approval)"
+            cat benchmark-results/randomx-hash-throughput.txt 2>/dev/null || echo "No benchmark output was produced."
             echo
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload benchmark result
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: randomx-same-runner-worker-sweep
-          path: benchmark-results/randomx-worker-sweep.txt
+          name: randomx-full-memory-hash-throughput
+          path: benchmark-results/randomx-hash-throughput.txt
           if-no-files-found: warn
