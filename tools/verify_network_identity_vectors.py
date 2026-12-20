@@ -159,6 +159,10 @@ def verify(network: str) -> None:
             "benchmark-calibrated for 60-second blocks; numeric target and network PoW limit unresolved"
         )
         assert manifest["genesis_header"]["target"] is None
+        assert manifest["genesis_header"]["serialized_header"] is None
+        assert manifest["genesis_header"]["nonce"] is None
+        assert manifest["genesis_header"]["randomx_digest"] is None
+        assert manifest["genesis_header"]["block_id"] is None
 
     expected_network_id = sha256(NETWORK_ID_DOMAIN + network.encode("ascii"))[:16].hex()
     expected_magic = sha256(P2P_MAGIC_DOMAIN + network.encode("ascii"))[:4].hex()
@@ -201,7 +205,8 @@ def main() -> None:
     for network in NETWORKS:
         verify(network)
     print("PASS: network identity, genesis unsigned-transaction TxId, one-leaf Merkle root, and genesis-key derivation.")
-    print("NOT VERIFIED: RandomX digest, nonce search, block ID, target calibration, resource limits, or profile fingerprint.")
+    print("REGTEST RANDOMX: digest and nonce are independently cross-checked in CI through the direct upstream C API path.")
+    print("STILL OPEN: mainnet/testnet target proofs, six resource limits, canonical profile schema/fingerprint approval.")
 
 
 if __name__ == "__main__":
