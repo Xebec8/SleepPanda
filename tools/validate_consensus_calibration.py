@@ -115,7 +115,8 @@ def validate(report: dict) -> tuple[int, int, Fraction]:
             "max_transaction_bytes cannot fit inside max_block_bytes")
     require(coinbase_bytes >= MIN_COINBASE_BYTES, "coinbase limit cannot fit the approved payout and 26-byte commitment")
     require(coinbase_bytes <= tx_bytes, "coinbase transaction limit exceeds transaction limit")
-    required_tx = max(76 + 108 * inputs, 124 + 60 * outputs, MIN_COINBASE_BYTES)
+    # Both configured count maxima may occur in the same ordinary transaction.
+    required_tx = max(16 + 108 * inputs + 60 * outputs, MIN_COINBASE_BYTES)
     require(tx_bytes >= required_tx, f"transaction byte limit cannot encode configured input/output maxima (need at least {required_tx})")
     minimum_block = (
         HEADER_BYTES + BLOCK_COUNT_PREFIX_BYTES
