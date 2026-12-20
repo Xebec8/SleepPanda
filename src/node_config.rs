@@ -1,5 +1,6 @@
 //! Validated operational settings for a future node process.
 
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -35,6 +36,7 @@ pub enum NodeConfigError {
     HelpRequested,
     MalformedConfigLine(usize),
     UnknownConfigKey(String),
+    DuplicateConfigKey(String),
     ConfigFileReadError(String),
     DuplicateConfigPath,
 }
@@ -143,6 +145,7 @@ impl NodeConfig {
     /// Blank lines and lines beginning with # are ignored.
     pub fn from_config_str(input: &str) -> Result<Self, NodeConfigError> {
         let mut config = Self::default();
+        let mut seen_keys = HashSet::new();
         for (index, raw_line) in input.lines().enumerate() {
             let line = raw_line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -153,6 +156,9 @@ impl NodeConfig {
                 .ok_or(NodeConfigError::MalformedConfigLine(index + 1))?;
             let key = key.trim();
             let value = value.trim();
+            if !seen_keys.insert(key.to_owned()) {
+                return Err(NodeConfigError::DuplicateConfigKey(key.to_owned()));
+            }
             match key {
                 "listen" => {
                     config.listen_addr = value
@@ -413,6 +419,14 @@ mod tests {
                 ["--max-outbound", "3"],
             ),
             Err(NodeConfigError::OutboundAttemptsExceedPeerLimit)
+        );
+    }
+
+    #[test]
+    fn config_file_rejects_duplicate_keys_instead_of_silently_overriding() {
+        assert_eq!(
+            NodeConfig::from_config_str("max_peers=8\nmax_peers=16\n"),
+            Err(NodeConfigError::DuplicateConfigKey("max_peers".into()))
         );
     }
 
