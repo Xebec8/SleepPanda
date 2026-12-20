@@ -162,7 +162,7 @@ impl MinerProcessSupervisor {
                     let _ = active.child.wait();
                 }
                 WorkerPoll::Failed(format!("could not inspect miner worker: {error}"))
-            },
+            }
         }
     }
 
