@@ -1,5 +1,4 @@
 #include <cstdint>
-#include <cstdlib>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -10,12 +9,17 @@ static bool decode_hex(const std::string& text, std::vector<uint8_t>& output) {
     if ((text.size() % 2) != 0) return false;
     output.clear();
     output.reserve(text.size() / 2);
+    const auto nibble = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
     for (std::size_t i = 0; i < text.size(); i += 2) {
-        const std::string pair = text.substr(i, 2);
-        char* end = nullptr;
-        const unsigned long value = std::strtoul(pair.c_str(), &end, 16);
-        if (end == nullptr || *end != '\0' || value > 255) return false;
-        output.push_back(static_cast<uint8_t>(value));
+        const int high = nibble(text[i]);
+        const int low = nibble(text[i + 1]);
+        if (high < 0 || low < 0) return false;
+        output.push_back(static_cast<uint8_t>((high << 4) | low));
     }
     return true;
 }
