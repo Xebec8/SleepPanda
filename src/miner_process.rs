@@ -75,19 +75,29 @@ impl MinerProcessSupervisor {
             return Err(error);
         }
 
-        let mut stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| io::Error::other("worker stdout was not piped"))?;
+        let Some(mut stdout) = child.stdout.take() else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io::Error::other("worker stdout was not piped"));
+        };
         let (sender, output) = mpsc::channel();
-        thread::Builder::new()
+        let reader = thread::Builder::new()
             .name("spnd-miner-output".into())
             .spawn(move || {
                 let result = read_bounded_worker_result(&mut stdout);
                 let _ = sender.send(result);
-            })?;
+            });
+        if let Err(error) = reader {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
 
-        self.active = Some(ActiveWorker { child, output, pending_output: None });
+        self.active = Some(ActiveWorker {
+            child,
+            output,
+            pending_output: None,
+        });
         Ok(())
     }
 
@@ -105,7 +115,19 @@ impl MinerProcessSupervisor {
             match active.output.try_recv() {
                 Ok(output) => active.pending_output = Some(output),
                 Err(TryRecvError::Disconnected) => {
-                    let _ = self.active.take();
+                    if let Some(mut active) = self.active.take() {
+                        match active.child.try_wait() {
+                            Ok(Some(_)) => {}
+                            Ok(None) => {
+                                let _ = active.child.kill();
+                                let _ = active.child.wait();
+                            }
+                            Err(_) => {
+                                let _ = active.child.kill();
+                                let _ = active.child.wait();
+                            }
+                        }
+                    }
                     return WorkerPoll::Failed("miner worker output thread stopped".into());
                 }
                 Err(TryRecvError::Empty) => {}
@@ -115,7 +137,10 @@ impl MinerProcessSupervisor {
         match active.child.try_wait() {
             Ok(Some(status)) => {
                 let mut active = self.active.take().expect("active worker exists");
-                let output = active.pending_output.take().or_else(|| active.output.recv().ok());
+                let output = active
+                    .pending_output
+                    .take()
+                    .or_else(|| active.output.recv().ok());
                 match (output, status.success()) {
                     (Some(Ok(frame)), true) => WorkerPoll::Result(frame),
                     (Some(Ok(_)), false) => {
