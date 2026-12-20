@@ -90,7 +90,10 @@ mod miner_nonce_continuation_tests {
     #[test]
     fn advances_without_reusing_the_exhausted_batch_nonce_range() {
         assert_eq!(next_nonce_after_exhausted_batch(10, 4), Some(14));
-        assert_eq!(next_nonce_after_exhausted_batch(u64::MAX - 1, 1), Some(u64::MAX));
+        assert_eq!(
+            next_nonce_after_exhausted_batch(u64::MAX - 1, 1),
+            Some(u64::MAX)
+        );
     }
 
     #[test]
@@ -662,7 +665,9 @@ impl<E: PowEngine> NodeRuntime<E> {
                 self.mining_coordinator.cancel_active();
                 self.active_mining_transactions.clear();
                 self.last_miner_exhaustion = None;
-                self.external_miner.cancel().map_err(NodeRuntimeError::MinerProcess)?;
+                self.external_miner
+                    .cancel()
+                    .map_err(NodeRuntimeError::MinerProcess)?;
                 return Ok(ExternalMinerContinuation::NonceSpaceExhausted);
             }
         };
