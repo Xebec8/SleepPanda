@@ -1974,6 +1974,7 @@ mod miner_rollover_time_tests {
     use crate::block_index::IndexedBlock;
     use crate::chainstate_transition::ChainTip;
     use crate::mempool::MempoolLimits;
+    use crate::node_chainstate::NodeChainstateConfig;
     use crate::signing::NETWORK_ID_LENGTH;
     use crate::transaction::{Transaction, TxOutput};
     use crate::transaction_hash::TransactionEncodingLimits;
