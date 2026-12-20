@@ -274,7 +274,11 @@ mod tests {
 
     #[test]
     fn worker_result_rejects_unknown_status() {
-        let mut bytes = encode_worker_result(&WorkerResult::Exhausted { job_id: 1, attempts: 1 }).unwrap();
+        let mut bytes = encode_worker_result(&WorkerResult::Exhausted {
+            job_id: 1,
+            attempts: 1,
+        })
+        .unwrap();
         bytes[10] = 9;
         assert_eq!(
             decode_worker_result(&bytes),
