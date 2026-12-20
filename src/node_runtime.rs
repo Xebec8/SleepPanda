@@ -185,6 +185,7 @@ pub enum NodeRuntimeError {
     BlocksRequireRequestContext,
     InvalidControlMessage,
     Mining(MiningServiceError),
+    MinerProcess(std::io::Error),
     WorkProtocol(crate::work_protocol::ProtocolError),
 }
 
@@ -475,8 +476,10 @@ impl<E: PowEngine> NodeRuntime<E> {
         work: &MiningWork,
         transactions: Vec<Transaction>,
     ) -> Result<MiningJob, NodeRuntimeError> {
-        // A new immutable job supersedes any external worker still hashing old work.
-        let _ = self.external_miner.cancel();
+        // Do not publish replacement work while an old worker may still be running.
+        self.external_miner
+            .cancel()
+            .map_err(NodeRuntimeError::MinerProcess)?;
         self.mining_registry
             .publish(work.clone())
             .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
