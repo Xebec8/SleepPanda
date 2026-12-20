@@ -89,6 +89,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     } else {
         return Err("mainnet/testnet require the approved 64-character target hex".into());
     };
+    if target == [0; 32] {
+        return Err("genesis target must be nonzero".into());
+    }
     let max_nonce = if args.len() == 4 {
         args[3].parse::<u64>()?
     } else {
@@ -127,6 +130,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             })?;
         if digest <= target {
             println!("network={network}");
+            println!("timestamp={timestamp}");
+            println!("target={}", hex(&target));
             println!("genesis_key={}", hex(&key));
             println!("nonce={nonce}");
             println!("serialized_header={}", hex(&header.serialize()));
