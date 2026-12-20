@@ -69,6 +69,8 @@ def validate(report: dict) -> tuple[int, int, Fraction]:
     require(benchmark["mode"] == "full-memory", "target calibration requires RandomX full-memory mode")
     workers = benchmark["worker_count"]
     require(isinstance(workers, int) and 1 <= workers <= 32, "worker_count must be 1..32")
+    require(str(benchmark.get("worker_count_selection_rationale", "")).strip(),
+            "worker-count selection rationale is missing")
     require(benchmark["warmup_seconds"] >= 2, "each worker count needs at least two seconds of warmup")
     require(benchmark["sample_seconds"] >= 10, "each timed hashrate sample must be at least ten seconds")
     samples = [Fraction(str(value)) for value in benchmark["samples_hashes_per_second"]]
