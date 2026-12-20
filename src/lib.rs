@@ -25,6 +25,7 @@ pub mod header;
 pub mod mempool;
 pub mod merkle;
 pub mod miner;
+pub mod miner_process;
 pub mod mining_service;
 pub mod mining_template;
 pub mod node_chainstate;
