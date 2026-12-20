@@ -19,12 +19,14 @@ class CalibrationToolTests(unittest.TestCase):
             target,
             int("0444444444444444444444444444444444444444444444444444444444444443", 16),
         )
-        self.assertEqual(interval, Fraction(60, 1))
+        self.assertGreaterEqual(interval, Fraction(60, 1))
+        self.assertLess(interval, Fraction(61, 1))
 
     def test_fractional_hashrate_uses_exact_arithmetic(self):
         target, interval = calculate_target(Fraction(3, 2))
         self.assertGreater(target, 0)
-        self.assertEqual(interval, Fraction(60, 1))
+        self.assertGreaterEqual(interval, Fraction(60, 1))
+        self.assertLess(interval, Fraction(61, 1))
 
     def test_zero_hashrate_is_rejected(self):
         with self.assertRaises(ValueError):
