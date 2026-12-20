@@ -70,19 +70,6 @@ impl NodeConfig {
                 }
             }
 
-            let option_name = match option.as_str() {
-                "--listen" => Some("--listen"),
-                "--max-peers" => Some("--max-peers"),
-                "--poll-ms" => Some("--poll-ms"),
-                "--max-outbound" => Some("--max-outbound"),
-                _ => None,
-            };
-            if let Some(name) = option_name {
-                if !seen_options.insert(name) {
-                    return Err(NodeConfigError::DuplicateArgument(name));
-                }
-            }
-
             let value = args.next().ok_or_else(|| match option.as_str() {
                 "--listen" => NodeConfigError::MissingArgumentValue("--listen"),
                 "--max-peers" => NodeConfigError::MissingArgumentValue("--max-peers"),
@@ -231,6 +218,19 @@ impl NodeConfig {
             if option == "--help" || option == "-h" {
                 return Err(NodeConfigError::HelpRequested);
             }
+            let option_name = match option.as_str() {
+                "--listen" => Some("--listen"),
+                "--max-peers" => Some("--max-peers"),
+                "--poll-ms" => Some("--poll-ms"),
+                "--max-outbound" => Some("--max-outbound"),
+                _ => None,
+            };
+            if let Some(name) = option_name {
+                if !seen_options.insert(name) {
+                    return Err(NodeConfigError::DuplicateArgument(name));
+                }
+            }
+
             let value = args.next().ok_or_else(|| match option.as_str() {
                 "--listen" => NodeConfigError::MissingArgumentValue("--listen"),
                 "--max-peers" => NodeConfigError::MissingArgumentValue("--max-peers"),
