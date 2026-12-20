@@ -277,3 +277,74 @@ fn persistent_worker_processes_multiple_jobs_without_restart() {
         .expect("persistent worker should be reaped");
     assert!(!supervisor.is_active());
 }
+
+
+#[test]
+fn persistent_worker_exit_is_reported_and_reaped() {
+    use sleeppanda_consensus::header::BlockHeader;
+    use sleeppanda_consensus::work_protocol::{decode_worker_result, encode_work, MiningWork, WorkerResult};
+
+    let executable = Path::new(env!("CARGO_BIN_EXE_spnd-miner-worker"));
+    let initial = encode_work(&MiningWork {
+        job_id: 301,
+        key: vec![7; 32],
+        header: BlockHeader {
+            version: 1,
+            previous_block_hash: [1; 32],
+            transaction_merkle_root: [2; 32],
+            timestamp: 1_700_000_000,
+            target: [0xff; 32],
+            nonce: 0,
+        },
+        pow_limit: [0xff; 32],
+        max_attempts: 1,
+    })
+    .expect("valid initial work frame");
+    let mut supervisor = MinerProcessSupervisor::default();
+    supervisor
+        .start_persistent(executable, &initial, false)
+        .expect("persistent worker should start");
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        match supervisor.poll() {
+            WorkerPoll::Running => {
+                assert!(Instant::now() < deadline, "initial persistent job timed out");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            WorkerPoll::Result(frame) => {
+                assert!(matches!(
+                    decode_worker_result(&frame),
+                    Ok(WorkerResult::Candidate(candidate)) if candidate.job_id == 301
+                ));
+                break;
+            }
+            WorkerPoll::Failed(error) => panic!("initial persistent job failed: {error}"),
+        }
+    }
+
+    // This has a valid outer frame but an invalid work payload. The worker must
+    // terminate, and the supervisor must report the exit rather than stay Running.
+    supervisor
+        .send_work_frame(b"SPNW\\x01\\x01\\x00\\x00\\x00\\x00")
+        .expect("well-framed payload should reach worker");
+
+    let exit_deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match supervisor.poll() {
+            WorkerPoll::Running => {
+                assert!(
+                    Instant::now() < exit_deadline,
+                    "persistent worker exit was not observed"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            WorkerPoll::Failed(_) => break,
+            WorkerPoll::Result(_) => panic!("invalid work unexpectedly produced a result"),
+        }
+    }
+    assert!(
+        !supervisor.is_active(),
+        "exited persistent worker must be reaped"
+    );
+}
