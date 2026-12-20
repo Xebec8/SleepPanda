@@ -2293,6 +2293,20 @@ mod miner_rollover_time_tests {
 
         let listener =
             crate::p2p_tcp::PeerTcpListener::bind("127.0.0.1:0".parse().unwrap(), true).unwrap();
+        let client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let inbound_connection = crate::p2p_peer::PeerConnection::new(
+            crate::p2p_session::PeerSessionConfig::new(
+                crate::p2p_transport::FrameLimits::new(128).unwrap(),
+                crate::p2p_message::PeerMessageLimits::new(1, 125).unwrap(),
+            )
+            .unwrap(),
+            crate::p2p_handshake::PeerHandshakeConfig {
+                network_id: *b"SPND",
+                local_nonce: 88,
+            },
+            1024,
+        )
+        .unwrap();
         let poll_config = NodeNetworkPollConfig {
             max_block_bytes: 1_000_000,
             max_block_response_bytes: 1_000_000,
@@ -2315,13 +2329,15 @@ mod miner_rollover_time_tests {
         };
         let poll = runtime.poll_network_once_from_chainstate(
             &listener,
-            std::iter::empty(),
+            std::iter::once(inbound_connection),
             Instant::now(),
             &poll_config,
             |_| [0; 32],
         );
-        assert!(poll.accepted_inbound.accepted.is_empty());
+        assert_eq!(poll.accepted_inbound.accepted.len(), 1);
         assert!(poll.accepted_inbound.failed.is_empty());
+        assert_eq!(poll.peers.flush.bytes_written.len(), 1);
+        drop(client);
         assert!(poll.expired_peers.is_empty());
         assert!(poll.transaction_retries.retried.is_empty());
         assert!(poll.peers.peer_reads.is_empty());
