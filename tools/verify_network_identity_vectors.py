@@ -25,68 +25,41 @@ def sha256(data: bytes) -> bytes:
     return hashlib.sha256(data).digest()
 
 
-def read_compact_size(data: bytes, offset: int) -> tuple[int, int]:
-    if offset >= len(data):
-        raise ValueError("truncated CompactSize")
-    marker = data[offset]
-    offset += 1
-    if marker < 253:
-        return marker, offset
-    width = {253: 2, 254: 4, 255: 8}[marker]
-    end = offset + width
+def read_u32(data: bytes, offset: int) -> tuple[int, int]:
+    end = offset + 4
     if end > len(data):
-        raise ValueError("truncated CompactSize payload")
-    value = int.from_bytes(data[offset:end], "little")
-    minimum = {2: 253, 4: 0x10000, 8: 0x100000000}[width]
-    if value < minimum:
-        raise ValueError("non-canonical CompactSize")
-    return value, end
-
-
-def compact_size(value: int) -> bytes:
-    if value < 253:
-        return bytes((value,))
-    if value <= 0xFFFF:
-        return b"\xfd" + value.to_bytes(2, "little")
-    if value <= 0xFFFFFFFF:
-        return b"\xfe" + value.to_bytes(4, "little")
-    return b"\xff" + value.to_bytes(8, "little")
+        raise ValueError("truncated u32")
+    return int.from_bytes(data[offset:end], "little"), end
 
 
 def unsigned_transaction_encoding(serialized: bytes) -> bytes:
-    """Remove each input's unlocking-data length and bytes, retaining all else."""
+    """Remove each input's fixed-width unlocking-data length and bytes."""
     if len(serialized) < 4:
         raise ValueError("truncated transaction version")
     out = bytearray(serialized[:4])
     offset = 4
-    input_count, offset = read_compact_size(serialized, offset)
-    out += compact_size(input_count)
+    input_count, offset = read_u32(serialized, offset)
+    out += input_count.to_bytes(4, "little")
     for _ in range(input_count):
         if offset + 36 > len(serialized):
             raise ValueError("truncated input outpoint")
         out += serialized[offset:offset + 36]
         offset += 36
-        if offset + 4 > len(serialized):
-            raise ValueError("truncated input unlocking-data length")
-        script_length = int.from_bytes(serialized[offset:offset + 4], "little")
-        offset += 4
+        script_length, offset = read_u32(serialized, offset)
         if offset + script_length + 4 > len(serialized):
             raise ValueError("truncated input unlocking data or sequence")
         offset += script_length
         out += serialized[offset:offset + 4]
         offset += 4
-    output_count, offset = read_compact_size(serialized, offset)
-    out += compact_size(output_count)
+    output_count, offset = read_u32(serialized, offset)
+    out += output_count.to_bytes(4, "little")
     for _ in range(output_count):
         if offset + 8 > len(serialized):
             raise ValueError("truncated output value")
         out += serialized[offset:offset + 8]
         offset += 8
-        if offset + 4 > len(serialized):
-            raise ValueError("truncated output locking-script length")
-        script_length = int.from_bytes(serialized[offset:offset + 4], "little")
-        out += serialized[offset:offset + 4]
-        offset += 4
+        script_length, offset = read_u32(serialized, offset)
+        out += script_length.to_bytes(4, "little")
         if offset + script_length > len(serialized):
             raise ValueError("truncated output script")
         out += serialized[offset:offset + script_length]
@@ -95,7 +68,6 @@ def unsigned_transaction_encoding(serialized: bytes) -> bytes:
         raise ValueError("trailing or missing transaction bytes")
     out += serialized[offset:offset + 4]
     return bytes(out)
-
 
 def verify(network: str) -> None:
     path = ROOT / "networks" / network / "genesis-v1.json"
