@@ -366,6 +366,9 @@ pub struct TransactionRequestRetryReport {
 pub struct NodeShutdownReport {
     pub disconnected_peers: Vec<u64>,
     pub miner_cancel_error: Option<std::io::Error>,
+    /// Failure to invalidate the active worker snapshot; shutdown still
+    /// proceeds, but callers must treat this as an unhealthy shutdown.
+    pub work_invalidation_error: Option<crate::work_registry::WorkRegistryError>,
 }
 
 /// Result of attempting one bounded write on each registered peer socket.
@@ -1639,11 +1642,17 @@ impl<E: PowEngine> NodeRuntime<E> {
     /// inspected or reaped; that error is returned in the report for operator
     /// handling rather than preventing network teardown.
     pub fn shutdown(&mut self) -> NodeShutdownReport {
+        // Revoke both mining paths before tearing down peer transports. A
+        // candidate already in flight must no longer match an active job.
+        self.mining_coordinator.cancel_active();
+        let work_invalidation_error = self.mining_registry.invalidate().err();
+        self.active_mining_transactions.clear();
         let miner_cancel_error = self.external_miner.cancel().err();
         let disconnected_peers = self.shutdown_peers();
         NodeShutdownReport {
             disconnected_peers,
             miner_cancel_error,
+            work_invalidation_error,
         }
     }
 
