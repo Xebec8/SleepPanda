@@ -2327,8 +2327,9 @@ mod miner_rollover_time_tests {
         assert!(poll.accepted_inbound.failed.is_empty());
         assert!(poll.expired_peers.is_empty());
         assert!(poll.transaction_retries.retried.is_empty());
-        assert!(poll.peers.polled.is_empty());
-        assert!(poll.peers.failed_peers.is_empty());
+        assert!(poll.peers.peer_reads.is_empty());
+        assert!(poll.peers.read_failures.is_empty());
+        assert!(poll.peers.flush.failed_peers.is_empty());
 
         drop(runtime);
         fs::remove_dir_all(root).unwrap();
