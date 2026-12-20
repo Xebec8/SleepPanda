@@ -618,9 +618,10 @@ impl<E: PowEngine> NodeRuntime<E> {
                 crate::work_registry::WorkRegistryError::InvalidExhaustionReport,
             ))
         })?;
-        let mut next_work = self.mining_registry.active_work().map_err(|error| {
-            NodeRuntimeError::Mining(MiningServiceError::Registry(error))
-        })?;
+        let mut next_work = self
+            .mining_registry
+            .active_work()
+            .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
         if next_work.job_id != exhausted_job_id {
             return Err(NodeRuntimeError::Mining(MiningServiceError::Registry(
                 crate::work_registry::WorkRegistryError::InvalidExhaustionReport,
@@ -631,18 +632,22 @@ impl<E: PowEngine> NodeRuntime<E> {
             self.last_miner_exhaustion = None;
             return Ok(ExternalMinerContinuation::NonceSpaceExhausted);
         }
-        let next_nonce = next_work.header.nonce.checked_add(attempts).ok_or_else(|| {
-            NodeRuntimeError::Mining(MiningServiceError::Registry(
-                crate::work_registry::WorkRegistryError::InvalidExhaustionReport,
-            ))
-        })?;
+        let next_nonce = next_work
+            .header
+            .nonce
+            .checked_add(attempts)
+            .ok_or_else(|| {
+                NodeRuntimeError::Mining(MiningServiceError::Registry(
+                    crate::work_registry::WorkRegistryError::InvalidExhaustionReport,
+                ))
+            })?;
         next_work.job_id = next_job_id;
         next_work.header.nonce = next_nonce;
         let frame = crate::work_protocol::encode_work(&next_work)
             .map_err(NodeRuntimeError::WorkProtocol)?;
-        self.mining_registry.publish(next_work.clone()).map_err(|error| {
-            NodeRuntimeError::Mining(MiningServiceError::Registry(error))
-        })?;
+        self.mining_registry
+            .publish(next_work.clone())
+            .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
         self.mining_coordinator.start_job(
             next_work.key.clone(),
             next_work.header.clone(),
