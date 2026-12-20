@@ -2,7 +2,7 @@
 
 **Status: procedure proposal; no numeric consensus limits selected and no benchmark claimed.**
 
-This protocol turns the eight required v1 consensus limits into one reproducible benchmark and review package. Consensus validity limits are distinct from transport framing caps, storage recovery safeguards, and operator-configured process budgets.
+This protocol turns the six variable v1 consensus limits and three fixed format lengths into one reproducible benchmark and review package. Consensus validity limits are distinct from transport framing caps, storage recovery safeguards, and operator-configured process budgets.
 
 ## 1. Limits to calibrate
 
@@ -123,7 +123,7 @@ The six variable limits are exactly: maximum block bytes, maximum transaction by
 
 ## 5. Separate operational budgets
 
-A separate node operational policy must set process/per-peer memory and queue budgets, peer count/rates, in-flight requests, CPU/validation concurrency, disk/recovery quotas, and log/metrics retention. These are operator/runtime safety settings and must not be confused with the eight consensus validity limits.
+A separate node operational policy must set process/per-peer memory and queue budgets, peer count/rates, in-flight requests, CPU/validation concurrency, disk/recovery quotas, and log/metrics retention. These are operator/runtime safety settings and must not be confused with the six variable consensus validity limits or the three fixed format lengths.
 
 ## 6. Required output and approval
 
