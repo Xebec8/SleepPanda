@@ -575,8 +575,11 @@ impl<E: PowEngine> NodeRuntime<E> {
                 .accept_mined_candidate(&candidate, adjusted_time)
                 .map(Some),
             crate::work_protocol::WorkerResult::Exhausted { job_id, .. } => {
-                let active = self.mining_registry.active_job_id();
-                if active != Some(job_id) {
+                let active = self
+                    .mining_registry
+                    .active_work()
+                    .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
+                if active.job_id != job_id {
                     return Err(NodeRuntimeError::Mining(MiningServiceError::Registry(
                         crate::work_registry::WorkRegistryError::NoActiveJob,
                     )));
