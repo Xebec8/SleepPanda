@@ -259,6 +259,32 @@ mod tests {
     }
 
     #[test]
+    fn approved_genesis_coinbase_serialization_and_txid_match_profile_vector() {
+        let genesis = Transaction {
+            version: 1,
+            inputs: vec![TxInput {
+                previous_output: OutPoint {
+                    transaction_id: [0; 32],
+                    output_index: u32::MAX,
+                },
+                unlocking_data: vec![],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![TxOutput {
+                value: 0,
+                locking_script: vec![0x6a],
+            }],
+            lock_time: 0,
+        };
+        let expected = "01000000010000000000000000000000000000000000000000000000000000000000000000000000ffffffff00000000ffffffff010000000000000000000000010000006a00000000";
+        assert_eq!(hex(&serialize_full_transaction(&genesis, LIMITS).unwrap()), expected);
+        assert_eq!(
+            hex(&transaction_id(&genesis, LIMITS).unwrap()),
+            "8250667ee4386f8fdab1c4aeb2042bcae03a76834c5fc51d858b6a812a5aed3e"
+        );
+    }
+
+    #[test]
     fn changing_unlocking_data_changes_authid_but_not_txid() {
         let mut tx = sample();
         let original_txid = transaction_id(&tx, LIMITS).unwrap();
