@@ -455,10 +455,8 @@ fn build_external_miner_rollover_work(
     policy: &ExternalMinerRolloverPolicy,
     next_job_id: u64,
     adjusted_time: u64,
-) -> Result<
-    Option<(MiningWork, Vec<Transaction>, ExternalMinerRolloverPolicy)>,
-    MiningServiceError,
-> {
+) -> Result<Option<(MiningWork, Vec<Transaction>, ExternalMinerRolloverPolicy)>, MiningServiceError>
+{
     let Some(extra_nonce) = policy.extra_nonce.checked_add(1) else {
         return Ok(None);
     };
@@ -810,10 +808,11 @@ impl<E: PowEngine> NodeRuntime<E> {
             next_job_id,
             adjusted_time,
         )
-        .map_err(NodeRuntimeError::Mining)? else {
-            self.mining_registry.invalidate().map_err(|error| {
-                NodeRuntimeError::Mining(MiningServiceError::Registry(error))
-            })?;
+        .map_err(NodeRuntimeError::Mining)?
+        else {
+            self.mining_registry
+                .invalidate()
+                .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
             self.mining_coordinator.cancel_active();
             self.active_mining_transactions.clear();
             self.last_miner_exhaustion = None;
@@ -2131,25 +2130,26 @@ mod miner_rollover_time_tests {
         assert_eq!(policy.adjusted_time, 1_700_000_250);
 
         let previous = runtime.mining_registry.active_work().unwrap();
-        let (next_work, next_transactions, next_policy) =
-            build_external_miner_rollover_work(
-                &runtime.chainstate,
-                &runtime.mempool,
-                &policy,
-                11,
-                1_700_000_200,
-            )
-            .unwrap()
-            .expect("extra-nonce space should remain");
+        let (next_work, next_transactions, next_policy) = build_external_miner_rollover_work(
+            &runtime.chainstate,
+            &runtime.mempool,
+            &policy,
+            11,
+            1_700_000_200,
+        )
+        .unwrap()
+        .expect("extra-nonce space should remain");
 
         assert_eq!(next_work.job_id, 11);
         assert_eq!(next_work.header.nonce, 0);
         assert_ne!(
-            next_work.header.transaction_merkle_root,
-            previous.header.transaction_merkle_root,
+            next_work.header.transaction_merkle_root, previous.header.transaction_merkle_root,
             "coinbase extra nonce must produce a new transaction merkle root"
         );
-        assert_eq!(next_transactions.len(), runtime.active_mining_transactions.len());
+        assert_eq!(
+            next_transactions.len(),
+            runtime.active_mining_transactions.len()
+        );
         assert_eq!(next_policy.extra_nonce, policy.extra_nonce + 1);
         assert_eq!(next_policy.adjusted_time, 1_700_000_250);
 
