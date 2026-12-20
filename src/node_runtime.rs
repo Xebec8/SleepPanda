@@ -1866,11 +1866,8 @@ impl<E: PowEngine> NodeRuntime<E> {
         let transaction_retries =
             self.retry_expired_transaction_requests(now, config.transaction_request_timeout);
         let accepted_inbound = self.accept_inbound_batch(listener, inbound_connections);
-        let connected_outbound = self.connect_outbound_batch(
-            outbound_candidates,
-            outbound_timeout,
-            node_config,
-        );
+        let connected_outbound =
+            self.connect_outbound_batch(outbound_candidates, outbound_timeout, node_config);
         let peers = self.poll_peers_once_from_chainstate(
             config.max_block_bytes,
             config.max_block_response_bytes,
