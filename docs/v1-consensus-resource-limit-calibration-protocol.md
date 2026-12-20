@@ -6,18 +6,24 @@ This protocol turns the eight required v1 consensus limits into one reproducible
 
 ## 1. Limits to calibrate
 
-The profile must select exactly these eight limits:
+The profile must select exactly these **six variable consensus limits**:
 
 1. Maximum serialized block bytes.
 2. Maximum serialized transaction bytes.
 3. Maximum transactions per block.
 4. Maximum inputs per transaction.
 5. Maximum outputs per transaction.
-6. Maximum locking-script bytes.
-7. Maximum unlocking-data bytes.
-8. Maximum serialized coinbase transaction bytes (including all fields and scripts).
+6. Maximum serialized coinbase transaction bytes (including all fields and scripts).
 
-The calibration report must publish eight numeric values, with input and output counts reported separately.
+The report must publish these six measured/selected numeric values, with input and output counts reported separately.
+
+Three related v1 lengths are fixed by the spend/coinbase formats, not calibrated:
+
+- Maximum ordinary locking-script length: 48 bytes.
+- Maximum ordinary unlocking-signature length: 64 bytes.
+- Coinbase unlocking-data length: 0 bytes (empty).
+
+Do not treat these fixed format lengths as additional tunable resource limits. The validator requires evidence for the six variable limits and checks their consistency with the fixed serialization rules.
 
 ## 2. Required reference environment
 
