@@ -65,6 +65,8 @@ class CalibrationToolTests(unittest.TestCase):
             "benchmark": {
                 "mode": "full-memory",
                 "worker_count": 16,
+                "warmup_seconds": 2,
+                "sample_seconds": 10,
                 "samples_hashes_per_second": ["1000", "1010", "990", "1005", "995"],
             },
             "resource_limits": {
@@ -128,7 +130,7 @@ class CalibrationToolTests(unittest.TestCase):
             "repository_commit": "b" * 40,
             "randomx_commit": RANDOMX_COMMIT,
             "network_pow_limit_hex": "ff" * 32,
-            "benchmark": {"mode": "full-memory", "worker_count": 16, "samples_hashes_per_second": ["1000"] * 5},
+            "benchmark": {"mode": "full-memory", "worker_count": 16, "warmup_seconds": 2, "sample_seconds": 10, "samples_hashes_per_second": ["1000"] * 5},
             "resource_limits": {
                 "max_block_bytes": 1000, "max_transaction_bytes": 900,
                 "max_transactions_per_block": 100, "max_inputs_per_transaction": 1,
