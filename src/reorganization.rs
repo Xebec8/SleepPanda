@@ -454,13 +454,8 @@ pub fn select_and_plan_reorganization(
     for candidate in candidate_tips {
         let work = cumulative_work_for_tip(index, candidate, pow_limit)
             .map_err(ReorganizationPlanError::ChainWork)?;
-        if compare_work_then_hash(
-            &work,
-            candidate,
-            &best_work,
-            &best_hash,
-            active_tip,
-        ) == core::cmp::Ordering::Greater
+        if compare_work_then_hash(&work, candidate, &best_work, &best_hash, active_tip)
+            == core::cmp::Ordering::Greater
         {
             best_hash = *candidate;
             best_work = work;
