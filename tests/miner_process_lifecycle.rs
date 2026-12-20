@@ -140,3 +140,53 @@ fn active_worker_can_be_cancelled_and_reaped() {
         .cancel()
         .expect("repeated cancellation should remain safe");
 }
+
+
+#[test]
+fn replacing_work_cancels_and_reaps_the_previous_worker() {
+    use sleeppanda_consensus::header::BlockHeader;
+    use sleeppanda_consensus::work_protocol::{encode_work, MiningWork};
+
+    let executable = Path::new(env!("CARGO_BIN_EXE_spnd-miner-worker"));
+    let long_running_work = encode_work(&MiningWork {
+        job_id: 99,
+        key: vec![9; 32],
+        header: BlockHeader {
+            version: 1,
+            previous_block_hash: [5; 32],
+            transaction_merkle_root: [6; 32],
+            timestamp: 1_700_000_002,
+            target: [0; 32],
+            nonce: 0,
+        },
+        pow_limit: [0xff; 32],
+        max_attempts: u64::MAX,
+    })
+    .expect("valid long-running work frame");
+    let mut supervisor = MinerProcessSupervisor::default();
+
+    supervisor
+        .start(executable, &long_running_work, false)
+        .expect("first worker should start");
+    assert!(supervisor.is_active());
+
+    // Starting replacement work must stop and reap the old child before
+    // launching the new one. Malformed replacement input exits deterministically.
+    supervisor
+        .start(executable, b"invalid replacement frame", false)
+        .expect("replacement worker should start");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match supervisor.poll() {
+            WorkerPoll::Running => {
+                assert!(Instant::now() < deadline, "replacement worker did not exit");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            WorkerPoll::Failed(_) => break,
+            WorkerPoll::Result(_) => panic!("invalid replacement work returned a result"),
+        }
+    }
+
+    assert!(!supervisor.is_active());
+    supervisor.cancel().expect("cleanup should be idempotent");
+}
