@@ -822,32 +822,53 @@ mod tests {
         let store = BlockStore::open(&blocks_path).unwrap();
         let journal = root.join("chainstate.wal");
         let genesis = [7; 32];
-        store.put_block(&genesis, &genesis_block(), limits()).unwrap();
+        store
+            .put_block(&genesis, &genesis_block(), limits())
+            .unwrap();
         ChainstateJournal::initialize_v2_checkpoint(
             &journal,
-            ChainTip { height: 0, hash: genesis, cumulative_subsidy_issued: 0 },
+            ChainTip {
+                height: 0,
+                hash: genesis,
+                cumulative_subsidy_issued: 0,
+            },
             &UtxoSet::new(),
-        ).unwrap();
+        )
+        .unwrap();
 
         let recovered = NodeChainstate::recover_with_consensus(
-            store, &journal, config(genesis), &UtxoSet::new(), &AcceptAll, 1_700_000_100,
+            store,
+            &journal,
+            config(genesis),
+            &UtxoSet::new(),
+            &AcceptAll,
+            1_700_000_100,
             |id, block, _transactions, _utxos| {
-                Ok::<_, &'static str>((IndexedBlock {
-                    hash: *id,
-                    parent_hash: block.header.previous_block_hash,
-                    height: 0,
-                    timestamp: block.header.timestamp,
-                    target: block.header.target,
-                    cumulative_subsidy_issued: 0,
-                }, BlockUndo::default()))
+                Ok::<_, &'static str>((
+                    IndexedBlock {
+                        hash: *id,
+                        parent_hash: block.header.previous_block_hash,
+                        height: 0,
+                        timestamp: block.header.timestamp,
+                        target: block.header.target,
+                        cumulative_subsidy_issued: 0,
+                    },
+                    BlockUndo::default(),
+                ))
             },
-        ).unwrap();
+        )
+        .unwrap();
 
         let handle = recovered.block_store_handle();
         let extra_id = [0x62; 32];
-        handle.put(&extra_id, b"shared chainstate store", 100).unwrap();
+        handle
+            .put(&extra_id, b"shared chainstate store", 100)
+            .unwrap();
         let reopened = BlockStore::open(&blocks_path).unwrap();
-        assert_eq!(reopened.get(&extra_id, 100).unwrap(), b"shared chainstate store");
+        assert_eq!(
+            reopened.get(&extra_id, 100).unwrap(),
+            b"shared chainstate store"
+        );
 
         drop(reopened);
         drop(handle);
