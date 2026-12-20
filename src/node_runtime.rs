@@ -2344,6 +2344,7 @@ mod miner_rollover_time_tests {
         );
         assert_eq!(poll.accepted_inbound.accepted.len(), 1);
         assert!(poll.accepted_inbound.failed.is_empty());
+        assert!(poll.external_miner.is_none());
         assert_eq!(poll.peers.flush.bytes_written.len(), 1);
         drop(client);
         assert!(poll.expired_peers.is_empty());
