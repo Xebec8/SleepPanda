@@ -50,7 +50,7 @@ def target_for_rate(rate: Fraction) -> int:
     return min((1 << 256) - 1, target)
 
 
-def validate(report: dict) -> tuple[int, Fraction]:
+def validate(report: dict) -> tuple[int, int, Fraction]:
     machine = report["reference_machine"]
     require(machine["cpu_model"] == REFERENCE_CPU, "reference CPU must be AMD EPYC 7313P")
     require(machine["physical_cores"] == 16, "reference machine must have 16 physical cores")
