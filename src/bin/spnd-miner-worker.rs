@@ -81,7 +81,7 @@ fn read_stream_frame<R: Read>(input: &mut R) -> Result<Option<Vec<u8>>, String> 
         .map_err(|error| format!("truncated work frame header: {error}"))?;
     let payload_len =
         u32::from_le_bytes(header[6..10].try_into().expect("fixed frame header")) as usize;
-    if payload_len > 256 {
+    if payload_len as u64 > MAX_WORK_FRAME_BYTES - 10 {
         return Err("work frame exceeds the protocol size limit".into());
     }
     let mut frame = Vec::with_capacity(10 + payload_len);
