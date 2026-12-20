@@ -160,11 +160,21 @@ impl MinerProcessSupervisor {
     /// Kill and reap the active worker, if any. Safe to call repeatedly.
     pub fn cancel(&mut self) -> io::Result<()> {
         if let Some(mut active) = self.active.take() {
-            match active.child.try_wait()? {
-                Some(_) => {}
-                None => {
-                    active.child.kill()?;
+            match active.child.try_wait() {
+                Ok(Some(_)) => {}
+                Ok(None) => {
+                    if let Err(kill_error) = active.child.kill() {
+                        let _ = active.child.wait();
+                        return Err(kill_error);
+                    }
                     let _ = active.child.wait()?;
+                }
+                Err(wait_error) => {
+                    // Do not drop an owned child merely because its status
+                    // could not be inspected; make a best-effort stop/reap.
+                    let _ = active.child.kill();
+                    let _ = active.child.wait();
+                    return Err(wait_error);
                 }
             }
         }
