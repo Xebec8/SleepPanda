@@ -153,7 +153,16 @@ impl MinerProcessSupervisor {
                 }
             }
             Ok(None) => WorkerPoll::Running,
-            Err(error) => WorkerPoll::Failed(format!("could not inspect miner worker: {error}")),
+            Err(error) => {
+                // A child whose status cannot be inspected must not remain
+                // detached from the supervisor's lifecycle. Take ownership,
+                // attempt to stop it, and reap it before reporting failure.
+                if let Some(mut active) = self.active.take() {
+                    let _ = active.child.kill();
+                    let _ = active.child.wait();
+                }
+                WorkerPoll::Failed(format!("could not inspect miner worker: {error}"))
+            },
         }
     }
 
