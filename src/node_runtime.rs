@@ -897,6 +897,9 @@ impl<E: PowEngine> NodeRuntime<E> {
                     .map_err(|error| {
                         NodeRuntimeError::Mining(MiningServiceError::Registry(error))
                     })?;
+                if let Some(policy) = self.external_miner_rollover.as_mut() {
+                    policy.adjusted_time = policy.adjusted_time.max(adjusted_time);
+                }
                 self.last_miner_exhaustion = Some((job_id, attempts));
                 Ok(None)
             }
