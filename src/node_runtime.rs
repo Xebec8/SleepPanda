@@ -495,8 +495,8 @@ impl<E: PowEngine> NodeRuntime<E> {
             job_id,
             max_attempts,
         )?;
-        let frame = crate::work_protocol::encode_work(&work)
-            .map_err(NodeRuntimeError::WorkProtocol)?;
+        let frame =
+            crate::work_protocol::encode_work(&work).map_err(NodeRuntimeError::WorkProtocol)?;
         Ok((frame, job))
     }
 
