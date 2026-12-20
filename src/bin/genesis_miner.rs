@@ -103,7 +103,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     key_hasher.update(network_id);
     let key = key_hasher.finalize();
 
-    let engine = RandomXEngine::new(&key).map_err(|error| {
+    let engine = RandomXEngine::new_fast(&key).map_err(|error| {
         std::io::Error::new(
             std::io::ErrorKind::Other,
             format!("RandomX initialization failed: {error:?}"),
