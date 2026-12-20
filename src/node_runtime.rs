@@ -537,7 +537,8 @@ impl<E: PowEngine> NodeRuntime<E> {
         work_frame: &[u8],
         full_memory: bool,
     ) -> std::io::Result<()> {
-        self.external_miner.start(executable, work_frame, full_memory)
+        self.external_miner
+            .start(executable, work_frame, full_memory)
     }
 
     /// Poll the external worker without blocking the node event loop. Candidate
@@ -553,9 +554,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             }
             crate::miner_process::WorkerPoll::Result(frame) => {
                 match self.accept_miner_worker_result_frame(&frame, adjusted_time)? {
-                    Some((accepted, dropped)) => {
-                        Ok(ExternalMinerPoll::Accepted(accepted, dropped))
-                    }
+                    Some((accepted, dropped)) => Ok(ExternalMinerPoll::Accepted(accepted, dropped)),
                     None => Ok(ExternalMinerPoll::Exhausted),
                 }
             }
