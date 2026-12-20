@@ -326,7 +326,7 @@ fn persistent_worker_exit_is_reported_and_reaped() {
     // This has a valid outer frame but an invalid work payload. The worker must
     // terminate, and the supervisor must report the exit rather than stay Running.
     supervisor
-        .send_work_frame(b"SPNW\\x01\\x01\\x00\\x00\\x00\\x00")
+        .send_work_frame(&[b'S', b'P', b'N', b'W', 1, 1, 0, 0, 0, 0])
         .expect("well-framed payload should reach worker");
 
     let exit_deadline = Instant::now() + Duration::from_secs(5);
