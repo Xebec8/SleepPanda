@@ -1927,6 +1927,41 @@ impl<E: PowEngine> NodeRuntime<E> {
         expired
     }
 
+    /// Expire stale peers and make their known outbound addresses retryable.
+    ///
+    /// Inbound peers absent from the address book are ignored. The retry book
+    /// remains application-owned, but this method keeps it aligned with node
+    /// lifecycle expiry when the application supplies it.
+    pub fn expire_peers_with_address_book(
+        &mut self,
+        address_book: &mut PeerAddressBook,
+        now: Instant,
+        handshake_timeout: std::time::Duration,
+        idle_timeout: std::time::Duration,
+    ) -> Vec<u64> {
+        let expired_addresses: Vec<_> = self
+            .peers
+            .peer_manager()
+            .peer_ids()
+            .filter_map(|peer_id| {
+                self.peers
+                    .peer_manager()
+                    .address(peer_id)
+                    .map(|address| (peer_id, address))
+            })
+            .collect();
+        let expired = self.expire_peers(now, handshake_timeout, idle_timeout);
+        for peer_id in &expired {
+            if let Some((_, address)) = expired_addresses
+                .iter()
+                .find(|(known_peer_id, _)| known_peer_id == peer_id)
+            {
+                address_book.record_disconnected(*address, now);
+            }
+        }
+        expired
+    }
+
     /// Expire outstanding GetData requests for caller-managed retry.
     ///
     /// Returned entries identify the peer that failed to answer. The caller
