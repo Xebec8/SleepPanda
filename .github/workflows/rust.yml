@@ -57,6 +57,8 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Independently verify network and genesis transaction vectors
         run: python3 tools/verify_network_identity_vectors.py
+      - name: Independently verify consensus arithmetic vectors
+        run: python3 tools/verify_consensus_math.py
       - name: Check calibration tooling syntax
         run: python3 -m py_compile tools/calculate_pow_target.py tools/validate_consensus_calibration.py
       - name: Test calibration arithmetic and report validation
