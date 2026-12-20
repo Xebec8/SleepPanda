@@ -78,6 +78,10 @@ fn real_worker_success_returns_one_bounded_candidate_frame() {
     supervisor
         .start(executable, &work_frame, false)
         .expect("worker process should start");
+    assert!(
+        !supervisor.is_persistent_active(),
+        "one-shot workers must not be eligible for persistent continuation"
+    );
 
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
@@ -220,6 +224,7 @@ fn persistent_worker_processes_multiple_jobs_without_restart() {
     supervisor
         .start_persistent(executable, &make_work(201), false)
         .expect("persistent worker should start");
+    assert!(supervisor.is_persistent_active());
     let deadline = Instant::now() + Duration::from_secs(30);
     let first = loop {
         match supervisor.poll() {
