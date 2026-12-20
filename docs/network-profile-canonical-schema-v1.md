@@ -110,3 +110,19 @@ The checked-in draft manifests currently encode several schema constants as desc
 This normalization changes only the encoding of descriptive profile metadata; it does not authorize any consensus-rule change. A production profile generator must use the identifiers exactly as selected by the final approved schema and must not fingerprint the current free-form strings as though they were canonical.
 
 The draft manifests' `status` and `unresolved_fields` remain outside the canonical preimage, and their presence continues to make those files non-loadable. Do not rewrite the manifests to these proposed identifiers until the schema and fingerprint policy receive explicit approval.
+
+## Consensus-field coverage audit (proposal gap)
+
+A profile fingerprint must commit to every consensus-critical value, not only the genesis header and RandomX schedule. Comparing this proposed shape against `docs/consensus-v1-spec.md` reveals that the field list above is incomplete. Before approval or implementation, the canonical schema must account for at least the following additional rule groups (exact names and ordering are still proposed):
+
+- **Difficulty retarget:** interval, target spacing, target-timespan denominator, clamp minimum and maximum, arithmetic rounding, zero-target behavior, first boundary and sampled heights, early-history/missing-ancestor behavior, branch-selection rule, and the approved nondecreasing sampled-timestamp condition.
+- **Timestamp validity:** median-time-past window, strict comparison, future-time allowance, and the branch sampling rule. The adjusted-clock source is node-operational rather than a fixed consensus profile value, but the consensus bound itself must be fingerprinted.
+- **Issuance and rewards:** atomic units per coin, initial and later subsidy amounts, issuance tranche threshold, lifetime cap, truncation rule, genesis issuance/allocation rule, fee accounting and reward ceiling.
+- **Transaction/block validity:** coinbase maturity, transaction version/finality, reserved outpoint, same-block dependency rules, duplicate-input behavior, exact spend-template and signature-message version identifiers, sighash mode, coinbase extra-nonce commitment tag/width/position and rollover semantics.
+- **Consensus resource limits:** maximum serialized block and transaction bytes, transaction count per block, input/output counts, and serialized coinbase maximum. The v1 fixed ordinary script bounds (48-byte locking script and 64-byte signature unlocking data) also need explicit representation. Values still unselected must remain unresolved and prevent production loadability.
+- **Fork choice:** exact cumulative-work formula and equal-work local tie-break classification; consensus work formula must be encoded, while the local tie-break should be explicitly classified as non-consensus and excluded from fingerprint if it does not affect validity or shared chain rules.
+- **Version/activation:** v1-from-genesis rule and explicit version namespace identifiers. Future activation schedules are absent in v1, but the policy defining fail-closed unknown versions and no peer-selected rules must be represented as a fixed schema constant or policy identifier.
+
+This audit is a schema completeness checklist, not an assertion that all values are finalized. Some of these values are approved in the design spec, some are numeric launch gates, and some have required independent vectors. The canonical schema must distinguish fixed approved values from unresolved values; any unresolved consensus field blocks production loading and fingerprint generation for production use.
+
+A revised schema should define nested ordered objects for these rule groups, then add a coverage table mapping each normative consensus-spec paragraph to one canonical profile field or an explicit schema constant. Approval should be sought only after that mapping is complete and reviewed.
