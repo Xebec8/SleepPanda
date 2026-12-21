@@ -50,6 +50,7 @@ pub enum BlockStoreError {
     BatchPayloadTooLarge,
     RecoveryBlockCountLimit,
     RecoveryByteLimit,
+    StorageByteLimit,
 }
 
 impl std::fmt::Display for BlockStoreError {
@@ -136,7 +137,13 @@ impl BlockStore {
         max_payload_bytes: usize,
     ) -> Result<bool, BlockStoreIoError> {
         let _store_lock = self.lock_exclusive()?;
-        self.put_unlocked(block_id, payload, max_payload_bytes)
+        self.put_unlocked(block_id, payload, max_payload_bytes, None)
+    }
+
+    /// Insert a record under an aggregate on-disk byte ceiling.
+    pub fn put_with_total_limit(&self, block_id: &[u8; 32], payload: &[u8], max_payload_bytes: usize, max_total_bytes: u64) -> Result<bool, BlockStoreIoError> {
+        let _store_lock = self.lock_exclusive()?;
+        self.put_unlocked(block_id, payload, max_payload_bytes, Some(max_total_bytes))
     }
 
     /// Insert while the caller already holds this store's exclusive lock.
@@ -147,6 +154,7 @@ impl BlockStore {
         block_id: &[u8; 32],
         payload: &[u8],
         max_payload_bytes: usize,
+        max_total_bytes: Option<u64>,
     ) -> Result<bool, BlockStoreIoError> {
         if payload.is_empty() || payload.len() > max_payload_bytes {
             return Err(BlockStoreError::PayloadTooLarge.into());
@@ -167,6 +175,16 @@ impl BlockStore {
         }
 
         let frame = encode_frame(block_id, payload)?;
+        if let Some(limit) = max_total_bytes {
+            let mut used = 0u64;
+            for id in self.list_block_ids()? {
+                used = used.checked_add(fs::metadata(self.block_path(&id))?.len())
+                    .ok_or(BlockStoreError::LengthOverflow)?;
+            }
+            let next = used.checked_add(frame.len() as u64)
+                .ok_or(BlockStoreError::LengthOverflow)?;
+            if next > limit { return Err(BlockStoreError::StorageByteLimit.into()); }
+        }
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -378,7 +396,13 @@ impl BlockStore {
         limits: BlockEncodingLimits,
     ) -> Result<bool, BlockStoreIoError> {
         let payload = block.serialize(limits)?;
-        self.put_unlocked(block_id, &payload, limits.max_block_bytes)
+        self.put_unlocked(block_id, &payload, limits.max_block_bytes, None)
+    }
+
+    /// Persist a block under an aggregate framed-byte ceiling while the caller holds the store lock.
+    pub(crate) fn put_block_with_store_lock_and_total_limit(&self, _store_lock: &File, block_id: &[u8; 32], block: &Block, limits: BlockEncodingLimits, max_total_bytes: u64) -> Result<bool, BlockStoreIoError> {
+        let payload = block.serialize(limits)?;
+        self.put_unlocked(block_id, &payload, limits.max_block_bytes, Some(max_total_bytes))
     }
 
     /// Load, checksum, and decode a canonical block envelope from disk.
