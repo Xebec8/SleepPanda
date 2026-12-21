@@ -1841,6 +1841,98 @@ impl<E: PowEngine> NodeRuntime<E> {
         report
     }
 
+    /// Drive one bounded, fair peer I/O pass using the recovered chainstate.
+    ///
+    /// At most max_peers sockets are read and flushed. Peer selection rotates
+    /// across calls; received application messages are dispatched immediately.
+    /// Blocks responses remain attached to their original request context and
+    /// are admitted through the same consensus path as the unbounded poll.
+    #[allow(clippy::too_many_arguments)]
+    pub fn poll_peers_bounded_once<F>(
+        &mut self,
+        max_peers: usize,
+        max_block_bytes: usize,
+        max_block_response_bytes: usize,
+        block_limits: BlockEncodingLimits,
+        download_limits: BlockDownloadLimits,
+        transaction_limits: TransactionEncodingLimits,
+        max_transaction_bytes: usize,
+        max_request_entries: usize,
+        max_transaction_response_bytes: usize,
+        adjusted_time: u64,
+        block_id: F,
+    ) -> PeerPollReport
+    where
+        F: Fn(&crate::block::Block) -> crate::pow::Hash256,
+    {
+        let store = self.chainstate.block_store_handle();
+        let io = self.peers.poll_io_once(max_peers);
+        let mut report = PeerPollReport::default();
+
+        for peer_id in io.read_would_block {
+            report.read_failures.push((
+                peer_id,
+                NodeRuntimeError::Peer(PeerRuntimeError::Tcp(
+                    crate::p2p_tcp::PeerTcpError::WouldBlock,
+                )),
+            ));
+        }
+        for (peer_id, error) in io.failed {
+            report
+                .read_failures
+                .push((peer_id, NodeRuntimeError::Peer(error)));
+        }
+        for (peer_id, messages) in io.received {
+            let mut peer_report = PeerReadDispatchReport::default();
+            for message in messages {
+                if message.kind == crate::p2p_message::PeerMessageKind::Blocks {
+                    match self.admit_pending_peer_blocks(
+                        peer_id,
+                        &message,
+                        max_block_response_bytes,
+                        block_limits,
+                        download_limits,
+                        transaction_limits,
+                        adjusted_time,
+                        &block_id,
+                    ) {
+                        Ok((admissions, dropped_transaction_ids)) => {
+                            peer_report.outcomes.push(PeerApplicationMessageOutcome::BlocksAdmitted {
+                                admissions,
+                                dropped_transaction_ids,
+                            });
+                        }
+                        Err(error) => peer_report.unhandled_messages.push((message, error)),
+                    }
+                    continue;
+                }
+                match self.handle_peer_message(
+                    peer_id,
+                    &message,
+                    &store,
+                    max_block_bytes,
+                    max_block_response_bytes,
+                    transaction_limits,
+                    max_transaction_bytes,
+                    max_request_entries,
+                    max_transaction_response_bytes,
+                ) {
+                    Ok(outcome) => peer_report.outcomes.push(outcome),
+                    Err(error) => peer_report.unhandled_messages.push((message, error)),
+                }
+            }
+            report.peer_reads.push((peer_id, peer_report));
+        }
+        report.flush.bytes_written = io.written;
+        for (peer_id, error) in io.failed {
+            report
+                .flush
+                .failed_peers
+                .push((peer_id, NodeRuntimeError::Peer(error)));
+        }
+        report
+    }
+
     /// Drive one peer event-loop pass using the block store owned by this
     /// runtime's recovered chainstate.
     ///
