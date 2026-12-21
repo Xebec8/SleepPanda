@@ -495,6 +495,11 @@ impl PeerTcpRuntime {
         self.peers.len()
     }
 
+    /// Return the number of additional peer connections that can be registered.
+    pub fn available_slots(&self) -> usize {
+        self.peers.available_slots()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.peers.is_empty()
     }
