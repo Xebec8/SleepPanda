@@ -7,7 +7,7 @@ Recommended application shutdown sequence:
 1. Stop accepting inbound connections and stop scheduling outbound connection attempts.
 2. Stop issuing new block and transaction requests, and stop relay/mining work that can enqueue peer messages.
 3. Stop the event-loop poll cadence so no new reads or dispatches race with shutdown.
-4. Call `NodeRuntime::shutdown`. It revokes active mining work, cancels and reaps the node-owned external miner, and disconnects all registered peers while clearing peer-scoped request and relay state. Inspect both `miner_cancel_error` and `work_invalidation_error` in the returned `NodeShutdownReport`; a cleanup error must be surfaced to the operator.
+4. Call `NodeRuntime::shutdown`. It revokes active mining work, cancels and reaps the node-owned external miner, and disconnects all registered peers while clearing peer-scoped request and relay state. Use `NodeShutdownReport::is_clean()` to determine whether runtime teardown reported any cleanup failure, and inspect `miner_cancel_error` and `work_invalidation_error` for details when it returns false. A cleanup error must be surfaced to the operator.
 5. Close application-owned listeners and release application-owned resources.
 6. Flush and close durable chainstate/storage according to the storage backend's durability contract, then release any data-directory lock.
 
