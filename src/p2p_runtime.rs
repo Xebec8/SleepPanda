@@ -897,11 +897,7 @@ mod tests {
             )
             .unwrap();
 
-        let expected = runtime
-            .peer_manager()
-            .get(first_id)
-            .unwrap()
-            .queued_bytes()
+        let expected = runtime.peer_manager().get(first_id).unwrap().queued_bytes()
             + runtime
                 .peer_manager()
                 .get(second_id)
