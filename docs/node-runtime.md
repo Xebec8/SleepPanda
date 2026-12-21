@@ -145,7 +145,8 @@ selected peer once and attempting one bounded write flush. Selection rotates
 between cycles so a smaller per-cycle budget does not permanently favor the
 same peers. The returned report separates received messages, normal nonblocking
 read misses (in `read_would_block`), bytes written, and read/dispatch or
-write failures. A normal `WouldBlock` read is not reported as an error.
+write failures. Both bounded and full peer polling classify `WouldBlock` as
+an ordinary idle read rather than an error. A normal `WouldBlock` read is not reported as an error.
 
 At the node-service layer, `NodeRuntime::poll_peers_bounded_once` uses that
 rotating I/O pass, dispatches supported application messages, and admits
