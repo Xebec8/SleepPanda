@@ -154,6 +154,7 @@ impl PeerTcpRuntime {
         direction: PeerDirection,
         address: SocketAddr,
     ) -> Result<PeerId, PeerRuntimeError> {
+        connection.attach_resource_budget(self.peers.resource_budget())?;
         connection.start()?;
         let id = self.peers.add_peer(connection, direction, address)?;
         if self.streams.insert(id, stream).is_some() {
