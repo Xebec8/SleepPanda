@@ -70,7 +70,7 @@ pub struct InboundAcceptReport {
 pub struct PeerTcpRuntime {
     peers: PeerManager,
     streams: BTreeMap<PeerId, PeerTcpStream>,
-    read_buffer_bytes: usize,
+    read_buffer: Vec<u8>,
     write_chunk_bytes: usize,
 }
 
@@ -90,7 +90,7 @@ impl PeerTcpRuntime {
         Ok(Self {
             peers: PeerManager::new(local_nonce, max_peers)?,
             streams: BTreeMap::new(),
-            read_buffer_bytes,
+            read_buffer: vec![0u8; read_buffer_bytes],
             write_chunk_bytes,
         })
     }
@@ -215,7 +215,6 @@ impl PeerTcpRuntime {
     /// Read once from a peer, feed protocol bytes, validate newly learned
     /// handshake nonce, and refresh activity after successful socket input.
     pub fn read_peer_once(&mut self, id: PeerId) -> Result<Vec<PeerMessage>, PeerRuntimeError> {
-        let mut buffer = vec![0u8; self.read_buffer_bytes];
         let stream = self
             .streams
             .get_mut(&id)
@@ -224,7 +223,7 @@ impl PeerTcpRuntime {
             .peers
             .get_mut(id)
             .ok_or(PeerRuntimeError::Manager(PeerManagerError::UnknownPeer))?;
-        let messages = match stream.read_once(connection, &mut buffer) {
+        let messages = match stream.read_once(connection, &mut self.read_buffer) {
             Ok(messages) => messages,
             Err(PeerTcpError::WouldBlock) => {
                 return Err(PeerRuntimeError::Tcp(PeerTcpError::WouldBlock));
