@@ -139,8 +139,19 @@ inbound message size limits and peer-level rate limits.
 ## Lifecycle and remaining application work
 
 The owner drives the event loop and calls `expire_peers` to enforce handshake
-and idle deadlines. The runtime exposes read-only chainstate and peer access,
-plus mutable mempool and peer access for the application integration layer.
+and idle deadlines. For bounded socket progress, `PeerTcpRuntime::poll_io_once`
+services at most the caller-selected number of peers per cycle, reading each
+selected peer once and attempting one bounded write flush. Selection rotates
+between cycles so a smaller per-cycle budget does not permanently favor the
+same peers. The returned report carries received messages, normal nonblocking
+read misses, bytes written, and per-peer failures. The application dispatches
+the received messages through `NodeRuntime::handle_peer_message` or
+`read_and_dispatch_peer_once`, applies its request-matching and retry policy,
+and chooses the per-cycle peer budget. This is a polling primitive, not a
+complete scheduler or process-wide resource budget.
+
+The runtime exposes read-only chainstate and peer access, plus mutable mempool
+and peer access for the application integration layer.
 
 A runnable node executable still needs explicit, reviewed network/genesis
 parameters, a persistent configuration format, storage-path and lock
