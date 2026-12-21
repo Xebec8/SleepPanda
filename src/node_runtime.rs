@@ -1857,18 +1857,29 @@ impl<E: PowEngine> NodeRuntime<E> {
         if report.requested_transaction_ids.is_empty() {
             return Ok(report);
         }
-        let message = PeerMessage::get_data(&TransactionInventoryPayload {
-            transaction_ids: report.requested_transaction_ids.clone(),
-        })
-        .map_err(NodeRuntimeError::TransactionMessage)?;
-        self.peers
-            .queue_message(peer_id, &message)
-            .map_err(NodeRuntimeError::Peer)?;
-        self.pending_requests.record_queued(
+        // Reserve request slots before allocating the outbound queue entry.
+        // Another resource owner may consume shared capacity after the initial
+        // available_capacity() snapshot, so only send IDs actually reserved.
+        let reserved = self.pending_requests.record_queued(
             peer_id,
             &report.requested_transaction_ids,
             Instant::now(),
         );
+        report.requested_transaction_ids = reserved;
+        if report.requested_transaction_ids.is_empty() {
+            return Ok(report);
+        }
+        let message = PeerMessage::get_data(&TransactionInventoryPayload {
+            transaction_ids: report.requested_transaction_ids.clone(),
+        })
+        .map_err(NodeRuntimeError::TransactionMessage)?;
+        if let Err(error) = self.peers.queue_message(peer_id, &message) {
+            // Queue failure means no request was sent; release every reservation.
+            for transaction_id in &report.requested_transaction_ids {
+                self.pending_requests.complete(peer_id, transaction_id);
+            }
+            return Err(NodeRuntimeError::Peer(error));
+        }
         report.queued = true;
         Ok(report)
     }
