@@ -1841,6 +1841,71 @@ impl<E: PowEngine> NodeRuntime<E> {
         )
     }
 
+    /// Run one bounded network cycle while keeping the caller-owned address book
+    /// synchronized with outbound dialing and peer expiry.
+    ///
+    /// Discovery and connection-policy construction remain application-owned;
+    /// this method consumes due entries from the retry book and records lifecycle
+    /// outcomes without requiring callers to separately orchestrate those hooks.
+    pub fn poll_network_once_with_address_book_from_chainstate<F, I, C>(
+        &mut self,
+        listener: &crate::p2p_tcp::PeerTcpListener,
+        inbound_connections: I,
+        address_book: &mut PeerAddressBook,
+        mut connection_for: C,
+        node_config: &crate::node_config::NodeConfig,
+        outbound_timeout: Duration,
+        now: Instant,
+        config: &NodeNetworkPollConfig,
+        block_id: F,
+    ) -> NodeNetworkPollReport
+    where
+        F: Fn(&crate::block::Block) -> crate::pow::Hash256,
+        I: IntoIterator<Item = crate::p2p_peer::PeerConnection>,
+        C: FnMut(std::net::SocketAddr) -> crate::p2p_peer::PeerConnection,
+    {
+        let expired_peers = self.expire_peers_with_address_book(
+            address_book,
+            now,
+            config.handshake_timeout,
+            config.idle_timeout,
+        );
+        let transaction_retries =
+            self.retry_expired_transaction_requests(now, config.transaction_request_timeout);
+        let accepted_inbound = self.accept_inbound_batch(listener, inbound_connections);
+        let connected_outbound = self.connect_due_outbound_addresses(
+            address_book,
+            now,
+            outbound_timeout,
+            node_config,
+            connection_for,
+        );
+        let peers = self.poll_peers_once_from_chainstate(
+            config.max_block_bytes,
+            config.max_block_response_bytes,
+            config.block_limits,
+            config.download_limits,
+            config.transaction_limits,
+            config.max_transaction_bytes,
+            config.max_request_entries,
+            config.max_transaction_response_bytes,
+            config.adjusted_time,
+            block_id,
+        );
+        let external_miner = self
+            .external_miner
+            .has_worker()
+            .then(|| self.poll_external_miner(config.adjusted_time));
+        NodeNetworkPollReport {
+            accepted_inbound,
+            connected_outbound,
+            expired_peers,
+            transaction_retries,
+            peers,
+            external_miner,
+        }
+    }
+
     /// Run one bounded network service cycle using the chainstate-owned block store.
     ///
     /// The caller supplies preconfigured inbound peer protocol states. Expired
