@@ -444,6 +444,17 @@ impl PeerTcpRuntime {
         self.peers.is_empty()
     }
 
+    /// Return the sum of bytes currently queued across all registered peers.
+    ///
+    /// None indicates arithmetic overflow. This is an observation only:
+    /// callers must still enforce a process-wide budget when admitting output.
+    pub fn total_queued_output_bytes(&self) -> Option<usize> {
+        self.peers.peer_ids().try_fold(0usize, |total, peer_id| {
+            let queued = self.peers.get(peer_id)?.queued_bytes();
+            total.checked_add(queued)
+        })
+    }
+
     pub fn stream_ids(&self) -> impl Iterator<Item = PeerId> + '_ {
         self.streams.keys().copied()
     }
@@ -802,6 +813,60 @@ mod tests {
         // been accepted and registered.
         drop(first_client);
         drop(second_client);
+    }
+
+    #[test]
+    fn total_queued_output_bytes_sums_registered_peer_queues() {
+        let listener =
+            PeerTcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), true)
+                .unwrap();
+        let mut runtime = PeerTcpRuntime::new(7, 2, 256, 256).unwrap();
+        let first_client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (first_stream, first_address) = listener.accept().unwrap();
+        let first_id = runtime
+            .add_stream(
+                first_stream,
+                connection(11),
+                PeerDirection::Inbound,
+                first_address,
+            )
+            .unwrap();
+        let second_client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (second_stream, second_address) = listener.accept().unwrap();
+        let second_id = runtime
+            .add_stream(
+                second_stream,
+                connection(12),
+                PeerDirection::Inbound,
+                second_address,
+            )
+            .unwrap();
+
+        let expected = runtime
+            .peer_manager()
+            .get(first_id)
+            .unwrap()
+            .queued_bytes()
+            + runtime
+                .peer_manager()
+                .get(second_id)
+                .unwrap()
+                .queued_bytes();
+        assert_eq!(runtime.total_queued_output_bytes(), Some(expected));
+        assert!(expected > 0);
+
+        runtime.disconnect(first_id);
+        assert_eq!(
+            runtime.total_queued_output_bytes(),
+            Some(
+                runtime
+                    .peer_manager()
+                    .get(second_id)
+                    .unwrap()
+                    .queued_bytes()
+            )
+        );
+        drop((first_client, second_client));
     }
 
     #[test]
