@@ -94,9 +94,9 @@ current integration has these caller-configured ceilings:
 Let P be the maximum registered peers, R the configured read-buffer bytes per
 peer, W the write chunk bytes per peer per cycle, and Q the maximum queued
 output bytes per peer. The socket I/O contribution is bounded by at most
-P * R bytes of read-buffer capacity across peer instances (or one transient
-R-byte read allocation at a time in the current synchronous read path), at
-most P * W bytes offered to writes per cycle, and at most P * Q bytes of
+at most one transient R-byte read allocation at a time in the current
+synchronous read path (plus peer/session decoder state), at most P * W bytes
+offered to writes per cycle, and at most P * Q bytes of
 queued output only if every peer is constructed with the same known Q. These
 are accounting formulas, not configured safe defaults or a claim that all
 process memory is covered.
