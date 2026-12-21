@@ -6,6 +6,8 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use crate::node_resource_budget::{NodeResource, NodeResourceBudget};
+
 /// A request that timed out and is eligible for caller-managed retry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExpiredTransactionRequest {
@@ -18,6 +20,7 @@ pub struct ExpiredTransactionRequest {
 pub struct PendingTransactionRequests {
     capacity: usize,
     requested_at: HashMap<(u64, [u8; 32]), Instant>,
+    resource_budget: Option<NodeResourceBudget>,
 }
 
 impl PendingTransactionRequests {
@@ -26,6 +29,25 @@ impl PendingTransactionRequests {
         Self {
             capacity,
             requested_at: HashMap::new(),
+            resource_budget: None,
+        }
+    }
+
+    /// Create a tracker that shares the node-wide outstanding-request ceiling.
+    pub fn new_with_resource_budget(capacity: usize, budget: NodeResourceBudget) -> Self {
+        Self {
+            capacity,
+            requested_at: HashMap::new(),
+            resource_budget: Some(budget),
+        }
+    }
+
+    fn release_slots(&mut self, count: usize) {
+        if count > 0 {
+            if let Some(budget) = self.resource_budget.as_mut() {
+                budget.release(NodeResource::OutstandingRequests, count)
+                    .expect("each tracked transaction request owns one budget reservation");
+            }
         }
     }
 
@@ -48,6 +70,11 @@ impl PendingTransactionRequests {
             if self.requested_at.len() >= self.capacity {
                 break;
             }
+            if let Some(budget) = self.resource_budget.as_mut() {
+                if budget.reserve(NodeResource::OutstandingRequests, 1).is_err() {
+                    break;
+                }
+            }
             self.requested_at.insert(key, now);
             recorded.push(*transaction_id);
         }
@@ -56,9 +83,11 @@ impl PendingTransactionRequests {
 
     /// Mark a transaction response complete for the peer that supplied it.
     pub fn complete(&mut self, peer_id: u64, transaction_id: &[u8; 32]) -> bool {
-        self.requested_at
+        let removed = self.requested_at
             .remove(&(peer_id, *transaction_id))
-            .is_some()
+            .is_some();
+        if removed { self.release_slots(1); }
+        removed
     }
 
     /// Complete a transaction request regardless of which peer supplied it.
@@ -69,7 +98,9 @@ impl PendingTransactionRequests {
         let before = self.requested_at.len();
         self.requested_at
             .retain(|(_, requested_id), _| requested_id != transaction_id);
-        before - self.requested_at.len()
+        let removed = before - self.requested_at.len();
+        self.release_slots(removed);
+        removed
     }
 
     /// Number of additional peer/transaction request pairs that can be tracked.
@@ -92,6 +123,7 @@ impl PendingTransactionRequests {
         for key in &expired_keys {
             self.requested_at.remove(key);
         }
+        self.release_slots(expired_keys.len());
         expired_keys
             .into_iter()
             .map(|(peer_id, transaction_id)| ExpiredTransactionRequest {
@@ -106,7 +138,9 @@ impl PendingTransactionRequests {
         let before = self.requested_at.len();
         self.requested_at
             .retain(|(requested_peer, _), _| *requested_peer != peer_id);
-        before - self.requested_at.len()
+        let removed = before - self.requested_at.len();
+        self.release_slots(removed);
+        removed
     }
 
     pub fn contains(&self, peer_id: u64, transaction_id: &[u8; 32]) -> bool {
@@ -126,6 +160,12 @@ impl PendingTransactionRequests {
 
     pub fn is_empty(&self) -> bool {
         self.requested_at.is_empty()
+    }
+}
+
+impl Drop for PendingTransactionRequests {
+    fn drop(&mut self) {
+        self.release_slots(self.requested_at.len());
     }
 }
 
