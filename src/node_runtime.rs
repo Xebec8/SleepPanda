@@ -2746,7 +2746,7 @@ mod miner_rollover_time_tests {
             1,
             0,
             &listener,
-            std::iter::empty(),
+            std::iter::once_with(|| panic!("zero inbound budget must not consume a connection")),
             std::iter::empty(),
             &crate::node_config::NodeConfig::default(),
             Duration::from_secs(1),
