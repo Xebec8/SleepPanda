@@ -904,4 +904,36 @@ mod tests {
         drop(store);
         fs::remove_dir_all(path).unwrap();
     }
+
+    #[test]
+    fn live_write_enforces_aggregate_framed_byte_limit_and_allows_duplicates() {
+        let path = directory();
+        let store = BlockStore::open(&path).unwrap();
+        let existing_id = [0x61; 32];
+        let candidate_id = [0x62; 32];
+        store.put(&existing_id, b"existing", 100).unwrap();
+        let existing_bytes = fs::metadata(store.block_path(&existing_id)).unwrap().len();
+        let candidate_frame_bytes = encode_frame(&candidate_id, b"candidate").unwrap().len() as u64;
+
+        assert!(matches!(
+            store.put_with_total_limit(
+                &candidate_id, b"candidate", 100,
+                existing_bytes + candidate_frame_bytes - 1,
+            ),
+            Err(BlockStoreIoError::Format(BlockStoreError::StorageByteLimit))
+        ));
+        assert!(!store.list_block_ids().unwrap().contains(&candidate_id));
+
+        assert!(store.put_with_total_limit(
+            &candidate_id, b"candidate", 100,
+            existing_bytes + candidate_frame_bytes,
+        ).unwrap());
+        assert!(!store.put_with_total_limit(
+            &candidate_id, b"candidate", 100,
+            existing_bytes + candidate_frame_bytes,
+        ).unwrap(), "identical duplicate remains a no-op at the exact ceiling");
+
+        drop(store);
+        fs::remove_dir_all(path).unwrap();
+    }
 }
