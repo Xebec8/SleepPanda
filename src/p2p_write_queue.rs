@@ -157,8 +157,63 @@ impl PeerWriteQueue {
     }
 }
 
+impl Drop for PeerWriteQueue {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shared_budget_tracks_enqueue_partial_write_clear_and_drop() {
+        use crate::node_resource_budget::{NodeResourceLimits, NodeResourceUsage};
+        let budget = NodeResourceBudget::new(NodeResourceLimits {
+            peer_connections: usize::MAX,
+            queued_bytes: 6,
+            outstanding_requests: usize::MAX,
+            validation_units: usize::MAX,
+            block_storage_bytes: usize::MAX,
+            mining_cpu_millis: usize::MAX,
+        });
+        let mut first = PeerWriteQueue::new(8).unwrap();
+        first.attach_resource_budget(budget.clone()).unwrap();
+        first.enqueue_batch(vec![b"abcd".to_vec()]).unwrap();
+        assert_eq!(budget.usage().queued_bytes, 4);
+
+        let mut second = PeerWriteQueue::new(8).unwrap();
+        second.attach_resource_budget(budget.clone()).unwrap();
+        assert_eq!(
+            second.enqueue_batch(vec![b"xyz".to_vec()]),
+            Err(PeerWriteQueueError::ResourceBudget(
+                NodeResourceBudgetError::LimitExceeded {
+                    resource: NodeResource::QueuedBytes,
+                    requested: 3,
+                    used: 4,
+                    limit: 6,
+                }
+            ))
+        );
+        assert_eq!(second.queued_bytes(), 0);
+
+        first.advance_written(2).unwrap();
+        assert_eq!(budget.usage().queued_bytes, 2);
+        second.enqueue_batch(vec![b"wxyz".to_vec()]).unwrap();
+        assert_eq!(budget.usage().queued_bytes, 6);
+        second.clear();
+        assert_eq!(budget.usage().queued_bytes, 2);
+        drop(first);
+        assert_eq!(budget.usage(), NodeResourceUsage {
+            peer_connections: 0,
+            queued_bytes: 0,
+            outstanding_requests: 0,
+            validation_units: 0,
+            block_storage_bytes: 0,
+            mining_cpu_millis: 0,
+        });
+    }
+
+
     use super::*;
 
     #[test]
