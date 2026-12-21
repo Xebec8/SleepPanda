@@ -458,7 +458,6 @@ pub struct PeerPollReport {
     pub read_would_block: Vec<u64>,
     /// Per-peer read/dispatch failures other than a normal nonblocking read miss.
     pub read_failures: Vec<(u64, NodeRuntimeError)>,
-    
     /// Results of one bounded output flush attempt per peer.
     pub flush: PeerFlushReport,
 }
@@ -2649,7 +2648,10 @@ mod miner_rollover_time_tests {
         assert!(poll.transaction_retries.retried.is_empty());
         assert!(poll.peers.peer_reads.is_empty());
         assert_eq!(poll.peers.read_would_block.len(), 1);
-        assert_eq!(poll.peers.read_would_block[0], poll.accepted_inbound.accepted[0]);
+        assert_eq!(
+            poll.peers.read_would_block[0],
+            poll.accepted_inbound.accepted[0]
+        );
         assert!(poll.peers.read_failures.is_empty());
         assert!(poll.peers.flush.failed_peers.is_empty());
 
