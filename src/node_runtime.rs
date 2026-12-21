@@ -2846,7 +2846,8 @@ mod miner_rollover_time_tests {
 
         let mut bounded_address_book =
             PeerAddressBook::new(8, Duration::from_secs(1), Duration::from_secs(60)).unwrap();
-        let address_book_cycle = runtime.poll_network_bounded_once_with_address_book_from_chainstate(
+        let address_book_cycle = runtime
+            .poll_network_bounded_once_with_address_book_from_chainstate(
             1,
             0,
             &listener,
