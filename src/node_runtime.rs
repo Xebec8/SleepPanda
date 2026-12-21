@@ -2739,6 +2739,26 @@ mod miner_rollover_time_tests {
         assert!(bounded.flush.failed_peers.is_empty());
         assert!(bounded.flush.bytes_written.is_empty());
 
+        let cycle = runtime.poll_network_bounded_once_from_chainstate(
+            1,
+            &listener,
+            std::iter::empty(),
+            std::iter::empty(),
+            &crate::node_config::NodeConfig::default(),
+            Duration::from_secs(1),
+            Instant::now(),
+            &poll_config,
+            |_| [0; 32],
+        );
+        assert!(cycle.accepted_inbound.accepted.is_empty());
+        assert!(cycle.accepted_inbound.failed.is_empty());
+        assert_eq!(cycle.connected_outbound.attempted, 0);
+        assert!(cycle.expired_peers.is_empty());
+        assert_eq!(cycle.peers.read_would_block, vec![poll.accepted_inbound.accepted[0]]);
+        assert!(cycle.peers.read_failures.is_empty());
+        assert!(cycle.peers.flush.failed_peers.is_empty());
+        assert!(cycle.external_miner.is_none());
+
         drop(runtime);
         fs::remove_dir_all(root).unwrap();
     }
