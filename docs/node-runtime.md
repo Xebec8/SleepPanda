@@ -143,12 +143,16 @@ and idle deadlines. For bounded socket progress, `PeerTcpRuntime::poll_io_once`
 services at most the caller-selected number of peers per cycle, reading each
 selected peer once and attempting one bounded write flush. Selection rotates
 between cycles so a smaller per-cycle budget does not permanently favor the
-same peers. The returned report carries received messages, normal nonblocking
-read misses, bytes written, and per-peer failures. The application dispatches
-the received messages through `NodeRuntime::handle_peer_message` or
-`read_and_dispatch_peer_once`, applies its request-matching and retry policy,
-and chooses the per-cycle peer budget. This is a polling primitive, not a
-complete scheduler or process-wide resource budget.
+same peers. The returned report separates received messages, normal nonblocking
+read misses, bytes written, and read/write failures.
+
+At the node-service layer, `NodeRuntime::poll_peers_bounded_once` uses that
+rotating I/O pass, dispatches supported application messages, and admits
+request-matched Blocks responses through the existing consensus path. It
+preserves separate read/dispatch and write-failure reports. The application
+still chooses the per-cycle peer budget and owns request retry policy. This is
+a bounded polling pass, not a complete scheduler or process-wide resource
+budget.
 
 The runtime exposes read-only chainstate and peer access, plus mutable mempool
 and peer access for the application integration layer.
