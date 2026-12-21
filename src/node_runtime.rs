@@ -2882,10 +2882,7 @@ mod miner_rollover_time_tests {
         assert!(address_book_cycle.peers.flush.failed_peers.is_empty());
         assert!(address_book_cycle.external_miner.is_none());
         assert_eq!(
-            bounded_address_book.due_addresses(
-                expiry_time + Duration::from_secs(1),
-                1,
-            ),
+            bounded_address_book.due_addresses(expiry_time + Duration::from_secs(1), 1),
             vec![accepted_peer_address]
         );
 
