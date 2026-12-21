@@ -8,6 +8,8 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use crate::node_resource_budget::{NodeResource, NodeResourceBudget};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExpiredBlockRequest {
     pub peer_id: u64,
@@ -24,6 +26,7 @@ struct PendingRequest {
 pub struct PendingBlockRequests {
     capacity: usize,
     requests: HashMap<u64, PendingRequest>,
+    resource_budget: Option<NodeResourceBudget>,
 }
 
 impl PendingBlockRequests {
@@ -31,6 +34,24 @@ impl PendingBlockRequests {
         Self {
             capacity,
             requests: HashMap::new(),
+            resource_budget: None,
+        }
+    }
+
+    /// Construct a tracker that also reserves one process-wide outstanding-
+    /// request unit for each active peer request.
+    pub fn new_with_resource_budget(capacity: usize, budget: NodeResourceBudget) -> Self {
+        Self {
+            capacity,
+            requests: HashMap::new(),
+            resource_budget: Some(budget),
+        }
+    }
+
+    fn release_request_slot(&mut self) {
+        if let Some(budget) = self.resource_budget.as_mut() {
+            budget.release(NodeResource::OutstandingRequests, 1)
+                .expect("each tracked block request owns one budget reservation");
         }
     }
 
@@ -40,6 +61,8 @@ impl PendingBlockRequests {
             || self.capacity == 0
             || self.requests.len() >= self.capacity
             || self.requests.contains_key(&peer_id)
+            || self.resource_budget.as_ref().is_some_and(|budget|
+                budget.available(NodeResource::OutstandingRequests) == 0)
         {
             return false;
         }
@@ -50,6 +73,12 @@ impl PendingBlockRequests {
                 return false;
             }
             unique.push(*id);
+        }
+
+        if let Some(budget) = self.resource_budget.as_mut() {
+            if budget.reserve(NodeResource::OutstandingRequests, 1).is_err() {
+                return false;
+            }
         }
 
         self.requests.insert(
@@ -63,7 +92,10 @@ impl PendingBlockRequests {
     }
 
     pub fn can_record(&self, peer_id: u64) -> bool {
-        self.capacity > self.requests.len() && !self.requests.contains_key(&peer_id)
+        self.capacity > self.requests.len()
+            && !self.requests.contains_key(&peer_id)
+            && self.resource_budget.as_ref().is_none_or(|budget|
+                budget.available(NodeResource::OutstandingRequests) > 0)
     }
 
     pub fn get(&self, peer_id: u64) -> Option<&[[u8; 32]]> {
@@ -80,6 +112,7 @@ impl PendingBlockRequests {
         request.block_ids.retain(|id| !received.contains(id));
         if request.block_ids.is_empty() {
             self.requests.remove(&peer_id);
+            self.release_request_slot();
             return Vec::new();
         }
         request.block_ids.clone()
@@ -99,16 +132,23 @@ impl PendingBlockRequests {
             .filter_map(|peer_id| {
                 self.requests
                     .remove(&peer_id)
-                    .map(|request| ExpiredBlockRequest {
+                    .map(|request| {
+                        self.release_request_slot();
+                        ExpiredBlockRequest {
                         peer_id,
                         block_ids: request.block_ids,
+                    }
                     })
             })
             .collect()
     }
 
     pub fn remove_peer(&mut self, peer_id: u64) -> bool {
-        self.requests.remove(&peer_id).is_some()
+        let removed = self.requests.remove(&peer_id).is_some();
+        if removed {
+            self.release_request_slot();
+        }
+        removed
     }
 
     pub fn len(&self) -> usize {
@@ -117,6 +157,18 @@ impl PendingBlockRequests {
 
     pub fn is_empty(&self) -> bool {
         self.requests.is_empty()
+    }
+}
+
+impl Drop for PendingBlockRequests {
+    fn drop(&mut self) {
+        if let Some(budget) = self.resource_budget.as_mut() {
+            let outstanding = self.requests.len();
+            if outstanding > 0 {
+                budget.release(NodeResource::OutstandingRequests, outstanding)
+                    .expect("tracked block requests must match budget reservations");
+            }
+        }
     }
 }
 
@@ -154,6 +206,43 @@ mod tests {
             1
         );
         assert!(pending.record_queued(2, &[[5; 32]], now));
+    }
+
+    #[test]
+    fn shared_request_budget_tracks_completion_expiry_disconnect_and_drop() {
+        use crate::node_resource_budget::{NodeResourceBudget, NodeResourceLimits};
+        let budget = NodeResourceBudget::new(NodeResourceLimits {
+            peer_connections: usize::MAX,
+            queued_bytes: usize::MAX,
+            outstanding_requests: 2,
+            validation_units: usize::MAX,
+            block_storage_bytes: usize::MAX,
+            mining_cpu_millis: usize::MAX,
+        });
+        let now = Instant::now();
+        let mut pending = PendingBlockRequests::new_with_resource_budget(4, budget.clone());
+        assert!(pending.can_record(1));
+        assert!(pending.record_queued(1, &[[1; 32]], now));
+        assert_eq!(budget.usage().outstanding_requests, 1);
+        assert!(pending.record_queued(2, &[[2; 32]], now));
+        assert!(!pending.can_record(3));
+        assert_eq!(budget.usage().outstanding_requests, 2);
+
+        assert!(pending.complete_blocks(1, &[[1; 32]]).is_empty());
+        assert_eq!(budget.usage().outstanding_requests, 1);
+        assert!(pending.record_queued(3, &[[3; 32]], now));
+        assert_eq!(
+            pending.expire(now + Duration::from_secs(10), Duration::from_secs(10)).len(),
+            2
+        );
+        assert_eq!(budget.usage().outstanding_requests, 0);
+
+        assert!(pending.record_queued(4, &[[4; 32]], now));
+        assert!(pending.remove_peer(4));
+        assert_eq!(budget.usage().outstanding_requests, 0);
+        assert!(pending.record_queued(5, &[[5; 32]], now));
+        drop(pending);
+        assert_eq!(budget.usage().outstanding_requests, 0);
     }
 
     #[test]
