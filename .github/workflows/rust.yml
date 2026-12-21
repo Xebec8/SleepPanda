@@ -9,8 +9,10 @@ on:
 permissions:
   contents: read
 
+# Keep each commit's checks independent: a queued macOS runner for an older
+# commit must not serialize validation of newer commits on the same branch.
 concurrency:
-  group: rust-checks-${{ github.workflow }}-${{ github.ref }}
+  group: rust-checks-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
