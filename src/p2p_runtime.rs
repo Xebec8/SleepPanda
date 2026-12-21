@@ -13,6 +13,7 @@ use crate::p2p_manager::{PeerDirection, PeerId, PeerManager, PeerManagerError};
 use crate::p2p_message::PeerMessage;
 use crate::p2p_peer::{PeerConnection, PeerConnectionError};
 use crate::p2p_tcp::{PeerTcpError, PeerTcpListener, PeerTcpStream};
+use crate::node_resource_budget::{NodeResourceBudget, NodeResourceLimits, NodeResourceUsage};
 
 #[derive(Debug)]
 pub enum PeerRuntimeError {
@@ -103,8 +104,40 @@ impl PeerTcpRuntime {
                 "peer I/O limits must be nonzero",
             ))));
         }
+        let limits = NodeResourceLimits {
+            peer_connections: max_peers,
+            queued_bytes: usize::MAX,
+            outstanding_requests: usize::MAX,
+            validation_units: usize::MAX,
+            block_storage_bytes: usize::MAX,
+            mining_cpu_millis: usize::MAX,
+        };
+        Self::new_with_resource_budget(
+            local_nonce,
+            max_peers,
+            read_buffer_bytes,
+            write_chunk_bytes,
+            NodeResourceBudget::new(limits),
+        )
+    }
+
+    /// Construct the TCP runtime with explicit process-wide resource limits.
+    /// The aggregate peer-connection ceiling is enforced during admission.
+    pub fn new_with_resource_budget(
+        local_nonce: u64,
+        max_peers: usize,
+        read_buffer_bytes: usize,
+        write_chunk_bytes: usize,
+        resource_budget: NodeResourceBudget,
+    ) -> Result<Self, PeerRuntimeError> {
+        if read_buffer_bytes == 0 || write_chunk_bytes == 0 {
+            return Err(PeerRuntimeError::Tcp(PeerTcpError::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "peer I/O limits must be nonzero",
+            ))));
+        }
         Ok(Self {
-            peers: PeerManager::new(local_nonce, max_peers)?,
+            peers: PeerManager::new_with_resource_budget(local_nonce, max_peers, resource_budget)?,
             streams: BTreeMap::new(),
             read_buffer: vec![0u8; read_buffer_bytes],
             write_chunk_bytes,
@@ -497,6 +530,11 @@ impl PeerTcpRuntime {
         &self.peers
     }
 
+    /// Snapshot aggregate resource usage currently reserved by this runtime.
+    pub fn resource_usage(&self) -> NodeResourceUsage {
+        self.peers.resource_usage()
+    }
+
     pub fn len(&self) -> usize {
         self.peers.len()
     }
@@ -879,6 +917,46 @@ mod tests {
         // been accepted and registered.
         drop(first_client);
         drop(second_client);
+    }
+
+    #[test]
+    fn tcp_runtime_enforces_caller_supplied_aggregate_peer_limit() {
+        let limits = NodeResourceLimits {
+            peer_connections: 1,
+            queued_bytes: usize::MAX,
+            outstanding_requests: usize::MAX,
+            validation_units: usize::MAX,
+            block_storage_bytes: usize::MAX,
+            mining_cpu_millis: usize::MAX,
+        };
+        let listener =
+            PeerTcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), true)
+                .unwrap();
+        let first_client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let second_client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let mut runtime = PeerTcpRuntime::new_with_resource_budget(
+            7,
+            3,
+            256,
+            256,
+            crate::node_resource_budget::NodeResourceBudget::new(limits),
+        )
+        .unwrap();
+
+        let first = runtime.accept_inbound_batch(&listener, [connection(11)]);
+        assert_eq!(first.accepted.len(), 1);
+        assert_eq!(runtime.resource_usage().peer_connections, 1);
+
+        let second = runtime.accept_inbound_batch(&listener, [connection(12)]);
+        assert!(second.accepted.is_empty());
+        assert_eq!(runtime.resource_usage().peer_connections, 1);
+
+        assert!(runtime.disconnect(first.accepted[0]));
+        assert_eq!(runtime.resource_usage().peer_connections, 0);
+        let third = runtime.accept_inbound_batch(&listener, [connection(13)]);
+        assert_eq!(third.accepted.len(), 1);
+        assert_eq!(runtime.resource_usage().peer_connections, 1);
+        drop((first_client, second_client));
     }
 
     #[test]
