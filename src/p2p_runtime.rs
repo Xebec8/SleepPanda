@@ -65,6 +65,19 @@ pub struct InboundAcceptReport {
     pub failed: Vec<PeerRuntimeError>,
 }
 
+/// Outcome of one bounded peer I/O polling pass.
+#[derive(Debug, Default)]
+pub struct PeerIoPollReport {
+    /// Application messages received, grouped by peer.
+    pub received: Vec<(PeerId, Vec<PeerMessage>)>,
+    /// Peers whose nonblocking read had no data available.
+    pub read_would_block: Vec<PeerId>,
+    /// Bytes accepted by socket writes, grouped by peer.
+    pub written: Vec<(PeerId, usize)>,
+    /// Non-retryable read or write failures, grouped by peer.
+    pub failed: Vec<(PeerId, PeerRuntimeError)>,
+}
+
 /// Coordinates socket ownership, peer admission, protocol progress, and
 /// lifecycle expiry. It does not spawn threads or perform consensus work.
 pub struct PeerTcpRuntime {
@@ -404,6 +417,35 @@ impl PeerTcpRuntime {
             decoded.push(transactions);
         }
         Ok(decoded)
+    }
+
+    /// Poll at most max_peers registered peers once for input and output.
+    ///
+    /// WouldBlock on reads is normal for nonblocking sockets. Fatal I/O errors
+    /// are reported per peer; the underlying read/write methods disconnect the
+    /// affected peer. This bounds work per supervisor cycle.
+    pub fn poll_io_once(&mut self, max_peers: usize) -> PeerIoPollReport {
+        let peer_ids: Vec<PeerId> = self.peers.peer_ids().take(max_peers).collect();
+        let mut report = PeerIoPollReport::default();
+        for id in peer_ids {
+            match self.read_peer_once(id) {
+                Ok(messages) if !messages.is_empty() => report.received.push((id, messages)),
+                Ok(_) => {}
+                Err(PeerRuntimeError::Tcp(PeerTcpError::WouldBlock)) => {
+                    report.read_would_block.push(id);
+                }
+                Err(error) => {
+                    report.failed.push((id, error));
+                    continue;
+                }
+            }
+            match self.flush_peer_once(id) {
+                Ok(written) if written > 0 => report.written.push((id, written)),
+                Ok(_) | Err(PeerRuntimeError::Tcp(PeerTcpError::WouldBlock)) => {}
+                Err(error) => report.failed.push((id, error)),
+            }
+        }
+        report
     }
 
     /// Enforce handshake and idle deadlines and close corresponding sockets.
