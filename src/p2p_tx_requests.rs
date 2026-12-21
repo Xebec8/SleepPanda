@@ -325,4 +325,44 @@ mod tests {
         assert_eq!(tracker.len(), 1);
         assert!(tracker.contains(2, &[3; 32]));
     }
+    #[test]
+    fn shared_request_budget_tracks_completion_expiry_disconnect_and_drop() {
+        let budget = NodeResourceBudget::new(crate::node_resource_budget::NodeResourceLimits {
+            peer_connections: usize::MAX,
+            queued_bytes: usize::MAX,
+            outstanding_requests: 2,
+            validation_units: usize::MAX,
+            block_storage_bytes: usize::MAX,
+            mining_cpu_millis: usize::MAX,
+        });
+        let now = Instant::now();
+        let mut tracker = PendingTransactionRequests::new_with_resource_budget(8, budget.clone());
+        let first = [1; 32];
+        let second = [2; 32];
+        let third = [3; 32];
+
+        assert_eq!(tracker.record_queued(1, &[first], now), vec![first]);
+        assert_eq!(tracker.record_queued(2, &[second], now), vec![second]);
+        assert!(tracker.record_queued(3, &[third], now).is_empty());
+        assert_eq!(budget.usage().outstanding_requests, 2);
+
+        assert!(tracker.complete(1, &first));
+        assert_eq!(budget.usage().outstanding_requests, 1);
+        assert_eq!(tracker.record_queued(3, &[third], now), vec![third]);
+
+        assert_eq!(
+            tracker.expire(now + Duration::from_secs(5), Duration::from_secs(5)).len(),
+            2
+        );
+        assert_eq!(budget.usage().outstanding_requests, 0);
+
+        tracker.record_queued(4, &[first], now);
+        assert_eq!(tracker.remove_peer(4), 1);
+        assert_eq!(budget.usage().outstanding_requests, 0);
+
+        tracker.record_queued(5, &[second], now);
+        drop(tracker);
+        assert_eq!(budget.usage().outstanding_requests, 0);
+    }
+
 }
