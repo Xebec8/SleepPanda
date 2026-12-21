@@ -20,7 +20,7 @@ use crate::block_recovery::{
 };
 use crate::block_store::{BlockStore, BlockStoreRecoveryLimits};
 use crate::block_validation::{
-    validate_and_connect_block, validate_store_and_commit_block, BlockValidationError,
+    validate_and_connect_block, validate_store_and_commit_block_with_storage_limit, BlockValidationError,
     BlockValidationParams, ConnectedBlock,
 };
 use crate::header::BlockHeader;
@@ -276,7 +276,7 @@ impl NodeChainstate {
             return Err(NodeChainstateError::CandidateDoesNotExtendActiveTip);
         }
 
-        let (connected, sequence) = validate_store_and_commit_block(
+        let (connected, sequence) = validate_store_and_commit_block_with_storage_limit(
             engine,
             &mut self.index,
             &mut self.utxos,
@@ -288,6 +288,7 @@ impl NodeChainstate {
             adjusted_time,
             &self.config.network_id,
             self.config.block_limits,
+            self.config.block_store_recovery_limits.max_total_bytes,
         )
         .map_err(NodeChainstateError::Validation)?;
 
@@ -476,11 +477,12 @@ impl NodeChainstate {
             })?;
 
         self.block_store
-            .put_block_with_store_lock(
+            .put_block_with_store_lock_and_total_limit(
                 &_store_lock,
                 &connected.block_hash,
                 &block,
                 self.config.block_limits,
+                self.config.block_store_recovery_limits.max_total_bytes,
             )
             .map_err(|error| {
                 NodeChainstateError::SideBranchStage(ReorganizationStageError::Connect(
