@@ -15,6 +15,7 @@ use crate::mining_service::{
 };
 use crate::node_chainstate::NodeChainstate;
 use crate::node_resource_budget::{NodeResource, NodeResourceBudget, NodeResourceBudgetError};
+use crate::node_supervisor::{NodeSupervisor, NodeSupervisorAction, NodeSupervisorReport};
 use crate::p2p_address_book::PeerAddressBook;
 use crate::p2p_block_requests::{ExpiredBlockRequest, PendingBlockRequests};
 use crate::p2p_message::{
@@ -2596,6 +2597,31 @@ impl<E: PowEngine> NodeRuntime<E> {
     /// Clear pending transaction requests when the transport is closed elsewhere.
     pub fn remove_peer_transaction_requests(&mut self, peer_id: u64) -> usize {
         self.pending_requests.remove_peer(peer_id)
+    }
+
+    /// Drive this runtime with the interruptible process supervisor.
+    ///
+    /// The caller supplies one bounded service-cycle operation (including its
+    /// listener, peer factory, network policy, and time source). The supervisor
+    /// owns cadence and invokes runtime teardown exactly once on shutdown or
+    /// cycle failure. Durable storage flushing remains application-owned.
+    pub fn run_supervised<C, E>(
+        &mut self,
+        supervisor: &NodeSupervisor,
+        mut cycle: C,
+    ) -> (NodeSupervisorReport<E>, Option<NodeShutdownReport>)
+    where
+        C: FnMut(&mut Self) -> Result<(), E>,
+    {
+        let mut shutdown_report = None;
+        let report = supervisor.run_with_action(|action| match action {
+            NodeSupervisorAction::Cycle => cycle(self),
+            NodeSupervisorAction::Shutdown => {
+                shutdown_report = Some(self.shutdown());
+                Ok(())
+            }
+        });
+        (report, shutdown_report)
     }
 
     /// Close every registered peer and release all peer-scoped request/relay state.
