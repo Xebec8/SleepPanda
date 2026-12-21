@@ -243,6 +243,41 @@ impl Drop for BlockValidationReservation {
     }
 }
 
+#[cfg(test)]
+mod block_validation_reservation_tests {
+    use super::BlockValidationReservation;
+    use crate::node_resource_budget::{NodeResource, NodeResourceBudget, NodeResourceLimits};
+
+    fn budget(validation_units: usize) -> NodeResourceBudget {
+        NodeResourceBudget::new(NodeResourceLimits {
+            peer_connections: 1,
+            queued_bytes: 1024,
+            outstanding_requests: 1,
+            validation_units,
+            block_storage_bytes: 1024,
+            mining_cpu_millis: 1,
+        })
+    }
+
+    #[test]
+    fn validation_lease_enforces_capacity_and_releases_on_drop() {
+        let budget = budget(2);
+        let reservation = BlockValidationReservation::acquire(budget.clone(), 2).unwrap();
+        assert_eq!(budget.usage().validation_units, 2);
+        assert!(BlockValidationReservation::acquire(budget.clone(), 1).is_err());
+        drop(reservation);
+        assert_eq!(budget.usage().validation_units, 0);
+        assert!(BlockValidationReservation::acquire(budget.clone(), 2).is_ok());
+    }
+
+    #[test]
+    fn failed_validation_lease_does_not_consume_capacity() {
+        let budget = budget(1);
+        assert!(BlockValidationReservation::acquire(budget.clone(), 2).is_err());
+        assert_eq!(budget.available(NodeResource::ValidationUnits), 1);
+    }
+}
+
 /// Outcome of queuing a transaction announcement to established peers.
 #[derive(Debug, Default)]
 pub struct TransactionRelayReport {
