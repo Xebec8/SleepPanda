@@ -967,6 +967,34 @@ mod tests {
     }
 
     #[test]
+    fn tcp_runtime_rejects_handshake_when_aggregate_queue_budget_is_exhausted() {
+        let limits = NodeResourceLimits {
+            peer_connections: 2,
+            queued_bytes: 1,
+            outstanding_requests: usize::MAX,
+            validation_units: usize::MAX,
+            block_storage_bytes: usize::MAX,
+            mining_cpu_millis: usize::MAX,
+        };
+        let listener =
+            PeerTcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), true)
+                .unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (server, address) = listener.accept().unwrap();
+        let mut runtime = PeerTcpRuntime::new_with_resource_budget(
+            7, 2, 256, 256, NodeResourceBudget::new(limits),
+        ).unwrap();
+
+        assert!(runtime.add_stream(
+            server, connection(11), PeerDirection::Inbound, address,
+        ).is_err());
+        assert!(runtime.is_empty());
+        assert_eq!(runtime.resource_usage().peer_connections, 0);
+        assert_eq!(runtime.resource_usage().queued_bytes, 0);
+        drop(client);
+    }
+
+    #[test]
     fn total_queued_output_bytes_sums_registered_peer_queues() {
         let listener =
             PeerTcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), true)
