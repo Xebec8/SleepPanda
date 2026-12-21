@@ -2886,6 +2886,64 @@ mod miner_rollover_time_tests {
             vec![accepted_peer_address]
         );
 
+        // Exercise outbound success and failure through the same address-book
+        // integration used by the bounded service cycle.
+        let reachable_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let reachable_address = reachable_listener.local_addr().unwrap();
+        let refused_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let refused_address = refused_listener.local_addr().unwrap();
+        drop(refused_listener);
+
+        let dial_time = expiry_time + Duration::from_secs(2);
+        let mut dial_book =
+            PeerAddressBook::new(2, Duration::from_secs(1), Duration::from_secs(8)).unwrap();
+        dial_book.insert(reachable_address, dial_time).unwrap();
+        dial_book.insert(refused_address, dial_time).unwrap();
+        let dial_report = runtime.connect_due_outbound_addresses(
+            &mut dial_book,
+            dial_time,
+            Duration::from_secs(1),
+            &crate::node_config::NodeConfig::default(),
+            |_| {
+                crate::p2p_peer::PeerConnection::new(
+                    crate::p2p_session::PeerSessionConfig::new(
+                        crate::p2p_transport::FrameLimits::new(128).unwrap(),
+                        crate::p2p_message::PeerMessageLimits::new(1, 125).unwrap(),
+                    )
+                    .unwrap(),
+                    crate::p2p_handshake::PeerHandshakeConfig {
+                        network_id: *b"SPND",
+                        local_nonce: 89,
+                    },
+                    1024,
+                )
+                .unwrap()
+            },
+        );
+        assert_eq!(dial_report.attempted, 2);
+        assert_eq!(dial_report.connected.len(), 1);
+        assert_eq!(dial_report.connected[0].0, reachable_address);
+        assert_eq!(dial_report.failed.len(), 1);
+        assert_eq!(dial_report.failed[0].0, refused_address);
+        assert!(dial_book.due_addresses(dial_time + Duration::from_millis(999), 2).is_empty());
+        assert_eq!(
+            dial_book.due_addresses(dial_time + Duration::from_secs(1), 2),
+            vec![refused_address]
+        );
+        assert!(
+            dial_book
+                .due_addresses(dial_time + Duration::from_secs(10), 2)
+                .contains(&refused_address),
+            "failed dials must become eligible again after backoff"
+        );
+        assert!(
+            !dial_book
+                .due_addresses(dial_time + Duration::from_secs(10), 2)
+                .contains(&reachable_address),
+            "successful dials must remain suppressed while connected"
+        );
+
+        drop(reachable_listener);
         drop(client);
         drop(runtime);
         fs::remove_dir_all(root).unwrap();
