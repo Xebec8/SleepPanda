@@ -76,6 +76,20 @@ Unit tests of the library runtime are necessary but do not substitute for proces
 
 The profile is a hard dependency for opening consensus chainstate. Do not bypass that dependency to make a demo binary appear to start. Until all required tests and the independent consensus/security review pass, the project remains unsuitable for public test-network deployment.
 
+## Resource budget accounting primitive
+
+The library now exposes `NodeResourceBudget` in
+`sleeppanda_consensus::node_resource_budget`. It tracks aggregate reservations
+for peer connections, queued bytes, outstanding requests, validation units,
+block-storage bytes, and mining CPU milliseconds. Reservations are checked
+against operator-supplied limits, and invalid releases leave usage unchanged.
+
+This is an accounting primitive, not yet an enforced daemon policy. The future
+supervisor must reserve before admitting work, release on every retirement and
+error path, derive limits from explicit operational configuration, and test
+that all runtime allocation/admission paths participate. Until that integration
+is complete, do not claim process-wide resource ceilings are enforced.
+
 ## Existing per-cycle bounds versus process-wide budgets
 
 The library polling APIs already bound individual operations, but those bounds
