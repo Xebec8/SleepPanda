@@ -61,7 +61,7 @@ impl PendingBlockRequests {
             || self.capacity == 0
             || self.requests.len() >= self.capacity
             || self.requests.contains_key(&peer_id)
-            || self.resource_budget.as_ref().is_some_and(|budget|
+            || self.resource_budget.as_ref().map_or(false, |budget|
                 budget.available(NodeResource::OutstandingRequests) == 0)
         {
             return false;
@@ -94,7 +94,7 @@ impl PendingBlockRequests {
     pub fn can_record(&self, peer_id: u64) -> bool {
         self.capacity > self.requests.len()
             && !self.requests.contains_key(&peer_id)
-            && self.resource_budget.as_ref().is_none_or(|budget|
+            && self.resource_budget.as_ref().map_or(true, |budget|
                 budget.available(NodeResource::OutstandingRequests) > 0)
     }
 
@@ -127,20 +127,17 @@ impl PendingBlockRequests {
             })
             .collect();
 
-        expired
-            .into_iter()
-            .filter_map(|peer_id| {
-                self.requests
-                    .remove(&peer_id)
-                    .map(|request| {
-                        self.release_request_slot();
-                        ExpiredBlockRequest {
-                        peer_id,
-                        block_ids: request.block_ids,
-                    }
-                    })
-            })
-            .collect()
+        let mut result = Vec::with_capacity(expired.len());
+        for peer_id in expired {
+            if let Some(request) = self.requests.remove(&peer_id) {
+                self.release_request_slot();
+                result.push(ExpiredBlockRequest {
+                    peer_id,
+                    block_ids: request.block_ids,
+                });
+            }
+        }
+        result
     }
 
     pub fn remove_peer(&mut self, peer_id: u64) -> bool {
