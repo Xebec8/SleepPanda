@@ -2490,7 +2490,8 @@ impl<E: PowEngine> NodeRuntime<E> {
     where
         F: FnMut(std::net::SocketAddr) -> crate::p2p_peer::PeerConnection,
     {
-        let due = address_book.due_addresses(now, config.max_outbound_attempts);
+        let dial_budget = config.max_outbound_attempts.min(self.peers.available_slots());
+        let due = address_book.due_addresses(now, dial_budget);
         let candidates = due
             .iter()
             .copied()
