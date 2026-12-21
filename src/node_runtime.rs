@@ -454,8 +454,11 @@ pub struct PeerFlushReport {
 pub struct PeerPollReport {
     /// Successfully read and dispatched peer batches.
     pub peer_reads: Vec<(u64, PeerReadDispatchReport)>,
-    /// Per-peer read/dispatch failures; transient WouldBlock is included.
+    /// Peers whose nonblocking read had no data available; this is normal.
+    pub read_would_block: Vec<u64>,
+    /// Per-peer read/dispatch failures other than a normal nonblocking read miss.
     pub read_failures: Vec<(u64, NodeRuntimeError)>,
+    
     /// Results of one bounded output flush attempt per peer.
     pub flush: PeerFlushReport,
 }
@@ -1869,14 +1872,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         let io = self.peers.poll_io_once(max_peers);
         let mut report = PeerPollReport::default();
 
-        for peer_id in io.read_would_block {
-            report.read_failures.push((
-                peer_id,
-                NodeRuntimeError::Peer(PeerRuntimeError::Tcp(
-                    crate::p2p_tcp::PeerTcpError::WouldBlock,
-                )),
-            ));
-        }
+        report.read_would_block = io.read_would_block;
         for (peer_id, error) in io.read_failed {
             report
                 .read_failures
@@ -2652,13 +2648,9 @@ mod miner_rollover_time_tests {
         assert!(poll.expired_peers.is_empty());
         assert!(poll.transaction_retries.retried.is_empty());
         assert!(poll.peers.peer_reads.is_empty());
-        assert_eq!(poll.peers.read_failures.len(), 1);
-        assert!(matches!(
-            poll.peers.read_failures[0].1,
-            crate::node_runtime::NodeRuntimeError::Peer(crate::p2p_runtime::PeerRuntimeError::Tcp(
-                crate::p2p_tcp::PeerTcpError::WouldBlock
-            ))
-        ));
+        assert_eq!(poll.peers.read_would_block.len(), 1);
+        assert_eq!(poll.peers.read_would_block[0], poll.accepted_inbound.accepted[0]);
+        assert!(poll.peers.read_failures.is_empty());
         assert!(poll.peers.flush.failed_peers.is_empty());
 
         drop(runtime);
