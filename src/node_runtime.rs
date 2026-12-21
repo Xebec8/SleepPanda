@@ -2702,7 +2702,6 @@ mod miner_rollover_time_tests {
         assert!(poll.connected_outbound.connected.is_empty());
         assert!(poll.external_miner.is_none());
         assert_eq!(poll.peers.flush.bytes_written.len(), 1);
-        drop(client);
         assert!(poll.expired_peers.is_empty());
         assert!(poll.transaction_retries.retried.is_empty());
         assert!(poll.peers.peer_reads.is_empty());
@@ -2759,6 +2758,7 @@ mod miner_rollover_time_tests {
         assert!(cycle.peers.flush.failed_peers.is_empty());
         assert!(cycle.external_miner.is_none());
 
+        drop(client);
         drop(runtime);
         fs::remove_dir_all(root).unwrap();
     }
