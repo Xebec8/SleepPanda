@@ -2658,6 +2658,31 @@ mod miner_rollover_time_tests {
         assert!(poll.peers.read_failures.is_empty());
         assert!(poll.peers.flush.failed_peers.is_empty());
 
+        let bounded = runtime.poll_peers_bounded_once(
+            1,
+            1_000_000,
+            1_000_000,
+            block_limits,
+            crate::block_sync::BlockDownloadLimits::default(),
+            TransactionEncodingLimits {
+                max_encoded_bytes: 100_000,
+                max_inputs: 100,
+                max_outputs: 100,
+                max_locking_script_bytes: 10_000,
+                max_unlocking_data_bytes: 10_000,
+            },
+            100_000,
+            10,
+            100_000,
+            1_700_000_250,
+            |_| [0; 32],
+        );
+        assert!(bounded.peer_reads.is_empty());
+        assert_eq!(bounded.read_would_block, vec![poll.accepted_inbound.accepted[0]]);
+        assert!(bounded.read_failures.is_empty());
+        assert!(bounded.flush.failed_peers.is_empty());
+        assert!(bounded.flush.bytes_written.is_empty());
+
         drop(runtime);
         fs::remove_dir_all(root).unwrap();
     }
