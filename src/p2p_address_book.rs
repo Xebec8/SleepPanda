@@ -76,7 +76,9 @@ impl PeerAddressBook {
                 .parse::<SocketAddr>()
                 .map_err(|_| PeerAddressBookError::InvalidPersistedAddress(index + 2))?;
             if address.to_string() != raw {
-                return Err(PeerAddressBookError::NonCanonicalPersistedAddress(index + 2));
+                return Err(PeerAddressBookError::NonCanonicalPersistedAddress(
+                    index + 2,
+                ));
             }
             if !book.insert(address, now)? {
                 return Err(PeerAddressBookError::DuplicatePersistedAddress(index + 2));
