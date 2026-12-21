@@ -64,10 +64,7 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
 
-    Err(
-        "startup refused: no reviewed network profile and profile-bound chainstate          recovery implementation is available. Use --check-config to validate          operational settings without starting a network process."
-            .into(),
-    )
+    Err("startup refused: no reviewed network profile and profile-bound chainstate recovery implementation is available. Use --check-config to validate operational settings without starting a network process.".into())
 }
 
 fn format_config_error(error: &NodeConfigError) -> String {
