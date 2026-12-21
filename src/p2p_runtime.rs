@@ -74,8 +74,10 @@ pub struct PeerIoPollReport {
     pub read_would_block: Vec<PeerId>,
     /// Bytes accepted by socket writes, grouped by peer.
     pub written: Vec<(PeerId, usize)>,
-    /// Non-retryable read or write failures, grouped by peer.
-    pub failed: Vec<(PeerId, PeerRuntimeError)>,
+    /// Non-retryable read failures, grouped by peer.
+    pub read_failed: Vec<(PeerId, PeerRuntimeError)>,
+    /// Non-retryable write failures, grouped by peer.
+    pub write_failed: Vec<(PeerId, PeerRuntimeError)>,
 }
 
 /// Coordinates socket ownership, peer admission, protocol progress, and
@@ -447,14 +449,14 @@ impl PeerTcpRuntime {
                     report.read_would_block.push(id);
                 }
                 Err(error) => {
-                    report.failed.push((id, error));
+                    report.read_failed.push((id, error));
                     continue;
                 }
             }
             match self.flush_peer_once(id) {
                 Ok(written) if written > 0 => report.written.push((id, written)),
                 Ok(_) | Err(PeerRuntimeError::Tcp(PeerTcpError::WouldBlock)) => {}
-                Err(error) => report.failed.push((id, error)),
+                Err(error) => report.write_failed.push((id, error)),
             }
         }
         report
