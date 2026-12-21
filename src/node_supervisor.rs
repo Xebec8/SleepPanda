@@ -48,6 +48,15 @@ impl ShutdownHandle {
     }
 }
 
+/// Work requested from an action-driven supervisor callback.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NodeSupervisorAction {
+    /// Execute one bounded network/miner service cycle.
+    Cycle,
+    /// Perform teardown exactly once after the loop exits.
+    Shutdown,
+}
+
 /// Why the supervised polling loop stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeSupervisorExit {
@@ -92,6 +101,39 @@ impl NodeSupervisor {
 
     pub fn shutdown_handle(&self) -> ShutdownHandle {
         self.shutdown.clone()
+    }
+
+    /// Run cycles and teardown through one callback, allowing a caller to
+    /// safely borrow a runtime mutably for both actions without overlapping
+    /// callback captures.
+    pub fn run_with_action<F, E>(&self, mut action: F) -> NodeSupervisorReport<E>
+    where
+        F: FnMut(NodeSupervisorAction) -> Result<(), E>,
+    {
+        let mut completed_cycles = 0u64;
+        let (exit, cycle_error) = loop {
+            if self.shutdown.is_requested() {
+                break (NodeSupervisorExit::ShutdownRequested, None);
+            }
+
+            match action(NodeSupervisorAction::Cycle) {
+                Ok(()) => {
+                    completed_cycles = completed_cycles.saturating_add(1);
+                    if self.shutdown.wait_for_request(self.poll_interval) {
+                        break (NodeSupervisorExit::ShutdownRequested, None);
+                    }
+                }
+                Err(error) => break (NodeSupervisorExit::CycleFailed, Some(error)),
+            }
+        };
+
+        let shutdown_error = action(NodeSupervisorAction::Shutdown).err();
+        NodeSupervisorReport {
+            completed_cycles,
+            exit,
+            cycle_error,
+            shutdown_error,
+        }
     }
 
     /// Run bounded cycles until shutdown is requested or a cycle fails.
