@@ -1924,12 +1924,6 @@ impl<E: PowEngine> NodeRuntime<E> {
             report.peer_reads.push((peer_id, peer_report));
         }
         report.flush.bytes_written = io.written;
-        for (peer_id, error) in io.failed {
-            report
-                .flush
-                .failed_peers
-                .push((peer_id, NodeRuntimeError::Peer(error)));
-        }
         report
     }
 
