@@ -32,6 +32,7 @@ pub mod node_chainstate;
 pub mod node_config;
 pub mod node_resource_budget;
 pub mod node_runtime;
+pub mod node_supervisor;
 pub mod p2p_address_book;
 pub mod p2p_block_requests;
 pub mod p2p_block_service;
