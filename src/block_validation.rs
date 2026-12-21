@@ -303,7 +303,33 @@ pub(crate) fn validate_connect_and_commit_block<E: PowEngine>(
 /// side block. The second validation inside the commit path binds publication
 /// to the current journal tip and live state.
 #[allow(clippy::too_many_arguments)]
+/// Validate, store, and commit without an additional live-store ceiling.
+#[allow(clippy::too_many_arguments)]
 pub fn validate_store_and_commit_block<E: PowEngine>(
+    engine: &E, index: &mut BranchBlockIndex, active_utxos: &mut UtxoSet,
+    block_store: &crate::block_store::BlockStore, journal_path: impl AsRef<Path>,
+    header: &BlockHeader, transactions: &[Transaction], params: &BlockValidationParams,
+    adjusted_time: u64, network_id: &[u8; NETWORK_ID_LENGTH],
+    block_limits: crate::block::BlockEncodingLimits,
+) -> Result<(ConnectedBlock, u64), BlockValidationError> {
+    validate_store_and_commit_block_inner(engine, index, active_utxos, block_store,
+        journal_path, header, transactions, params, adjusted_time, network_id, block_limits, None)
+}
+
+/// Validate, store, and commit only if the aggregate framed block-store size stays bounded.
+#[allow(clippy::too_many_arguments)]
+pub fn validate_store_and_commit_block_with_storage_limit<E: PowEngine>(
+    engine: &E, index: &mut BranchBlockIndex, active_utxos: &mut UtxoSet,
+    block_store: &crate::block_store::BlockStore, journal_path: impl AsRef<Path>,
+    header: &BlockHeader, transactions: &[Transaction], params: &BlockValidationParams,
+    adjusted_time: u64, network_id: &[u8; NETWORK_ID_LENGTH],
+    block_limits: crate::block::BlockEncodingLimits, max_store_bytes: u64,
+) -> Result<(ConnectedBlock, u64), BlockValidationError> {
+    validate_store_and_commit_block_inner(engine, index, active_utxos, block_store,
+        journal_path, header, transactions, params, adjusted_time, network_id, block_limits, Some(max_store_bytes))
+}
+
+fn validate_store_and_commit_block_inner<E: PowEngine>(
     engine: &E,
     index: &mut BranchBlockIndex,
     active_utxos: &mut UtxoSet,
@@ -315,6 +341,7 @@ pub fn validate_store_and_commit_block<E: PowEngine>(
     adjusted_time: u64,
     network_id: &[u8; NETWORK_ID_LENGTH],
     block_limits: crate::block::BlockEncodingLimits,
+    max_store_bytes: Option<u64>,
 ) -> Result<(ConnectedBlock, u64), BlockValidationError> {
     // Validate framing limits and bound each allocation before collecting
     // transaction payloads. Account for the fixed header/count and every
@@ -392,9 +419,13 @@ pub fn validate_store_and_commit_block<E: PowEngine>(
     let store_lock = block_store
         .lock_exclusive()
         .map_err(|_| BlockValidationError::ChainstateStore)?;
-    block_store
-        .put_block_with_store_lock(&store_lock, &preflight.block_hash, &body, block_limits)
-        .map_err(|_| BlockValidationError::ChainstateStore)?;
+    if let Some(max_store_bytes) = max_store_bytes {
+        block_store.put_block_with_store_lock_and_total_limit(&store_lock, &preflight.block_hash, &body, block_limits, max_store_bytes)
+            .map_err(|_| BlockValidationError::ChainstateStore)?;
+    } else {
+        block_store.put_block_with_store_lock(&store_lock, &preflight.block_hash, &body, block_limits)
+            .map_err(|_| BlockValidationError::ChainstateStore)?;
+    }
 
     validate_connect_and_commit_block(
         engine,
