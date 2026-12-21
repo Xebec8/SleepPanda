@@ -85,6 +85,10 @@ impl PeerManager {
         self.resource_budget.usage()
     }
 
+    pub fn resource_budget(&self) -> NodeResourceBudget {
+        self.resource_budget.clone()
+    }
+
     /// Admit a newly constructed connection if capacity permits.
     pub fn add_peer(
         &mut self,
