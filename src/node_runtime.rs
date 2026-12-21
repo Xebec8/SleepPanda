@@ -243,6 +243,62 @@ impl Drop for BlockValidationReservation {
     }
 }
 
+/// Read the bounded inventory item count without allocating or decoding IDs.
+/// The caller reserves that many validation units before the full codec runs.
+fn inventory_validation_units(
+    message: &PeerMessage,
+) -> Result<usize, crate::p2p_message::PeerMessageError> {
+    use crate::p2p_message::{PeerMessageKind, PeerMessageError};
+
+    if message.kind != PeerMessageKind::Inventory || message.payload.len() < 4 {
+        return Err(PeerMessageError::InvalidTransactionInventory);
+    }
+    let count = u32::from_le_bytes(message.payload[..4].try_into().unwrap()) as usize;
+    if count > MAX_WIRE_TRANSACTION_INVENTORY_ENTRIES {
+        return Err(PeerMessageError::TransactionInventoryTooLarge);
+    }
+    if count == 0 || message.payload.len() != 4 + count * 32 {
+        return Err(PeerMessageError::InvalidTransactionInventory);
+    }
+    Ok(count)
+}
+
+#[cfg(test)]
+mod inventory_validation_budget_tests {
+    use super::inventory_validation_units;
+    use crate::p2p_message::{PeerMessage, PeerMessageKind, TransactionInventoryPayload};
+
+    #[test]
+    fn reserves_one_unit_per_announced_transaction_before_decode() {
+        let message = PeerMessage::inventory(&TransactionInventoryPayload {
+            transaction_ids: vec![[1; 32], [2; 32], [3; 32]],
+        })
+        .unwrap();
+        assert_eq!(inventory_validation_units(&message), Ok(3));
+    }
+
+    #[test]
+    fn rejects_malformed_inventory_before_reserving() {
+        let short = PeerMessage {
+            kind: PeerMessageKind::Inventory,
+            payload: vec![1, 0, 0],
+        };
+        assert!(inventory_validation_units(&short).is_err());
+
+        let wrong_length = PeerMessage {
+            kind: PeerMessageKind::Inventory,
+            payload: vec![2, 0, 0, 0, 1],
+        };
+        assert!(inventory_validation_units(&wrong_length).is_err());
+
+        let wrong_kind = PeerMessage {
+            kind: PeerMessageKind::GetData,
+            payload: vec![1, 0, 0, 0].into_iter().chain([0; 32]).collect(),
+        };
+        assert!(inventory_validation_units(&wrong_kind).is_err());
+    }
+}
+
 #[cfg(test)]
 mod block_validation_reservation_tests {
     use super::BlockValidationReservation;
@@ -1777,6 +1833,15 @@ impl<E: PowEngine> NodeRuntime<E> {
         if peer.state() != PeerConnectionState::Established {
             return Err(NodeRuntimeError::PeerNotEstablished);
         }
+        // Charge the shared validation budget before the inventory codec
+        // allocates IDs and performs duplicate detection (O(n log n)).
+        let inventory_units = inventory_validation_units(inventory)
+            .map_err(NodeRuntimeError::TransactionMessage)?;
+        let _reservation = BlockValidationReservation::acquire(
+            self.peers.peer_manager().resource_budget(),
+            inventory_units,
+        )
+        .map_err(NodeRuntimeError::ResourceBudget)?;
         let inventory = inventory
             .decode_inventory()
             .map_err(NodeRuntimeError::TransactionMessage)?;
