@@ -2846,6 +2846,17 @@ mod miner_rollover_time_tests {
 
         let mut bounded_address_book =
             PeerAddressBook::new(8, Duration::from_secs(1), Duration::from_secs(60)).unwrap();
+        let accepted_peer_id = poll.accepted_inbound.accepted[0];
+        let accepted_peer_address = runtime
+            .peers
+            .peer_manager()
+            .address(accepted_peer_id)
+            .unwrap();
+        bounded_address_book
+            .insert(accepted_peer_address, Instant::now())
+            .unwrap();
+        assert!(bounded_address_book.record_success(accepted_peer_address));
+        let expiry_time = Instant::now() + Duration::from_secs(31);
         let address_book_cycle = runtime
             .poll_network_bounded_once_with_address_book_from_chainstate(
                 1,
@@ -2855,24 +2866,28 @@ mod miner_rollover_time_tests {
                     panic!("zero inbound budget must not consume a connection")
                 }),
                 &mut bounded_address_book,
-                |_| panic!("empty address book must not request a connection"),
+                |_| panic!("backoff must prevent an immediate reconnect attempt"),
                 &crate::node_config::NodeConfig::default(),
                 Duration::from_secs(1),
-                Instant::now(),
+                expiry_time,
                 &poll_config,
                 |_| [0; 32],
             );
         assert!(address_book_cycle.accepted_inbound.accepted.is_empty());
         assert!(address_book_cycle.accepted_inbound.failed.is_empty());
         assert_eq!(address_book_cycle.connected_outbound.attempted, 0);
-        assert!(address_book_cycle.expired_peers.is_empty());
-        assert_eq!(
-            address_book_cycle.peers.read_would_block,
-            vec![poll.accepted_inbound.accepted[0]]
-        );
+        assert_eq!(address_book_cycle.expired_peers, vec![accepted_peer_id]);
+        assert!(address_book_cycle.peers.read_would_block.is_empty());
         assert!(address_book_cycle.peers.read_failures.is_empty());
         assert!(address_book_cycle.peers.flush.failed_peers.is_empty());
         assert!(address_book_cycle.external_miner.is_none());
+        assert_eq!(
+            bounded_address_book.due_addresses(
+                expiry_time + Duration::from_secs(1),
+                1,
+            ),
+            vec![accepted_peer_address]
+        );
 
         drop(client);
         drop(runtime);
