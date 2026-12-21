@@ -2091,6 +2091,76 @@ impl<E: PowEngine> NodeRuntime<E> {
         }
     }
 
+    /// Run one bounded node service cycle using the peer address book.
+    ///
+    /// Expired peers update their known address state before due outbound
+    /// addresses are selected. Peer I/O and inbound acceptance have independent
+    /// per-cycle limits; outbound attempts remain bounded by NodeConfig.
+    pub fn poll_network_bounded_once_with_address_book_from_chainstate<F, I, C>(
+        &mut self,
+        max_peers: usize,
+        max_inbound_accepts: usize,
+        listener: &crate::p2p_tcp::PeerTcpListener,
+        inbound_connections: I,
+        address_book: &mut PeerAddressBook,
+        mut connection_for: C,
+        node_config: &crate::node_config::NodeConfig,
+        outbound_timeout: Duration,
+        now: Instant,
+        config: &NodeNetworkPollConfig,
+        block_id: F,
+    ) -> NodeNetworkPollReport
+    where
+        F: Fn(&crate::block::Block) -> crate::pow::Hash256,
+        I: IntoIterator<Item = crate::p2p_peer::PeerConnection>,
+        C: FnMut(std::net::SocketAddr) -> crate::p2p_peer::PeerConnection,
+    {
+        let expired_peers = self.expire_peers_with_address_book(
+            address_book,
+            now,
+            config.handshake_timeout,
+            config.idle_timeout,
+        );
+        let transaction_retries =
+            self.retry_expired_transaction_requests(now, config.transaction_request_timeout);
+        let accepted_inbound = self.accept_inbound_batch(
+            listener,
+            inbound_connections.into_iter().take(max_inbound_accepts),
+        );
+        let connected_outbound = self.connect_due_outbound_addresses(
+            address_book,
+            now,
+            outbound_timeout,
+            node_config,
+            &mut connection_for,
+        );
+        let peers = self.poll_peers_bounded_once(
+            max_peers,
+            config.max_block_bytes,
+            config.max_block_response_bytes,
+            config.block_limits,
+            config.download_limits,
+            config.transaction_limits,
+            config.max_transaction_bytes,
+            config.max_request_entries,
+            config.max_transaction_response_bytes,
+            config.adjusted_time,
+            block_id,
+        );
+        let external_miner = self
+            .external_miner
+            .has_worker()
+            .then(|| self.poll_external_miner(config.adjusted_time));
+        NodeNetworkPollReport {
+            accepted_inbound,
+            connected_outbound,
+            expired_peers,
+            transaction_retries,
+            peers,
+            external_miner,
+        }
+    }
+
     /// Run one bounded node service cycle using the chainstate-owned block store.
     ///
     /// Lifecycle expiry, transaction-request retry, inbound acceptance, outbound
@@ -2773,6 +2843,35 @@ mod miner_rollover_time_tests {
         assert!(cycle.peers.read_failures.is_empty());
         assert!(cycle.peers.flush.failed_peers.is_empty());
         assert!(cycle.external_miner.is_none());
+
+        let mut bounded_address_book =
+            PeerAddressBook::new(8, Duration::from_secs(1), Duration::from_secs(60)).unwrap();
+        let address_book_cycle = runtime.poll_network_bounded_once_with_address_book_from_chainstate(
+            1,
+            0,
+            &listener,
+            std::iter::once_with(|| {
+                panic!("zero inbound budget must not consume a connection")
+            }),
+            &mut bounded_address_book,
+            |_| panic!("empty address book must not request a connection"),
+            &crate::node_config::NodeConfig::default(),
+            Duration::from_secs(1),
+            Instant::now(),
+            &poll_config,
+            |_| [0; 32],
+        );
+        assert!(address_book_cycle.accepted_inbound.accepted.is_empty());
+        assert!(address_book_cycle.accepted_inbound.failed.is_empty());
+        assert_eq!(address_book_cycle.connected_outbound.attempted, 0);
+        assert!(address_book_cycle.expired_peers.is_empty());
+        assert_eq!(
+            address_book_cycle.peers.read_would_block,
+            vec![poll.accepted_inbound.accepted[0]]
+        );
+        assert!(address_book_cycle.peers.read_failures.is_empty());
+        assert!(address_book_cycle.peers.flush.failed_peers.is_empty());
+        assert!(address_book_cycle.external_miner.is_none());
 
         drop(client);
         drop(runtime);
