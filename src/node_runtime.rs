@@ -2492,12 +2492,23 @@ impl<E: PowEngine> NodeRuntime<E> {
     {
         let dial_budget = config.max_outbound_attempts.min(self.peers.available_slots());
         let due = address_book.due_addresses(now, dial_budget);
-        let candidates = due
-            .iter()
-            .copied()
-            .map(|address| (address, connection_for(address)))
-            .collect::<Vec<_>>();
-        let report = self.connect_outbound_batch(candidates, timeout, config);
+        let connected_addresses: std::collections::BTreeSet<_> = self
+            .peers
+            .peer_manager()
+            .peer_ids()
+            .filter_map(|peer_id| self.peers.peer_manager().address(peer_id))
+            .collect();
+        let mut candidates = Vec::with_capacity(due.len());
+        let mut skipped_duplicates = Vec::new();
+        for address in due {
+            if connected_addresses.contains(&address) {
+                skipped_duplicates.push(address);
+            } else {
+                candidates.push((address, connection_for(address)));
+            }
+        }
+        let mut report = self.connect_outbound_batch(candidates, timeout, config);
+        report.skipped_duplicates.extend(skipped_duplicates);
         for (address, _) in &report.connected {
             address_book.record_success(*address);
         }
