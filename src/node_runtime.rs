@@ -1877,9 +1877,15 @@ impl<E: PowEngine> NodeRuntime<E> {
                 )),
             ));
         }
-        for (peer_id, error) in io.failed {
+        for (peer_id, error) in io.read_failed {
             report
                 .read_failures
+                .push((peer_id, NodeRuntimeError::Peer(error)));
+        }
+        for (peer_id, error) in io.write_failed {
+            report
+                .flush
+                .failed_peers
                 .push((peer_id, NodeRuntimeError::Peer(error)));
         }
         for (peer_id, messages) in io.received {
