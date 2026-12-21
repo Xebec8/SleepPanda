@@ -4,6 +4,7 @@
 //! order and tracks the exact unsent suffix so adapters can resume safely.
 
 use std::collections::VecDeque;
+use crate::node_resource_budget::{NodeResource, NodeResourceBudget, NodeResourceBudgetError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PeerWriteQueueError {
@@ -11,6 +12,7 @@ pub enum PeerWriteQueueError {
     EmptyFrame,
     CapacityExceeded,
     WriteExceedsPending,
+    ResourceBudget(NodeResourceBudgetError),
 }
 
 pub struct PeerWriteQueue {
@@ -18,6 +20,7 @@ pub struct PeerWriteQueue {
     queued_bytes: usize,
     frames: VecDeque<Vec<u8>>,
     front_offset: usize,
+    resource_budget: Option<NodeResourceBudget>,
 }
 
 impl PeerWriteQueue {
@@ -30,7 +33,18 @@ impl PeerWriteQueue {
             queued_bytes: 0,
             frames: VecDeque::new(),
             front_offset: 0,
+            resource_budget: None,
         })
+    }
+
+    /// Attach the process-wide ledger before the queue is started.
+    /// Existing queued bytes cannot be retroactively reserved safely.
+    pub fn attach_resource_budget(&mut self, budget: NodeResourceBudget) -> Result<(), PeerWriteQueueError> {
+        if self.queued_bytes != 0 || self.resource_budget.is_some() {
+            return Err(PeerWriteQueueError::CapacityExceeded);
+        }
+        self.resource_budget = Some(budget);
+        Ok(())
     }
 
     /// Atomically enqueue a batch of complete frames in their given order.
@@ -59,6 +73,10 @@ impl PeerWriteQueue {
             batch.push(frame);
         }
         let new_total = self.queued_bytes + additional;
+        if let Some(budget) = self.resource_budget.as_mut() {
+            budget.reserve(NodeResource::QueuedBytes, additional)
+                .map_err(PeerWriteQueueError::ResourceBudget)?;
+        }
 
         for frame in batch {
             self.frames.push_back(frame);
@@ -89,6 +107,10 @@ impl PeerWriteQueue {
             return Ok(());
         }
 
+        if let Some(budget) = self.resource_budget.as_mut() {
+            budget.release(NodeResource::QueuedBytes, written)
+                .map_err(PeerWriteQueueError::ResourceBudget)?;
+        }
         let mut remaining = written;
         while remaining > 0 {
             let front = self
@@ -123,6 +145,12 @@ impl PeerWriteQueue {
 
     /// Drop all queued output when a connection is being closed.
     pub fn clear(&mut self) {
+        if self.queued_bytes > 0 {
+            if let Some(budget) = self.resource_budget.as_mut() {
+                budget.release(NodeResource::QueuedBytes, self.queued_bytes)
+                    .expect("queued-byte reservation must match queue contents");
+            }
+        }
         self.frames.clear();
         self.front_offset = 0;
         self.queued_bytes = 0;
