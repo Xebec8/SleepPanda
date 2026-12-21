@@ -2089,6 +2089,62 @@ impl<E: PowEngine> NodeRuntime<E> {
         }
     }
 
+    /// Run one bounded node service cycle using the chainstate-owned block store.
+    ///
+    /// Lifecycle expiry, transaction-request retry, inbound acceptance, outbound
+    /// dialing, peer I/O, and external-miner polling share the same ordering as
+    /// the full network cycle. Only the peer I/O phase is capped by max_peers;
+    /// accept and dial limits continue to come from the supplied configuration.
+    pub fn poll_network_bounded_once_from_chainstate<F, I, O>(
+        &mut self,
+        max_peers: usize,
+        listener: &crate::p2p_tcp::PeerTcpListener,
+        inbound_connections: I,
+        outbound_candidates: O,
+        node_config: &crate::node_config::NodeConfig,
+        outbound_timeout: Duration,
+        now: Instant,
+        config: &NodeNetworkPollConfig,
+        block_id: F,
+    ) -> NodeNetworkPollReport
+    where
+        F: Fn(&crate::block::Block) -> crate::pow::Hash256,
+        I: IntoIterator<Item = crate::p2p_peer::PeerConnection>,
+        O: IntoIterator<Item = (std::net::SocketAddr, crate::p2p_peer::PeerConnection)>,
+    {
+        let expired_peers = self.expire_peers(now, config.handshake_timeout, config.idle_timeout);
+        let transaction_retries =
+            self.retry_expired_transaction_requests(now, config.transaction_request_timeout);
+        let accepted_inbound = self.accept_inbound_batch(listener, inbound_connections);
+        let connected_outbound =
+            self.connect_outbound_batch(outbound_candidates, outbound_timeout, node_config);
+        let peers = self.poll_peers_bounded_once(
+            max_peers,
+            config.max_block_bytes,
+            config.max_block_response_bytes,
+            config.block_limits,
+            config.download_limits,
+            config.transaction_limits,
+            config.max_transaction_bytes,
+            config.max_request_entries,
+            config.max_transaction_response_bytes,
+            config.adjusted_time,
+            block_id,
+        );
+        let external_miner = self
+            .external_miner
+            .has_worker()
+            .then(|| self.poll_external_miner(config.adjusted_time));
+        NodeNetworkPollReport {
+            accepted_inbound,
+            connected_outbound,
+            expired_peers,
+            transaction_retries,
+            peers,
+            external_miner,
+        }
+    }
+
     pub fn flush_peer_writes_once(&mut self) -> PeerFlushReport {
         let peer_ids: Vec<u64> = self.peers.peer_manager().peer_ids().collect();
         let mut report = PeerFlushReport::default();
