@@ -156,6 +156,16 @@ still chooses the per-cycle peer budget and owns request retry policy. This is
 a bounded polling pass, not a complete scheduler or process-wide resource
 budget.
 
+For an integrated service cycle with a peer-I/O cap, use
+`NodeRuntime::poll_network_bounded_once_from_chainstate`. It preserves the
+full network cycle's ordering for peer expiry, transaction-request retries,
+inbound acceptance, outbound dialing, bounded peer polling, and external-miner
+result polling. The `max_peers` argument caps only the peer I/O phase;
+inbound and outbound limits continue to come from the supplied listener,
+candidate iterator, and node configuration. This composes existing bounded
+operations but does not impose process-wide resource budgets or replace an
+application-owned event loop.
+
 The runtime exposes read-only chainstate and peer access, plus mutable mempool
 and peer access for the application integration layer.
 
