@@ -434,9 +434,7 @@ mod node_shutdown_report_tests {
         let work_invalidation_failed = NodeShutdownReport {
             disconnected_peers: vec![],
             miner_cancel_error: None,
-            work_invalidation_error: Some(
-                crate::work_registry::WorkRegistryError::NoActiveJob,
-            ),
+            work_invalidation_error: Some(crate::work_registry::WorkRegistryError::NoActiveJob),
         };
         assert!(!work_invalidation_failed.is_clean());
     }
