@@ -30,6 +30,7 @@ pub mod mining_service;
 pub mod mining_template;
 pub mod node_chainstate;
 pub mod node_config;
+pub mod node_resource_budget;
 pub mod node_runtime;
 pub mod p2p_address_book;
 pub mod p2p_block_requests;
