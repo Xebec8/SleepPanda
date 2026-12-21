@@ -1329,6 +1329,11 @@ impl<E: PowEngine> NodeRuntime<E> {
         peer_id: u64,
         transaction: Transaction,
     ) -> Result<[u8; 32], NodeRuntimeError> {
+        let _reservation = BlockValidationReservation::acquire(
+            self.peers.peer_manager().resource_budget(),
+            1,
+        )
+        .map_err(NodeRuntimeError::ResourceBudget)?;
         let peer = self
             .peers
             .peer_manager()
