@@ -599,7 +599,10 @@ impl<E: PowEngine> NodeRuntime<E> {
             peers,
             relay_cache: TransactionRelayCache::default(),
             pending_requests: PendingTransactionRequests::new(PENDING_TRANSACTION_REQUEST_CAPACITY),
-            pending_block_requests: PendingBlockRequests::new(128),
+            pending_block_requests: PendingBlockRequests::new_with_resource_budget(
+                128,
+                peers.peer_manager().resource_budget(),
+            ),
             mining_registry: NodeWorkRegistry::default(),
             mining_coordinator: MiningJobCoordinator::default(),
             active_mining_transactions: Vec::new(),
@@ -1117,7 +1120,10 @@ impl<E: PowEngine> NodeRuntime<E> {
         Ok(admitted)
     }
 
-    /// Queue a bounded GetBlocks request and track it only after queue success.
+    /// Reserve process-wide request capacity, queue GetBlocks, then commit tracking.
+    ///
+    /// If encoding or queueing fails, the reservation is dropped and its shared
+    /// outstanding-request unit is returned without sending an untracked request.
     pub fn request_peer_blocks(
         &mut self,
         peer_id: u64,
@@ -1131,20 +1137,28 @@ impl<E: PowEngine> NodeRuntime<E> {
         if peer.state() != PeerConnectionState::Established {
             return Err(NodeRuntimeError::PeerNotEstablished);
         }
-        if !self.pending_block_requests.can_record(peer_id) {
-            return Err(NodeRuntimeError::BlocksRequireRequestContext);
-        }
+
+        // Validate and encode before consuming scarce process-wide capacity.
         let message = PeerMessage::get_blocks(&crate::p2p_getblocks::GetBlocksPayload {
             block_ids: request.block_ids.clone(),
         })
         .map_err(NodeRuntimeError::TransactionMessage)?;
+
+        let reservation = self
+            .pending_block_requests
+            .reserve_request(peer_id)
+            .ok_or(NodeRuntimeError::BlocksRequireRequestContext)?;
+
         self.peers
             .queue_message(peer_id, &message)
             .map_err(NodeRuntimeError::Peer)?;
-        if !self
-            .pending_block_requests
-            .record_queued(peer_id, &request.block_ids, Instant::now())
-        {
+
+        if !self.pending_block_requests.record_queued_reserved(
+            peer_id,
+            &request.block_ids,
+            Instant::now(),
+            reservation,
+        ) {
             return Err(NodeRuntimeError::BlocksRequireRequestContext);
         }
         Ok(())
