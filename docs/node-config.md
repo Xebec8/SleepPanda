@@ -36,10 +36,14 @@ let config = NodeConfig::from_process_args([
 
 Config keys are overridden by corresponding CLI flags. Supported operational flags are `--listen`, `--max-peers`, `--poll-ms`, and `--max-outbound`.
 
-`NodeConfig::bind_listener` binds the configured address and sets the returned
-TCP listener to nonblocking mode. The caller owns that listener and passes
-accepted connections into `NodeRuntime`; peer limits, outbound dialing, polling,
-and shutdown scheduling remain caller-owned. This is not yet a complete daemon.
+`NodeConfig::bind_listener` binds a standard TCP listener and sets it to
+nonblocking mode. For direct integration with the peer runtime,
+`NodeConfig::bind_peer_listener` creates the nonblocking
+`PeerTcpListener` accepted by `NodeRuntime::poll_network_once_from_chainstate`
+and its address-book-aware variant. The caller owns either listener, constructs
+peer protocol state from an explicitly selected network profile, and drives the
+poll cadence. Peer limits, outbound discovery, connection policy, and process
+shutdown scheduling remain application-owned. This is not yet a complete daemon.
 
 Consensus-critical settings (network ID, genesis, proof-of-work schedule,
 validation limits, and storage recovery policy) must come from a trusted frozen
