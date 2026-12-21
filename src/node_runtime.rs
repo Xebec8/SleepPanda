@@ -1901,10 +1901,12 @@ impl<E: PowEngine> NodeRuntime<E> {
                         &block_id,
                     ) {
                         Ok((admissions, dropped_transaction_ids)) => {
-                            peer_report.outcomes.push(PeerApplicationMessageOutcome::BlocksAdmitted {
-                                admissions,
-                                dropped_transaction_ids,
-                            });
+                            peer_report.outcomes.push(
+                                PeerApplicationMessageOutcome::BlocksAdmitted {
+                                    admissions,
+                                    dropped_transaction_ids,
+                                },
+                            );
                         }
                         Err(error) => peer_report.unhandled_messages.push((message, error)),
                     }
@@ -2737,7 +2739,10 @@ mod miner_rollover_time_tests {
             |_| [0; 32],
         );
         assert!(bounded.peer_reads.is_empty());
-        assert_eq!(bounded.read_would_block, vec![poll.accepted_inbound.accepted[0]]);
+        assert_eq!(
+            bounded.read_would_block,
+            vec![poll.accepted_inbound.accepted[0]]
+        );
         assert!(bounded.read_failures.is_empty());
         assert!(bounded.flush.failed_peers.is_empty());
         assert!(bounded.flush.bytes_written.is_empty());
@@ -2746,7 +2751,9 @@ mod miner_rollover_time_tests {
             1,
             0,
             &listener,
-            std::iter::once_with(|| panic!("zero inbound budget must not consume a connection")),
+            std::iter::once_with(|| {
+                panic!("zero inbound budget must not consume a connection")
+            }),
             std::iter::empty(),
             &crate::node_config::NodeConfig::default(),
             Duration::from_secs(1),
@@ -2758,7 +2765,10 @@ mod miner_rollover_time_tests {
         assert!(cycle.accepted_inbound.failed.is_empty());
         assert_eq!(cycle.connected_outbound.attempted, 0);
         assert!(cycle.expired_peers.is_empty());
-        assert_eq!(cycle.peers.read_would_block, vec![poll.accepted_inbound.accepted[0]]);
+        assert_eq!(
+            cycle.peers.read_would_block,
+            vec![poll.accepted_inbound.accepted[0]]
+        );
         assert!(cycle.peers.read_failures.is_empty());
         assert!(cycle.peers.flush.failed_peers.is_empty());
         assert!(cycle.external_miner.is_none());
