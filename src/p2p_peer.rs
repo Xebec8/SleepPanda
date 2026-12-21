@@ -51,6 +51,16 @@ impl PeerConnection {
         })
     }
 
+    /// Attach a shared process budget before protocol startup so every
+    /// handshake and application frame is reserved before queue allocation.
+    pub fn attach_resource_budget(
+        &mut self,
+        budget: crate::node_resource_budget::NodeResourceBudget,
+    ) -> Result<(), PeerConnectionError> {
+        self.writes.attach_resource_budget(budget)
+            .map_err(PeerConnectionError::WriteQueue)
+    }
+
     pub fn state(&self) -> PeerConnectionState {
         if self.closed || self.session.state() == HandshakeState::Failed {
             PeerConnectionState::Closed
