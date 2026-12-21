@@ -2496,12 +2496,8 @@ mod miner_rollover_time_tests {
             idle_timeout: std::time::Duration::from_secs(60),
             transaction_request_timeout: std::time::Duration::from_secs(10),
         };
-        let mut address_book = PeerAddressBook::new(
-            8,
-            Duration::from_secs(1),
-            Duration::from_secs(60),
-        )
-        .unwrap();
+        let mut address_book =
+            PeerAddressBook::new(8, Duration::from_secs(1), Duration::from_secs(60)).unwrap();
         let poll = runtime.poll_network_once_with_address_book_from_chainstate(
             &listener,
             std::iter::once(inbound_connection),
