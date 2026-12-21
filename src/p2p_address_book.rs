@@ -87,6 +87,49 @@ impl PeerAddressBook {
         Ok(book)
     }
 
+    /// Atomically publish the canonical address snapshot to a file.
+    ///
+    /// The temporary file is created beside the destination, flushed to disk,
+    /// then renamed over the destination so readers do not observe a partial
+    /// snapshot. Retry history is intentionally not persisted.
+    pub fn persist_to_path(
+        &self,
+        path: impl AsRef<std::path::Path>,
+    ) -> std::io::Result<()> {
+        use std::io::Write;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let path = path.as_ref();
+        let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::Path::new("."));
+        let file_name = path.file_name().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "address-book path has no file name")
+        })?;
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let mut temporary_name = file_name.to_os_string();
+        temporary_name.push(format!(".tmp-{}-{nonce}", std::process::id()));
+        let temporary_path = parent.join(temporary_name);
+
+        let result = (|| {
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temporary_path)?;
+            file.write_all(self.to_persisted_string().as_bytes())?;
+            file.sync_all()?;
+            std::fs::rename(&temporary_path, path)?;
+            Ok(())
+        })();
+
+        if result.is_err() {
+            let _ = std::fs::remove_file(&temporary_path);
+        }
+        result
+    }
+
     /// Serialize known addresses in stable order for caller-owned durable storage.
     /// The snapshot deliberately excludes connection state and retry timestamps.
     pub fn to_persisted_string(&self) -> String {
@@ -190,6 +233,37 @@ mod tests {
 
     fn address(port: u16) -> SocketAddr {
         SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port)
+    }
+
+    #[test]
+    fn persist_to_path_publishes_round_trippable_snapshot() {
+        let path = std::env::temp_dir().join(format!(
+            "sleep-panda-address-book-persist-{}-{}.txt",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let now = Instant::now();
+        let mut book =
+            PeerAddressBook::new(4, Duration::from_secs(1), Duration::from_secs(60)).unwrap();
+        book.insert(address(18444), now).unwrap();
+        book.insert(address(18445), now).unwrap();
+
+        book.persist_to_path(&path).unwrap();
+        let persisted = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(persisted, book.to_persisted_string());
+        let restored = PeerAddressBook::from_persisted_str(
+            &persisted,
+            4,
+            Duration::from_secs(1),
+            Duration::from_secs(60),
+            now,
+        )
+        .unwrap();
+        assert_eq!(restored.to_persisted_string(), persisted);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
