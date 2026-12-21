@@ -155,8 +155,14 @@ impl PeerTcpRuntime {
         address: SocketAddr,
     ) -> Result<PeerId, PeerRuntimeError> {
         connection.attach_resource_budget(self.peers.resource_budget())?;
-        connection.start()?;
         let id = self.peers.add_peer(connection, direction, address)?;
+        let start_result = self.peers.get_mut(id)
+            .ok_or(PeerRuntimeError::Manager(PeerManagerError::UnknownPeer))?
+            .start();
+        if let Err(error) = start_result {
+            self.peers.disconnect(id);
+            return Err(PeerRuntimeError::Connection(error));
+        }
         if self.streams.insert(id, stream).is_some() {
             self.peers.disconnect(id);
             return Err(PeerRuntimeError::MissingStream);
