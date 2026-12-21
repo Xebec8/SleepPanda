@@ -923,6 +923,52 @@ mod tests {
     }
 
     #[test]
+    fn bounded_io_poll_rotates_across_all_peers() {
+        let listener =
+            PeerTcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), false)
+                .unwrap();
+        let mut runtime = PeerTcpRuntime::new(7, 2, 256, 256).unwrap();
+
+        let first_client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (first_stream, first_address) = listener.accept().unwrap();
+        first_stream.set_nonblocking(true).unwrap();
+        let first_id = runtime
+            .add_stream(
+                first_stream,
+                connection(11),
+                PeerDirection::Inbound,
+                first_address,
+            )
+            .unwrap();
+
+        let second_client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (second_stream, second_address) = listener.accept().unwrap();
+        second_stream.set_nonblocking(true).unwrap();
+        let second_id = runtime
+            .add_stream(
+                second_stream,
+                connection(12),
+                PeerDirection::Inbound,
+                second_address,
+            )
+            .unwrap();
+
+        let first_poll = runtime.poll_io_once(1);
+        assert_eq!(first_poll.written.len(), 1);
+        assert_eq!(first_poll.written[0].0, first_id);
+        assert!(first_poll.written[0].1 > 0);
+
+        let second_poll = runtime.poll_io_once(1);
+        assert_eq!(second_poll.written.len(), 1);
+        assert_eq!(second_poll.written[0].0, second_id);
+        assert!(second_poll.written[0].1 > 0);
+
+        runtime.disconnect(first_id);
+        runtime.disconnect(second_id);
+        drop((first_client, second_client));
+    }
+
+    #[test]
     fn inbound_batch_stops_cleanly_when_listener_would_block() {
         let listener =
             PeerTcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0), true)
