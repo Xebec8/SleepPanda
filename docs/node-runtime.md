@@ -160,9 +160,12 @@ For an integrated service cycle with a peer-I/O cap, use
 `NodeRuntime::poll_network_bounded_once_from_chainstate`. It preserves the
 full network cycle's ordering for peer expiry, transaction-request retries,
 inbound acceptance, outbound dialing, bounded peer polling, and external-miner
-result polling. The `max_peers` argument caps only the peer I/O phase;
-inbound and outbound limits continue to come from the supplied listener,
-candidate iterator, and node configuration. This composes existing bounded
+result polling. The `max_peers` argument caps the peer I/O phase, and
+`max_inbound_accepts` independently caps how many supplied inbound protocol
+states are consumed and accepted in that cycle. Outbound attempts continue to
+be limited by the node configuration and available peer capacity. The inbound
+iterator is consumed lazily, so states beyond the per-cycle budget remain
+available to the caller when it retains an iterator. This composes bounded
 operations but does not impose process-wide resource budgets or replace an
 application-owned event loop.
 
