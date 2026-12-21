@@ -592,6 +592,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         mempool: Mempool,
         peers: PeerTcpRuntime,
     ) -> Self {
+        let resource_budget = peers.peer_manager().resource_budget();
         Self {
             engine,
             chainstate,
@@ -601,7 +602,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             pending_requests: PendingTransactionRequests::new(PENDING_TRANSACTION_REQUEST_CAPACITY),
             pending_block_requests: PendingBlockRequests::new_with_resource_budget(
                 128,
-                peers.peer_manager().resource_budget(),
+                resource_budget,
             ),
             mining_registry: NodeWorkRegistry::default(),
             mining_coordinator: MiningJobCoordinator::default(),
