@@ -2955,6 +2955,27 @@ mod miner_rollover_time_tests {
             "successful dials must remain suppressed while connected"
         );
 
+        // A stale due entry for an address already connected through another
+        // path must be suppressed before protocol state is constructed.
+        let mut duplicate_book =
+            PeerAddressBook::new(1, Duration::from_secs(1), Duration::from_secs(8)).unwrap();
+        duplicate_book.insert(reachable_address, dial_time).unwrap();
+        let duplicate_report = runtime.connect_due_outbound_addresses(
+            &mut duplicate_book,
+            dial_time + Duration::from_secs(20),
+            Duration::from_secs(1),
+            &crate::node_config::NodeConfig::default(),
+            |_| panic!("connected duplicate must not construct protocol state"),
+        );
+        assert_eq!(duplicate_report.attempted, 0);
+        assert_eq!(duplicate_report.skipped_duplicates, vec![reachable_address]);
+        assert!(
+            duplicate_book
+                .due_addresses(dial_time + Duration::from_secs(20), 1)
+                .is_empty(),
+            "an already-connected address must be marked successful"
+        );
+
         let unattempted_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let unattempted_address = unattempted_listener.local_addr().unwrap();
         dial_book.insert(unattempted_address, dial_time).unwrap();
