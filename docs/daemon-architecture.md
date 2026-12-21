@@ -75,3 +75,35 @@ Unit tests of the library runtime are necessary but do not substitute for proces
 5. **Process-level qualification:** implement the multi-process and fault-injection tests listed above.
 
 The profile is a hard dependency for opening consensus chainstate. Do not bypass that dependency to make a demo binary appear to start. Until all required tests and the independent consensus/security review pass, the project remains unsuitable for public test-network deployment.
+
+## Existing per-cycle bounds versus process-wide budgets
+
+The library polling APIs already bound individual operations, but those bounds
+must not be mistaken for a process-wide resource budget. In particular, the
+current integration has these caller-configured ceilings:
+
+| Resource or operation | Existing bound | Remaining process-level requirement |
+| --- | --- | --- |
+| Inbound accepts per cycle | At most the peer manager's currently available slots, and no more than the supplied protocol states | Configure a smaller accept-per-cycle budget when needed; add connection-rate and per-source limits |
+| Outbound dials per cycle | At most the configured outbound-attempt count and available peer slots | Bound aggregate connection setup work and enforce deadlines/backoff in the supervisor |
+| Socket reads per cycle | One bounded read per registered peer, using the peer runtime's configured read-buffer size | Account for all peer/session buffers and cap aggregate decoded-message work |
+| Socket writes per cycle | One bounded write chunk per registered peer | Account for aggregate queued bytes across all peers, not only each peer's queue ceiling |
+| Queued peer output | Each PeerConnection has its own configured byte ceiling | Enforce a process-wide sum and define backpressure/disconnect policy when it is reached |
+| Block and transaction handling | Caller-supplied decoding, response, and entry limits | Combine per-message limits with aggregate validation, mempool, and outstanding-request budgets |
+
+Let P be the maximum registered peers, R the configured read-buffer bytes per
+peer, W the write chunk bytes per peer per cycle, and Q the maximum queued
+output bytes per peer. The socket I/O contribution is bounded by at most
+P * R bytes of read-buffer capacity across peer instances (or one transient
+R-byte read allocation at a time in the current synchronous read path), at
+most P * W bytes offered to writes per cycle, and at most P * Q bytes of
+queued output only if every peer is constructed with the same known Q. These
+are accounting formulas, not configured safe defaults or a claim that all
+process memory is covered.
+
+Before a daemon can claim an aggregate resource ceiling, startup must validate
+the actual peer queue and buffer settings against a process budget, and the
+supervisor must reserve/release budget as peers and work items are admitted and
+retired. Until that accounting exists, this library cycle is bounded per peer
+and per operation, not globally budget-enforced. Do not infer public-testnet
+readiness from the current per-peer limits.
