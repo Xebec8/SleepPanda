@@ -2671,7 +2671,7 @@ mod miner_rollover_time_tests {
         )
         .unwrap();
         let mempool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
-        let peers = PeerTcpRuntime::new(7, 2, 256, 256).unwrap();
+        let peers = PeerTcpRuntime::new(7, 3, 256, 256).unwrap();
         let mut runtime = NodeRuntime::new(AcceptAll, chainstate, mempool, peers);
         runtime
             .publish_mining_work_frame(vec![0x51], 100_000, 1_700_000_001, 1_700_000_100, 10, 1)
@@ -2897,7 +2897,7 @@ mod miner_rollover_time_tests {
 
         let dial_time = expiry_time + Duration::from_secs(2);
         let mut dial_book =
-            PeerAddressBook::new(2, Duration::from_secs(1), Duration::from_secs(8)).unwrap();
+            PeerAddressBook::new(3, Duration::from_secs(1), Duration::from_secs(8)).unwrap();
         dial_book.insert(reachable_address, dial_time).unwrap();
         dial_book.insert(refused_address, dial_time).unwrap();
         let dial_report = runtime.connect_due_outbound_addresses(
@@ -2944,6 +2944,26 @@ mod miner_rollover_time_tests {
             "successful dials must remain suppressed while connected"
         );
 
+        let unattempted_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let unattempted_address = unattempted_listener.local_addr().unwrap();
+        dial_book.insert(unattempted_address, dial_time).unwrap();
+        let full_runtime_report = runtime.connect_due_outbound_addresses(
+            &mut dial_book,
+            dial_time + Duration::from_secs(20),
+            Duration::from_secs(1),
+            &crate::node_config::NodeConfig::default(),
+            |_| panic!("connection factory must not run when peer capacity is exhausted"),
+        );
+        assert_eq!(full_runtime_report.attempted, 0);
+        assert!(full_runtime_report.connected.is_empty());
+        assert!(full_runtime_report.failed.is_empty());
+        assert_eq!(
+            dial_book.due_addresses(dial_time + Duration::from_secs(20), 1),
+            vec![unattempted_address],
+            "addresses must remain due when no connection slot is available"
+        );
+
+        drop(unattempted_listener);
         drop(reachable_listener);
         drop(client);
         drop(runtime);
