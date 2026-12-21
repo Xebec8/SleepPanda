@@ -105,7 +105,9 @@ impl PendingTransactionRequests {
 
     /// Number of additional peer/transaction request pairs that can be tracked.
     pub fn available_capacity(&self) -> usize {
-        self.capacity.saturating_sub(self.requested_at.len())
+        let local = self.capacity.saturating_sub(self.requested_at.len());
+        self.resource_budget.as_ref().map_or(local, |budget|
+            local.min(budget.available(NodeResource::OutstandingRequests)))
     }
 
     /// Return and remove requests whose age is at least the supplied timeout.
