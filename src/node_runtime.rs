@@ -1356,6 +1356,26 @@ impl<E: PowEngine> NodeRuntime<E> {
         transaction: Transaction,
         max_transaction_bytes: usize,
     ) -> Result<TransactionAdmissionRelayOutcome, NodeRuntimeError> {
+        let reservation = BlockValidationReservation::acquire(
+            self.peers.peer_manager().resource_budget(),
+            1,
+        )
+        .map_err(NodeRuntimeError::ResourceBudget)?;
+        let outcome = self.admit_peer_transaction_and_relay_reserved(
+            origin_peer,
+            transaction,
+            max_transaction_bytes,
+        );
+        drop(reservation);
+        outcome
+    }
+
+    fn admit_peer_transaction_and_relay_reserved(
+        &mut self,
+        origin_peer: u64,
+        transaction: Transaction,
+        max_transaction_bytes: usize,
+    ) -> Result<TransactionAdmissionRelayOutcome, NodeRuntimeError> {
         let origin = self
             .peers
             .peer_manager()
@@ -1405,11 +1425,22 @@ impl<E: PowEngine> NodeRuntime<E> {
         if peer.state() != PeerConnectionState::Established {
             return Err(NodeRuntimeError::PeerNotEstablished);
         }
+        // Hold a process-wide validation unit before decoding untrusted payloads,
+        // and keep it through mempool validation and relay preparation.
+        let reservation = BlockValidationReservation::acquire(
+            self.peers.peer_manager().resource_budget(),
+            1,
+        )
+        .map_err(NodeRuntimeError::ResourceBudget)?;
         let transaction = message
             .decode_transaction(transaction_limits)
             .map_err(NodeRuntimeError::TransactionMessage)?;
-        let admitted =
-            self.admit_peer_transaction_and_relay(peer_id, transaction, max_transaction_bytes)?;
+        let admitted = self.admit_peer_transaction_and_relay_reserved(
+            peer_id,
+            transaction,
+            max_transaction_bytes,
+        )?;
+        drop(reservation);
         self.pending_requests
             .complete_transaction(&admitted.transaction_id);
         Ok(admitted)
