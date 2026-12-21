@@ -967,6 +967,11 @@ mod tests {
         assert_eq!(first_poll.written[0].0, first_id);
         assert!(first_poll.written[0].1 > 0);
 
+        let paused_poll = runtime.poll_io_once(0);
+        assert!(paused_poll.received.is_empty());
+        assert!(paused_poll.written.is_empty());
+        assert!(paused_poll.read_would_block.is_empty());
+
         let second_poll = runtime.poll_io_once(1);
         assert_eq!(second_poll.written.len(), 1);
         assert_eq!(second_poll.written[0].0, second_id);
