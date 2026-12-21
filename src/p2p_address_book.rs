@@ -13,6 +13,10 @@ pub enum PeerAddressBookError {
     ZeroCapacity,
     ZeroRetryDelay,
     MaxRetryDelayBelowBase,
+    InvalidPersistenceHeader,
+    InvalidPersistedAddress(usize),
+    NonCanonicalPersistedAddress(usize),
+    DuplicatePersistedAddress(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +55,45 @@ impl PeerAddressBook {
             base_retry_delay,
             max_retry_delay,
         })
+    }
+
+    /// Restore a bounded address book from its versioned, canonical text snapshot.
+    /// Retry history is intentionally reset: persisted data contains addresses only.
+    pub fn from_persisted_str(
+        input: &str,
+        capacity: usize,
+        base_retry_delay: Duration,
+        max_retry_delay: Duration,
+        now: Instant,
+    ) -> Result<Self, PeerAddressBookError> {
+        let mut lines = input.lines();
+        if lines.next() != Some("sleep-panda-peer-addresses-v1") {
+            return Err(PeerAddressBookError::InvalidPersistenceHeader);
+        }
+        let mut book = Self::new(capacity, base_retry_delay, max_retry_delay)?;
+        for (index, raw) in lines.enumerate() {
+            let address = raw
+                .parse::<SocketAddr>()
+                .map_err(|_| PeerAddressBookError::InvalidPersistedAddress(index + 2))?;
+            if address.to_string() != raw {
+                return Err(PeerAddressBookError::NonCanonicalPersistedAddress(index + 2));
+            }
+            if !book.insert(address, now)? {
+                return Err(PeerAddressBookError::DuplicatePersistedAddress(index + 2));
+            }
+        }
+        Ok(book)
+    }
+
+    /// Serialize known addresses in stable order for caller-owned durable storage.
+    /// The snapshot deliberately excludes connection state and retry timestamps.
+    pub fn to_persisted_string(&self) -> String {
+        let mut output = String::from("sleep-panda-peer-addresses-v1\\n");
+        for address in self.entries.keys() {
+            output.push_str(&address.to_string());
+            output.push('\\n');
+        }
+        output
     }
 
     /// Add a discovered address. Re-adding an existing address is idempotent
@@ -145,6 +188,45 @@ mod tests {
 
     fn address(port: u16) -> SocketAddr {
         SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port)
+    }
+
+    #[test]
+    fn persistence_round_trip_is_canonical_and_resets_retry_state() {
+        let now = Instant::now();
+        let mut book = PeerAddressBook::new(3, Duration::from_secs(1), Duration::from_secs(8)).unwrap();
+        book.insert(address(2), now).unwrap();
+        book.insert(address(1), now).unwrap();
+        book.record_failure(address(1), now);
+
+        let encoded = book.to_persisted_string();
+        assert_eq!(encoded, "sleep-panda-peer-addresses-v1\\n127.0.0.1:1\\n127.0.0.1:2\\n");
+        let restored = PeerAddressBook::from_persisted_str(
+            &encoded, 3, Duration::from_secs(1), Duration::from_secs(8), now,
+        ).unwrap();
+        assert_eq!(restored.due_addresses(now, 3), vec![address(1), address(2)]);
+        assert_eq!(restored.to_persisted_string(), encoded);
+    }
+
+    #[test]
+    fn persistence_rejects_bad_headers_noncanonical_and_duplicate_addresses() {
+        let now = Instant::now();
+        let restore = |input| PeerAddressBook::from_persisted_str(
+            input, 4, Duration::from_secs(1), Duration::from_secs(4), now,
+        );
+        assert_eq!(restore("wrong\\n" ).err(), Some(PeerAddressBookError::InvalidPersistenceHeader));
+        assert_eq!(restore("sleep-panda-peer-addresses-v1\\nnot-an-address\\n").err(), Some(PeerAddressBookError::InvalidPersistedAddress(2)));
+        assert_eq!(restore("sleep-panda-peer-addresses-v1\\n127.0.0.1:01\\n").err(), Some(PeerAddressBookError::NonCanonicalPersistedAddress(2)));
+        assert_eq!(restore("sleep-panda-peer-addresses-v1\\n127.0.0.1:1\\n127.0.0.1:1\\n").err(), Some(PeerAddressBookError::DuplicatePersistedAddress(3)));
+    }
+
+    #[test]
+    fn persistence_obeys_configured_capacity() {
+        let now = Instant::now();
+        let result = PeerAddressBook::from_persisted_str(
+            "sleep-panda-peer-addresses-v1\\n127.0.0.1:1\\n127.0.0.1:2\\n",
+            1, Duration::from_secs(1), Duration::from_secs(4), now,
+        );
+        assert_eq!(result.err(), Some(PeerAddressBookError::CapacityReached));
     }
 
     #[test]
