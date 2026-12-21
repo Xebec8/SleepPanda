@@ -88,10 +88,10 @@ impl PeerAddressBook {
     /// Serialize known addresses in stable order for caller-owned durable storage.
     /// The snapshot deliberately excludes connection state and retry timestamps.
     pub fn to_persisted_string(&self) -> String {
-        let mut output = String::from("sleep-panda-peer-addresses-v1\\n");
+        let mut output = String::from("sleep-panda-peer-addresses-v1\n");
         for address in self.entries.keys() {
             output.push_str(&address.to_string());
-            output.push('\\n');
+            output.push('\n');
         }
         output
     }
@@ -199,7 +199,7 @@ mod tests {
         book.record_failure(address(1), now);
 
         let encoded = book.to_persisted_string();
-        assert_eq!(encoded, "sleep-panda-peer-addresses-v1\\n127.0.0.1:1\\n127.0.0.1:2\\n");
+        assert_eq!(encoded, "sleep-panda-peer-addresses-v1\n127.0.0.1:1\n127.0.0.1:2\n");
         let restored = PeerAddressBook::from_persisted_str(
             &encoded, 3, Duration::from_secs(1), Duration::from_secs(8), now,
         ).unwrap();
@@ -213,17 +213,17 @@ mod tests {
         let restore = |input| PeerAddressBook::from_persisted_str(
             input, 4, Duration::from_secs(1), Duration::from_secs(4), now,
         );
-        assert_eq!(restore("wrong\\n" ).err(), Some(PeerAddressBookError::InvalidPersistenceHeader));
-        assert_eq!(restore("sleep-panda-peer-addresses-v1\\nnot-an-address\\n").err(), Some(PeerAddressBookError::InvalidPersistedAddress(2)));
-        assert_eq!(restore("sleep-panda-peer-addresses-v1\\n127.0.0.1:01\\n").err(), Some(PeerAddressBookError::NonCanonicalPersistedAddress(2)));
-        assert_eq!(restore("sleep-panda-peer-addresses-v1\\n127.0.0.1:1\\n127.0.0.1:1\\n").err(), Some(PeerAddressBookError::DuplicatePersistedAddress(3)));
+        assert_eq!(restore("wrong\n" ).err(), Some(PeerAddressBookError::InvalidPersistenceHeader));
+        assert_eq!(restore("sleep-panda-peer-addresses-v1\nnot-an-address\n").err(), Some(PeerAddressBookError::InvalidPersistedAddress(2)));
+        assert_eq!(restore("sleep-panda-peer-addresses-v1\n127.0.0.1:01\n").err(), Some(PeerAddressBookError::NonCanonicalPersistedAddress(2)));
+        assert_eq!(restore("sleep-panda-peer-addresses-v1\n127.0.0.1:1\n127.0.0.1:1\n").err(), Some(PeerAddressBookError::DuplicatePersistedAddress(3)));
     }
 
     #[test]
     fn persistence_obeys_configured_capacity() {
         let now = Instant::now();
         let result = PeerAddressBook::from_persisted_str(
-            "sleep-panda-peer-addresses-v1\\n127.0.0.1:1\\n127.0.0.1:2\\n",
+            "sleep-panda-peer-addresses-v1\n127.0.0.1:1\n127.0.0.1:2\n",
             1, Duration::from_secs(1), Duration::from_secs(4), now,
         );
         assert_eq!(result.err(), Some(PeerAddressBookError::CapacityReached));
