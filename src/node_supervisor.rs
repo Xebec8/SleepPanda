@@ -237,6 +237,52 @@ mod tests {
     }
 
     #[test]
+    fn action_callback_runs_teardown_once_after_shutdown_request() {
+        let shutdown = ShutdownHandle::default();
+        let supervisor =
+            NodeSupervisor::new(Duration::from_secs(60), shutdown.clone()).unwrap();
+        let actions = std::sync::Mutex::new(Vec::new());
+
+        let report = supervisor.run_with_action(|action| {
+            actions.lock().unwrap().push(action);
+            if action == NodeSupervisorAction::Cycle {
+                shutdown.request_shutdown();
+            }
+            Ok::<(), ()>(())
+        });
+
+        assert_eq!(report.exit, NodeSupervisorExit::ShutdownRequested);
+        assert_eq!(report.completed_cycles, 1);
+        assert_eq!(
+            *actions.lock().unwrap(),
+            vec![NodeSupervisorAction::Cycle, NodeSupervisorAction::Shutdown]
+        );
+    }
+
+    #[test]
+    fn action_callback_tears_down_after_cycle_error() {
+        let supervisor =
+            NodeSupervisor::new(Duration::from_millis(1), ShutdownHandle::default()).unwrap();
+        let actions = std::sync::Mutex::new(Vec::new());
+
+        let report = supervisor.run_with_action(|action| {
+            actions.lock().unwrap().push(action);
+            match action {
+                NodeSupervisorAction::Cycle => Err("cycle failed"),
+                NodeSupervisorAction::Shutdown => Ok(()),
+            }
+        });
+
+        assert_eq!(report.exit, NodeSupervisorExit::CycleFailed);
+        assert_eq!(report.cycle_error, Some("cycle failed"));
+        assert_eq!(report.shutdown_error, None);
+        assert_eq!(
+            *actions.lock().unwrap(),
+            vec![NodeSupervisorAction::Cycle, NodeSupervisorAction::Shutdown]
+        );
+    }
+
+    #[test]
     fn reports_shutdown_failure_without_losing_cycle_count() {
         let shutdown = ShutdownHandle::default();
         let supervisor =
