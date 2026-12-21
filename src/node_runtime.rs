@@ -2848,20 +2848,20 @@ mod miner_rollover_time_tests {
             PeerAddressBook::new(8, Duration::from_secs(1), Duration::from_secs(60)).unwrap();
         let address_book_cycle = runtime
             .poll_network_bounded_once_with_address_book_from_chainstate(
-            1,
-            0,
-            &listener,
-            std::iter::once_with(|| {
-                panic!("zero inbound budget must not consume a connection")
-            }),
-            &mut bounded_address_book,
-            |_| panic!("empty address book must not request a connection"),
-            &crate::node_config::NodeConfig::default(),
-            Duration::from_secs(1),
-            Instant::now(),
-            &poll_config,
-            |_| [0; 32],
-        );
+                1,
+                0,
+                &listener,
+                std::iter::once_with(|| {
+                    panic!("zero inbound budget must not consume a connection")
+                }),
+                &mut bounded_address_book,
+                |_| panic!("empty address book must not request a connection"),
+                &crate::node_config::NodeConfig::default(),
+                Duration::from_secs(1),
+                Instant::now(),
+                &poll_config,
+                |_| [0; 32],
+            );
         assert!(address_book_cycle.accepted_inbound.accepted.is_empty());
         assert!(address_book_cycle.accepted_inbound.failed.is_empty());
         assert_eq!(address_book_cycle.connected_outbound.attempted, 0);
