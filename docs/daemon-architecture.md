@@ -1,6 +1,6 @@
 # Node daemon architecture and implementation gates
 
-**Status: design contract only.** This document does not claim that a daemon executable exists. The current crate provides library components and caller-driven runtime APIs; a supervised process is still future work.
+**Status: partial process shell implemented; supervised daemon remains future work.** The `spnd-node` executable now provides help/version output and `--check-config` for operational settings. Normal startup deliberately fails closed because no reviewed network profile or profile-bound chainstate recovery lifecycle is available. The current crate still provides library components and caller-driven runtime APIs; this executable is not yet a running node.
 
 ## Process boundary
 
