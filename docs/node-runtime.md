@@ -169,6 +169,13 @@ available to the caller when it retains an iterator. This composes bounded
 operations but does not impose process-wide resource budgets or replace an
 application-owned event loop.
 
+When outbound discovery is tracked in `PeerAddressBook`, use
+`NodeRuntime::poll_network_bounded_once_with_address_book_from_chainstate`
+instead. It applies the same peer-I/O and inbound-accept limits while recording
+expired known peers as disconnected and selecting due outbound addresses through
+the address book's retry/backoff policy. The connection factory is invoked only
+for due addresses within the configured outbound-attempt budget.
+
 The runtime exposes read-only chainstate and peer access, plus mutable mempool
 and peer access for the application integration layer.
 
