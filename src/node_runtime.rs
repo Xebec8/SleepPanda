@@ -14,6 +14,7 @@ use crate::mining_service::{
     build_active_mempool_work_with_extra_nonce, AcceptedMinerBlock, MiningServiceError,
 };
 use crate::node_chainstate::NodeChainstate;
+use crate::node_resource_budget::{NodeResource, NodeResourceBudget, NodeResourceBudgetError};
 use crate::p2p_address_book::PeerAddressBook;
 use crate::p2p_block_requests::{ExpiredBlockRequest, PendingBlockRequests};
 use crate::p2p_message::{
@@ -205,6 +206,7 @@ mod relay_cache_tests {
 #[derive(Debug)]
 pub enum NodeRuntimeError {
     Peer(PeerRuntimeError),
+    ResourceBudget(NodeResourceBudgetError),
     UnknownPeer,
     PeerNotEstablished,
     Admission(crate::p2p_sync_admission::BatchAdmissionError),
@@ -217,6 +219,28 @@ pub enum NodeRuntimeError {
     Mining(MiningServiceError),
     MinerProcess(std::io::Error),
     WorkProtocol(crate::work_protocol::ProtocolError),
+}
+
+/// Temporary validation-work reservation held while an inbound block batch is
+/// decoded and admitted. Drop releases capacity on every success/error path.
+struct BlockValidationReservation {
+    budget: NodeResourceBudget,
+    units: usize,
+}
+
+impl BlockValidationReservation {
+    fn acquire(mut budget: NodeResourceBudget, units: usize) -> Result<Self, NodeResourceBudgetError> {
+        budget.reserve(NodeResource::ValidationUnits, units)?;
+        Ok(Self { budget, units })
+    }
+}
+
+impl Drop for BlockValidationReservation {
+    fn drop(&mut self) {
+        self.budget
+            .release(NodeResource::ValidationUnits, self.units)
+            .expect("inbound block validation reservation must be released exactly once");
+    }
 }
 
 /// Outcome of queuing a transaction announcement to established peers.
@@ -1079,6 +1103,15 @@ impl<E: PowEngine> NodeRuntime<E> {
                 return Err(NodeRuntimeError::BlocksRequireRequestContext);
             }
         }
+
+        // Charge one validation unit per requested block before allocating decoded
+        // block/transaction objects. The lease remains held through consensus and
+        // chainstate admission, then releases on every return path.
+        let _validation_reservation = BlockValidationReservation::acquire(
+            self.peers.peer_manager().resource_budget(),
+            request.block_ids.len(),
+        )
+        .map_err(NodeRuntimeError::ResourceBudget)?;
 
         let blocks = self
             .peers
