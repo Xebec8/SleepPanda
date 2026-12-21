@@ -10,6 +10,7 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use crate::p2p_peer::{PeerConnection, PeerConnectionState};
+use crate::node_resource_budget::{NodeResource, NodeResourceBudget, NodeResourceBudgetError, NodeResourceLimits};
 
 pub type PeerId = u64;
 
@@ -26,6 +27,7 @@ pub enum PeerManagerError {
     UnknownPeer,
     DuplicateNonce,
     SelfConnection,
+    ResourceBudget(NodeResourceBudgetError),
 }
 
 struct ManagedPeer {
@@ -41,10 +43,32 @@ pub struct PeerManager {
     max_peers: usize,
     next_id: PeerId,
     peers: BTreeMap<PeerId, ManagedPeer>,
+    resource_budget: NodeResourceBudget,
 }
 
 impl PeerManager {
     pub fn new(local_nonce: u64, max_peers: usize) -> Result<Self, PeerManagerError> {
+        if max_peers == 0 {
+            return Err(PeerManagerError::CapacityReached);
+        }
+        let limits = NodeResourceLimits {
+            peer_connections: max_peers,
+            queued_bytes: usize::MAX,
+            outstanding_requests: usize::MAX,
+            validation_units: usize::MAX,
+            block_storage_bytes: usize::MAX,
+            mining_cpu_millis: usize::MAX,
+        };
+        Self::new_with_resource_budget(local_nonce, max_peers, NodeResourceBudget::new(limits))
+    }
+
+    /// Construct a manager with an operator-selected process-wide resource
+    /// budget. The peer-specific cap and aggregate peer reservation both apply.
+    pub fn new_with_resource_budget(
+        local_nonce: u64,
+        max_peers: usize,
+        resource_budget: NodeResourceBudget,
+    ) -> Result<Self, PeerManagerError> {
         if max_peers == 0 {
             return Err(PeerManagerError::CapacityReached);
         }
@@ -53,7 +77,12 @@ impl PeerManager {
             max_peers,
             next_id: 1,
             peers: BTreeMap::new(),
+            resource_budget,
         })
+    }
+
+    pub fn resource_usage(&self) -> crate::node_resource_budget::NodeResourceUsage {
+        self.resource_budget.usage()
     }
 
     /// Admit a newly constructed connection if capacity permits.
@@ -77,6 +106,9 @@ impl PeerManager {
         if self.peers.len() >= self.max_peers {
             return Err(PeerManagerError::CapacityReached);
         }
+        self.resource_budget
+            .reserve(NodeResource::PeerConnections, 1)
+            .map_err(PeerManagerError::ResourceBudget)?;
         if connection.peer_nonce() == Some(self.local_nonce) {
             return Err(PeerManagerError::SelfConnection);
         }
@@ -90,10 +122,19 @@ impl PeerManager {
             }
         }
 
-        let id = self.next_id;
-        self.next_id = id
-            .checked_add(1)
-            .ok_or(PeerManagerError::IdentifierExhausted)?;
+        let id = match self.next_id.checked_add(1) {
+            Some(next_id) => {
+                let id = self.next_id;
+                self.next_id = next_id;
+                id
+            }
+            None => {
+                self.resource_budget
+                    .release(NodeResource::PeerConnections, 1)
+                    .expect("just-reserved peer slot must be releasable");
+                return Err(PeerManagerError::IdentifierExhausted);
+            }
+        };
         self.peers.insert(
             id,
             ManagedPeer {
@@ -204,6 +245,9 @@ impl PeerManager {
     pub fn disconnect(&mut self, id: PeerId) -> bool {
         if let Some(mut peer) = self.peers.remove(&id) {
             peer.connection.close();
+            self.resource_budget
+                .release(NodeResource::PeerConnections, 1)
+                .expect("each managed peer owns exactly one reservation");
             true
         } else {
             false
@@ -212,10 +256,17 @@ impl PeerManager {
 
     /// Remove connections that have failed or were explicitly closed.
     pub fn prune_closed(&mut self) -> usize {
-        let before = self.peers.len();
-        self.peers
-            .retain(|_, peer| peer.connection.state() != PeerConnectionState::Closed);
-        before - self.peers.len()
+        let closed: Vec<PeerId> = self
+            .peers
+            .iter()
+            .filter_map(|(id, peer)| {
+                (peer.connection.state() == PeerConnectionState::Closed).then_some(*id)
+            })
+            .collect();
+        for id in &closed {
+            self.disconnect(*id);
+        }
+        closed.len()
     }
 
     pub fn len(&self) -> usize {
@@ -227,7 +278,8 @@ impl PeerManager {
     }
 
     pub fn available_slots(&self) -> usize {
-        self.max_peers - self.peers.len()
+        (self.max_peers - self.peers.len())
+            .min(self.resource_budget.available(NodeResource::PeerConnections))
     }
 
     pub fn peer_ids(&self) -> impl Iterator<Item = PeerId> + '_ {
