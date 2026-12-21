@@ -2095,8 +2095,9 @@ impl<E: PowEngine> NodeRuntime<E> {
     ///
     /// Lifecycle expiry, transaction-request retry, inbound acceptance, outbound
     /// dialing, peer I/O, and external-miner polling share the same ordering as
-    /// the full network cycle. Only the peer I/O phase is capped by max_peers;
-    /// accept and dial limits continue to come from the supplied configuration.
+    /// the full network cycle. Peer I/O is capped by max_peers and inbound
+    /// acceptance by max_inbound_accepts; outbound attempts remain bounded by
+    /// the supplied node configuration.
     pub fn poll_network_bounded_once_from_chainstate<F, I, O>(
         &mut self,
         max_peers: usize,
