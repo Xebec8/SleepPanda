@@ -51,10 +51,10 @@ impl PendingTransactionRequests {
         }
     }
 
-    /// Record IDs after their GetData message has been successfully queued.
+    /// Reserve request slots before queueing the corresponding GetData message.
     ///
-    /// Existing pairs are left unchanged, and IDs beyond available capacity
-    /// are omitted from the returned list.
+    /// Callers must complete each returned ID if queueing fails. Existing pairs
+    /// are left unchanged, and IDs beyond available capacity are omitted.
     pub fn record_queued(
         &mut self,
         peer_id: u64,
