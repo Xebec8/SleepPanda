@@ -106,9 +106,6 @@ impl PeerManager {
         if self.peers.len() >= self.max_peers {
             return Err(PeerManagerError::CapacityReached);
         }
-        self.resource_budget
-            .reserve(NodeResource::PeerConnections, 1)
-            .map_err(PeerManagerError::ResourceBudget)?;
         if connection.peer_nonce() == Some(self.local_nonce) {
             return Err(PeerManagerError::SelfConnection);
         }
@@ -122,6 +119,9 @@ impl PeerManager {
             }
         }
 
+        self.resource_budget
+            .reserve(NodeResource::PeerConnections, 1)
+            .map_err(PeerManagerError::ResourceBudget)?;
         let id = match self.next_id.checked_add(1) {
             Some(next_id) => {
                 let id = self.next_id;
@@ -329,6 +329,42 @@ mod tests {
             manager.add_peer(connection(12), PeerDirection::Inbound, address(1002)),
             Err(PeerManagerError::CapacityReached)
         );
+    }
+
+    #[test]
+    fn aggregate_peer_budget_rejects_admission_and_releases_on_every_removal() {
+        let limits = NodeResourceLimits {
+            peer_connections: 1,
+            queued_bytes: usize::MAX,
+            outstanding_requests: usize::MAX,
+            validation_units: usize::MAX,
+            block_storage_bytes: usize::MAX,
+            mining_cpu_millis: usize::MAX,
+        };
+        let budget = NodeResourceBudget::new(limits);
+        let mut manager = PeerManager::new_with_resource_budget(7, 3, budget).unwrap();
+        let first = manager
+            .add_peer(connection(11), PeerDirection::Inbound, address(1))
+            .unwrap();
+        assert_eq!(manager.resource_usage().peer_connections, 1);
+        assert_eq!(
+            manager.add_peer(connection(12), PeerDirection::Outbound, address(2)),
+            Err(PeerManagerError::ResourceBudget(
+                NodeResourceBudgetError::LimitExceeded {
+                    resource: NodeResource::PeerConnections,
+                    requested: 1,
+                    used: 1,
+                    limit: 1,
+                }
+            ))
+        );
+        assert_eq!(manager.resource_usage().peer_connections, 1);
+        assert!(manager.disconnect(first));
+        assert_eq!(manager.resource_usage().peer_connections, 0);
+        manager
+            .add_peer(connection(13), PeerDirection::Outbound, address(3))
+            .unwrap();
+        assert_eq!(manager.resource_usage().peer_connections, 1);
     }
 
     #[test]
