@@ -1836,6 +1836,9 @@ impl<E: PowEngine> NodeRuntime<E> {
                 &block_id,
             ) {
                 Ok(peer_report) => report.peer_reads.push((peer_id, peer_report)),
+                Err(NodeRuntimeError::Peer(PeerRuntimeError::Tcp(
+                    crate::p2p_tcp::PeerTcpError::WouldBlock,
+                ))) => report.read_would_block.push(peer_id),
                 Err(error) => report.read_failures.push((peer_id, error)),
             }
         }
