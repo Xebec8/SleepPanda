@@ -401,6 +401,47 @@ pub struct NodeShutdownReport {
     pub work_invalidation_error: Option<crate::work_registry::WorkRegistryError>,
 }
 
+impl NodeShutdownReport {
+    /// Whether runtime teardown completed without a reported cleanup failure.
+    ///
+    /// This does not certify durable chainstate flushes: the application owns
+    /// storage and must include its own persistence result in process exit status.
+    pub fn is_clean(&self) -> bool {
+        self.miner_cancel_error.is_none() && self.work_invalidation_error.is_none()
+    }
+}
+
+#[cfg(test)]
+mod node_shutdown_report_tests {
+    use super::NodeShutdownReport;
+
+    #[test]
+    fn shutdown_is_clean_only_when_all_runtime_cleanup_succeeds() {
+        let clean = NodeShutdownReport {
+            disconnected_peers: vec![1, 2],
+            miner_cancel_error: None,
+            work_invalidation_error: None,
+        };
+        assert!(clean.is_clean());
+
+        let miner_failed = NodeShutdownReport {
+            disconnected_peers: vec![],
+            miner_cancel_error: Some(std::io::Error::other("worker cleanup failed")),
+            work_invalidation_error: None,
+        };
+        assert!(!miner_failed.is_clean());
+
+        let work_invalidation_failed = NodeShutdownReport {
+            disconnected_peers: vec![],
+            miner_cancel_error: None,
+            work_invalidation_error: Some(
+                crate::work_registry::WorkRegistryError::NoActiveJob,
+            ),
+        };
+        assert!(!work_invalidation_failed.is_clean());
+    }
+}
+
 /// Result of attempting one bounded write on each registered peer socket.
 #[derive(Debug, Default)]
 pub struct PeerFlushReport {
