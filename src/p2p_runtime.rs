@@ -432,8 +432,14 @@ impl PeerTcpRuntime {
         let peer_ids: Vec<PeerId> = self.peers.peer_ids().collect();
         let count = max_peers.min(peer_ids.len());
         let mut report = PeerIoPollReport::default();
-        if count == 0 {
+        if peer_ids.is_empty() {
             self.poll_start = 0;
+            return report;
+        }
+        if count == 0 {
+            // A temporarily zero I/O budget must pause, not reset, the
+            // round-robin cursor; otherwise the same low-ID peers win again
+            // whenever polling resumes.
             return report;
         }
         let start = self.poll_start % peer_ids.len();
