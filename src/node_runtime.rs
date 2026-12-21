@@ -658,7 +658,10 @@ impl<E: PowEngine> NodeRuntime<E> {
             mempool,
             peers,
             relay_cache: TransactionRelayCache::default(),
-            pending_requests: PendingTransactionRequests::new(PENDING_TRANSACTION_REQUEST_CAPACITY),
+            pending_requests: PendingTransactionRequests::new_with_resource_budget(
+                PENDING_TRANSACTION_REQUEST_CAPACITY,
+                resource_budget.clone(),
+            ),
             pending_block_requests: PendingBlockRequests::new_with_resource_budget(
                 128,
                 resource_budget,
