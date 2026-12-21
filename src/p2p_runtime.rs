@@ -85,6 +85,7 @@ pub struct PeerTcpRuntime {
     streams: BTreeMap<PeerId, PeerTcpStream>,
     read_buffer: Vec<u8>,
     write_chunk_bytes: usize,
+    poll_start: usize,
 }
 
 impl PeerTcpRuntime {
@@ -105,6 +106,7 @@ impl PeerTcpRuntime {
             streams: BTreeMap::new(),
             read_buffer: vec![0u8; read_buffer_bytes],
             write_chunk_bytes,
+            poll_start: 0,
         })
     }
 
@@ -425,9 +427,19 @@ impl PeerTcpRuntime {
     /// are reported per peer; the underlying read/write methods disconnect the
     /// affected peer. This bounds work per supervisor cycle.
     pub fn poll_io_once(&mut self, max_peers: usize) -> PeerIoPollReport {
-        let peer_ids: Vec<PeerId> = self.peers.peer_ids().take(max_peers).collect();
+        let peer_ids: Vec<PeerId> = self.peers.peer_ids().collect();
+        let count = max_peers.min(peer_ids.len());
         let mut report = PeerIoPollReport::default();
-        for id in peer_ids {
+        if count == 0 {
+            self.poll_start = 0;
+            return report;
+        }
+        let start = self.poll_start % peer_ids.len();
+        let selected: Vec<PeerId> = (0..count)
+            .map(|offset| peer_ids[(start + offset) % peer_ids.len()])
+            .collect();
+        self.poll_start = (start + count) % peer_ids.len();
+        for id in selected {
             match self.read_peer_once(id) {
                 Ok(messages) if !messages.is_empty() => report.received.push((id, messages)),
                 Ok(_) => {}
