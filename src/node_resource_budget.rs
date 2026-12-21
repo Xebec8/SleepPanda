@@ -5,6 +5,13 @@
 //! themselves, make the current peer runtime globally bounded.
 
 use std::fmt;
+use std::sync::{Arc, Mutex};
+
+#[derive(Debug)]
+struct BudgetState {
+    limits: NodeResourceLimits,
+    usage: NodeResourceUsage,
+}
 
 /// Resource classes that must be accounted for across the whole node process.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -113,74 +120,73 @@ impl fmt::Display for NodeResourceBudgetError {
 
 impl std::error::Error for NodeResourceBudgetError {}
 
-/// Single-owner aggregate budget. The supervisor should reserve before
-/// admitting work and release exactly when that work or resource is retired.
+/// Cloneable process-wide budget handle. Clones share one synchronized ledger,
+/// allowing independent resource owners to reserve and release atomically.
 #[derive(Clone, Debug)]
 pub struct NodeResourceBudget {
-    limits: NodeResourceLimits,
-    usage: NodeResourceUsage,
+    state: Arc<Mutex<BudgetState>>,
 }
 
 impl NodeResourceBudget {
     pub fn new(limits: NodeResourceLimits) -> Self {
         Self {
-            limits,
-            usage: NodeResourceUsage::default(),
+            state: Arc::new(Mutex::new(BudgetState {
+                limits,
+                usage: NodeResourceUsage::default(),
+            })),
         }
     }
 
+    fn lock_state(&self) -> std::sync::MutexGuard<'_, BudgetState> {
+        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     pub fn limits(&self) -> NodeResourceLimits {
-        self.limits
+        self.lock_state().limits
     }
 
     pub fn usage(&self) -> NodeResourceUsage {
-        self.usage
+        self.lock_state().usage
     }
 
     pub fn available(&self, resource: NodeResource) -> usize {
-        self.limits
-            .for_resource(resource)
-            .saturating_sub(self.usage.for_resource(resource))
+        let state = self.lock_state();
+        state.limits.for_resource(resource)
+            .saturating_sub(state.usage.for_resource(resource))
     }
 
-    /// Reserve aggregate capacity before accepting or scheduling work.
     pub fn reserve(
         &mut self,
         resource: NodeResource,
         amount: usize,
     ) -> Result<(), NodeResourceBudgetError> {
-        let used = self.usage.for_resource(resource);
-        let next = used
-            .checked_add(amount)
+        let mut state = self.lock_state();
+        let used = state.usage.for_resource(resource);
+        let next = used.checked_add(amount)
             .ok_or(NodeResourceBudgetError::CounterOverflow(resource))?;
-        let limit = self.limits.for_resource(resource);
+        let limit = state.limits.for_resource(resource);
         if next > limit {
             return Err(NodeResourceBudgetError::LimitExceeded {
-                resource,
-                requested: amount,
-                used,
-                limit,
+                resource, requested: amount, used, limit,
             });
         }
-        self.usage.set(resource, next);
+        state.usage.set(resource, next);
         Ok(())
     }
 
-    /// Release capacity only after the corresponding resource is actually gone.
     pub fn release(
         &mut self,
         resource: NodeResource,
         amount: usize,
     ) -> Result<(), NodeResourceBudgetError> {
-        let used = self.usage.for_resource(resource);
+        let mut state = self.lock_state();
+        let used = state.usage.for_resource(resource);
         let next = used.checked_sub(amount).ok_or(
             NodeResourceBudgetError::ReleaseExceedsUsage {
-                resource,
-                requested: amount,
-                used,
+                resource, requested: amount, used,
             },
         )?;
-        self.usage.set(resource, next);
+        state.usage.set(resource, next);
         Ok(())
     }
 }
