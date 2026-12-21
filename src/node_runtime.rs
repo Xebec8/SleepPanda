@@ -2098,6 +2098,7 @@ impl<E: PowEngine> NodeRuntime<E> {
     pub fn poll_network_bounded_once_from_chainstate<F, I, O>(
         &mut self,
         max_peers: usize,
+        max_inbound_accepts: usize,
         listener: &crate::p2p_tcp::PeerTcpListener,
         inbound_connections: I,
         outbound_candidates: O,
@@ -2115,7 +2116,10 @@ impl<E: PowEngine> NodeRuntime<E> {
         let expired_peers = self.expire_peers(now, config.handshake_timeout, config.idle_timeout);
         let transaction_retries =
             self.retry_expired_transaction_requests(now, config.transaction_request_timeout);
-        let accepted_inbound = self.accept_inbound_batch(listener, inbound_connections);
+        let accepted_inbound = self.accept_inbound_batch(
+            listener,
+            inbound_connections.into_iter().take(max_inbound_accepts),
+        );
         let connected_outbound =
             self.connect_outbound_batch(outbound_candidates, outbound_timeout, node_config);
         let peers = self.poll_peers_bounded_once(
@@ -2740,6 +2744,7 @@ mod miner_rollover_time_tests {
 
         let cycle = runtime.poll_network_bounded_once_from_chainstate(
             1,
+            0,
             &listener,
             std::iter::empty(),
             std::iter::empty(),
