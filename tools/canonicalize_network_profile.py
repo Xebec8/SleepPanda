@@ -160,6 +160,13 @@ def validate_profile(profile, allow_draft_regtest):
         raise ValueError(f"unresolved profile fields prevent fingerprinting: {unresolved}")
     if profile["network"] in ("mainnet", "testnet") and profile["status"] != "approved":
         raise ValueError("mainnet/testnet draft profiles are never eligible for draft fingerprinting")
+    expected_target_policy = {
+        "regtest": "max-uint256-v1",
+        "mainnet": "benchmark-60s-v1",
+        "testnet": "benchmark-60s-v1",
+    }[profile["network"]]
+    if profile["consensus"]["proof_of_work"]["target_policy"] != expected_target_policy:
+        raise ValueError(f"{profile['network']} target_policy must equal {expected_target_policy!r}")
     c = profile["consensus"]
     require_hex(c["genesis_context"]["previous_block_id"], "genesis previous_block_id", 32)
     require_hex(c["proof_of_work"]["initial_target"], "initial_target", 32)
@@ -167,6 +174,12 @@ def validate_profile(profile, allow_draft_regtest):
     gh = profile["genesis_header"]
     require_hex(gh["serialized_header"], "serialized_header", 116)
     require_hex(gh["merkle_root"], "merkle_root", 32)
+    require_hex(profile["genesis_transaction"]["txid"], "genesis transaction txid", 32)
+    transaction_bytes = bytes.fromhex(profile["genesis_transaction"]["serialized_transaction_hex"])
+    if len(transaction_bytes) < 10 or int.from_bytes(transaction_bytes[:4], "little") != profile["genesis_transaction"]["version"]:
+        raise ValueError("serialized genesis transaction version/length mismatch")
+    if gh["merkle_root"] != profile["genesis_transaction"]["txid"]:
+        raise ValueError("single-transaction genesis Merkle root must equal declared transaction txid")
     require_hex(gh["randomx_digest"], "randomx_digest", 32)
     require_hex(gh["block_id"], "block_id", 32)
     if gh["target"] != c["proof_of_work"]["initial_target"]:
