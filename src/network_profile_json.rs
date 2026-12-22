@@ -278,6 +278,58 @@ pub fn canonical_profile_bytes_from_envelope(value: &StrictJsonValue) -> Result<
     canonical_profile_json_bytes(&projection).map_err(|error| error.to_string())
 }
 
+/// Validate the approval envelope and recorded canonical fingerprint.
+///
+/// This is an admission gate for the canonical identity only; callers must
+/// still perform schema, frozen-identifier, genesis-vector, and runtime-limit
+/// validation before constructing a production network configuration.
+pub fn validate_approved_profile_fingerprint(value: &StrictJsonValue) -> Result<Vec<u8>, String> {
+    fn field<'a>(value: &'a StrictJsonValue, key: &str) -> Option<&'a StrictJsonValue> {
+        match value {
+            StrictJsonValue::Object(entries) => entries.iter()
+                .find(|(candidate, _)| candidate == key)
+                .map(|(_, child)| child),
+            _ => None,
+        }
+    }
+
+    match field(value, "status") {
+        Some(StrictJsonValue::String(status)) if status == "approved" => {}
+        Some(StrictJsonValue::String(status)) => {
+            return Err(format!("profile status must be approved, got {status}"));
+        }
+        _ => return Err("profile status is missing or not a string".into()),
+    }
+
+    match field(value, "unresolved_fields") {
+        Some(StrictJsonValue::Array(fields)) if fields.is_empty() => {}
+        Some(StrictJsonValue::Array(_)) => {
+            return Err("approved profile has unresolved fields".into());
+        }
+        _ => return Err("unresolved_fields must be an array".into()),
+    }
+
+    let recorded = match field(value, "profile_fingerprint") {
+        Some(StrictJsonValue::String(fingerprint))
+            if fingerprint.len() == 64
+                && fingerprint.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) =>
+        {
+            fingerprint
+        }
+        _ => return Err("profile_fingerprint must be 64 lowercase hexadecimal characters".into()),
+    };
+
+    let canonical = canonical_profile_bytes_from_envelope(value)?;
+    let computed = profile_fingerprint(&canonical);
+    let computed_hex: String = computed.iter().map(|byte| format!("{byte:02x}")).collect();
+    if recorded != &computed_hex {
+        return Err(format!(
+            "profile fingerprint mismatch: recorded {recorded}, computed {computed_hex}"
+        ));
+    }
+    Ok(canonical)
+}
+
 /// Domain separator for canonical network-profile fingerprints.
 const PROFILE_FINGERPRINT_DOMAIN: &[u8] = b"SleepPanda/NetworkProfile/v1\0";
 
@@ -362,6 +414,16 @@ mod tests {
         assert!(canonical_profile_bytes_from_envelope(&mismatched)
             .expect_err("mismatched derived target must fail")
             .contains("does not match"));
+    }
+
+    #[test]
+    fn approved_profile_gate_rejects_draft_and_requires_empty_unresolved_fields() {
+        use super::{parse_strict_profile_json, validate_approved_profile_fingerprint};
+        let input = include_bytes!("../networks/regtest/profile-v2-draft.json");
+        let draft = parse_strict_profile_json(input).expect("strict draft JSON");
+        assert!(validate_approved_profile_fingerprint(&draft)
+            .expect_err("draft must not be admitted")
+            .contains("status must be approved"));
     }
 
     #[test]
