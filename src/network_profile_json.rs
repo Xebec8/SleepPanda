@@ -121,7 +121,7 @@ impl<'de> Deserialize<'de> for StrictJsonValue {
 }
 
 /// Domain separator for canonical network-profile fingerprints.
-const PROFILE_FINGERPRINT_DOMAIN: &[u8] = b"SleepPanda/NetworkProfile/v1\\0";
+const PROFILE_FINGERPRINT_DOMAIN: &[u8] = b"SleepPanda/NetworkProfile/v1\0";
 
 /// Encode strict JSON as compact UTF-8, preserving object member order.
 /// Schema validation must enforce the canonical field order before calling this.
