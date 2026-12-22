@@ -9,6 +9,7 @@ use crate::pow::Hash256;
 use crate::pow_engine::{check_header_pow, PowEngine};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// A header whose proof of work meets its embedded target.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,6 +31,8 @@ pub enum MiningBatchOutcome {
     Exhausted { hashes_attempted: u64 },
     /// A cancellation signal was observed before the next hash.
     Cancelled { hashes_attempted: u64 },
+    /// The elapsed-time budget was reached before the next hash.
+    TimeBudgetReached { hashes_attempted: u64 },
 }
 
 /// Scan at most `max_attempts` consecutive nonces, beginning at the header's
@@ -156,6 +159,63 @@ impl MiningJob {
             }
             if next_nonce.is_none() {
                 break;
+            }
+        }
+
+        Ok(MiningBatchOutcome::Exhausted { hashes_attempted })
+    }
+
+    /// Scan one batch bounded by both hash count and elapsed wall-clock time.
+    ///
+    /// The elapsed-time check happens between hashes; a hash already executing
+    /// is not interrupted. This is a wall-clock budget, not a measurement of
+    /// CPU time consumed by the worker thread.
+    pub fn scan_batch_with_elapsed_budget<E: PowEngine>(
+        &self,
+        engine: &E,
+        max_attempts: u64,
+        elapsed_budget: Duration,
+    ) -> Result<MiningBatchOutcome, E::Error> {
+        let started = Instant::now();
+        let mut next_nonce = self
+            .next_nonce
+            .lock()
+            .expect("mining nonce cursor mutex poisoned");
+        let Some(mut nonce) = *next_nonce else {
+            return Ok(MiningBatchOutcome::Exhausted {
+                hashes_attempted: 0,
+            });
+        };
+        let mut hashes_attempted = 0;
+
+        for _ in 0..max_attempts {
+            if self.cancel.load(Ordering::Acquire) {
+                return Ok(MiningBatchOutcome::Cancelled { hashes_attempted });
+            }
+            if started.elapsed() >= elapsed_budget {
+                return Ok(MiningBatchOutcome::TimeBudgetReached { hashes_attempted });
+            }
+
+            let mut candidate = self.template.clone();
+            candidate.nonce = nonce;
+            let check = check_header_pow(engine, &self.key, &candidate, &self.pow_limit)?;
+            hashes_attempted += 1;
+            match nonce.checked_add(1) {
+                Some(next) => {
+                    nonce = next;
+                    *next_nonce = Some(next);
+                }
+                None => *next_nonce = None,
+            }
+            if check.meets_target {
+                return Ok(MiningBatchOutcome::Found(MinedHeader {
+                    header: candidate,
+                    digest: check.digest,
+                    hashes_attempted,
+                }));
+            }
+            if next_nonce.is_none() {
+                return Ok(MiningBatchOutcome::Exhausted { hashes_attempted });
             }
         }
 
@@ -432,6 +492,32 @@ mod tests {
             }
         );
         assert_eq!(*engine.0.lock().unwrap(), vec![7, 8, 9, 10]);
+    }
+
+    #[test]
+    fn zero_elapsed_budget_performs_no_hashes_and_preserves_nonce_cursor() {
+        let coordinator = MiningJobCoordinator::default();
+        let job = coordinator.start_job(b"key".to_vec(), template(7, [1; 32]), [0xff; 32]).unwrap();
+        let engine = RecordingEngine(std::sync::Mutex::new(Vec::new()));
+
+        let outcome = job
+            .scan_batch_with_elapsed_budget(&engine, 10, Duration::ZERO)
+            .unwrap();
+
+        assert_eq!(
+            outcome,
+            MiningBatchOutcome::TimeBudgetReached {
+                hashes_attempted: 0
+            }
+        );
+        assert!(engine.0.lock().unwrap().is_empty());
+        assert_eq!(
+            job.scan_batch(&engine, 1).unwrap(),
+            MiningBatchOutcome::Exhausted {
+                hashes_attempted: 1
+            }
+        );
+        assert_eq!(*engine.0.lock().unwrap(), vec![7]);
     }
 
     #[test]
