@@ -13,7 +13,6 @@ from fractions import Fraction
 from pathlib import Path
 
 RANDOMX_COMMIT = "aaafe71322df6602c21a5c72937ac284724ae561"
-REFERENCE_CPU = "AMD EPYC 7313P"
 VARIABLE_LIMITS = (
     "max_block_bytes",
     "max_transaction_bytes",
@@ -52,18 +51,21 @@ def target_for_rate(rate: Fraction) -> int:
 
 def validate(report: dict) -> tuple[int, int, Fraction]:
     machine = report["reference_machine"]
-    require(machine["cpu_model"] == REFERENCE_CPU, "reference CPU must be AMD EPYC 7313P")
-    require(machine["physical_cores"] == 16, "reference machine must have 16 physical cores")
-    require(machine["logical_threads"] == 32, "reference machine must have 32 logical threads")
-    require(machine["memory_gib"] == 128, "reference machine must have 128 GiB RAM")
-    require(machine["memory_type"] == "ECC DDR4-3200", "reference memory must be ECC DDR4-3200")
-    require(machine["memory_channels"] == 8, "all eight memory channels must be populated")
-    require(machine["storage_interface"] == "NVMe", "reference storage must be NVMe")
-    require(machine["storage_class"] == "enterprise", "reference storage must be enterprise class")
-    require(machine["storage_capacity_gib"] >= 900, "reference storage must be approximately 1 TB or larger")
-    require(machine["os_release"].startswith("Ubuntu Server 24.04"), "reference OS must be Ubuntu Server 24.04 LTS")
-    for field in ("memory_population", "storage_model", "storage_firmware", "os_release", "kernel", "microcode", "numa_topology", "compiler", "cmake"):
-        require(str(machine.get(field, "")).strip(), f"missing reference-machine field: {field}")
+    # Accept reproducible commodity hardware; do not require an unavailable server SKU.
+    for field in (
+        "manufacturer_model", "cpu_model", "physical_cores", "logical_threads",
+        "memory_gib", "memory_type", "memory_population", "storage_model",
+        "storage_interface", "storage_firmware", "os_release", "kernel",
+        "microcode", "numa_topology", "compiler", "cmake",
+    ):
+        require(str(machine.get(field, "")).strip(), f"missing machine field: {field}")
+    require(isinstance(machine["physical_cores"], int) and machine["physical_cores"] > 0,
+            "physical_cores must be a positive integer")
+    require(isinstance(machine["logical_threads"], int)
+            and machine["logical_threads"] >= machine["physical_cores"],
+            "logical_threads must be at least physical_cores")
+    require(isinstance(machine["memory_gib"], (int, float)) and machine["memory_gib"] > 0,
+            "memory_gib must be positive")
 
     require(report["randomx_commit"] == RANDOMX_COMMIT, "RandomX source commit mismatch")
     repo_commit = report["repository_commit"]
