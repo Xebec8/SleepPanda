@@ -7,7 +7,9 @@
 //! consensus-authoritative; the receiving node must independently validate
 //! every candidate and full block.
 
-use sleeppanda_consensus::miner::{mine_nonce_range_cancellable, mine_nonce_range_cancellable_with_elapsed_budget, MinedHeader, MiningBatchOutcome};
+use sleeppanda_consensus::miner::{MinedHeader, MiningBatchOutcome};
+use sleeppanda_consensus::pow_engine::check_header_pow;
+use cpu_time::ProcessTime;
 use sleeppanda_consensus::randomx::RandomXEngine;
 use sleeppanda_consensus::work_protocol::{
     decode_work, encode_worker_result, CandidateBlock, WorkerResult,
@@ -22,7 +24,7 @@ const MAX_WORK_FRAME_BYTES: u64 = 10 + 256;
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let fast = args.iter().any(|arg| arg == "--fast");
-    let elapsed_budget = parse_elapsed_budget(&args)?;
+    let cpu_budget = parse_cpu_budget(&args)?;
     if args.iter().any(|arg| arg == "--persistent") {
         return run_persistent(fast, elapsed_budget);
     }
@@ -66,6 +68,7 @@ fn run() -> Result<(), String> {
         MiningBatchOutcome::TimeBudgetReached { hashes_attempted } => {
             write_result_frame(&WorkerResult::TimeBudgetReached { job_id: work.job_id, attempts: hashes_attempted })
         },
+        MiningBatchOutcome::CpuTimeUnavailable { .. } => Err("miner thread CPU clock unavailable".into()),
     }
 }
 
@@ -138,14 +141,15 @@ fn run_persistent(fast: bool, elapsed_budget: Option<Duration>) -> Result<(), St
                 return Err("persistent miner job was unexpectedly cancelled".into())
             },
             MiningBatchOutcome::TimeBudgetReached { hashes_attempted } => WorkerResult::TimeBudgetReached { job_id: work.job_id, attempts: hashes_attempted },
+            MiningBatchOutcome::CpuTimeUnavailable { .. } => return Err("miner thread CPU clock unavailable".into()),
         };
         write_result_frame(&result)?;
     }
     Ok(())
 }
 
-fn parse_elapsed_budget(args: &[String]) -> Result<Option<Duration>, String> {
-    let Some(index) = args.iter().position(|arg| arg == "--max-elapsed-ms") else {
+fn parse_cpu_budget(args: &[String]) -> Result<Option<Duration>, String> {
+    let Some(index) = args.iter().position(|arg| arg == "--max-cpu-ms") else {
         return Ok(None);
     };
     let value = args.get(index + 1).ok_or("--max-elapsed-ms requires a value")?;
@@ -161,16 +165,36 @@ fn scan_work(
     work: &sleeppanda_consensus::work_protocol::MiningWork,
     elapsed_budget: Option<Duration>,
 ) -> Result<MiningBatchOutcome, String> {
+    let started = ProcessTime::try_now()
+        .map_err(|error| format!("could not read miner process CPU clock: {error}"))?;
     let cancel = AtomicBool::new(false);
-    let result = match elapsed_budget {
-        Some(budget) => mine_nonce_range_cancellable_with_elapsed_budget(
-            engine, &work.key, &work.header, &work.pow_limit, work.max_attempts, &cancel, budget,
-        ),
-        None => mine_nonce_range_cancellable(
-            engine, &work.key, &work.header, &work.pow_limit, work.max_attempts, &cancel,
-        ),
-    };
-    result.map_err(|error| format!("RandomX hashing failed: {error:?}"))
+    let mut candidate = work.header.clone();
+    let mut hashes_attempted = 0;
+    for _ in 0..work.max_attempts {
+        if cancel.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(MiningBatchOutcome::Cancelled { hashes_attempted });
+        }
+        if let Some(budget) = cpu_budget {
+            let elapsed = started.try_elapsed()
+                .map_err(|error| format!("could not read miner process CPU clock: {error}"))?;
+            if elapsed >= budget {
+                return Ok(MiningBatchOutcome::TimeBudgetReached { hashes_attempted });
+            }
+        }
+        let check = check_header_pow(engine, &work.key, &candidate, &work.pow_limit)
+            .map_err(|error| format!("RandomX hashing failed: {error:?}"))?;
+        hashes_attempted += 1;
+        if check.meets_target {
+            return Ok(MiningBatchOutcome::Found(MinedHeader {
+                header: candidate, digest: check.digest, hashes_attempted,
+            }));
+        }
+        match candidate.nonce.checked_add(1) {
+            Some(next_nonce) => candidate.nonce = next_nonce,
+            None => break,
+        }
+    }
+    Ok(MiningBatchOutcome::Exhausted { hashes_attempted })
 }
 
 fn write_result_frame(result: &WorkerResult) -> Result<(), String> {
