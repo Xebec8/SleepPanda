@@ -103,6 +103,13 @@ impl NodeChainstateConfig {
     }
 }
 
+/// Failure while admitting a profile-bound chainstate recovery request.
+#[derive(Debug)]
+pub enum ApprovedProfileChainstateRecoveryError<E> {
+    ProfileConfig(NodeChainstateProfileConfigError),
+    Recovery(NodeChainstateError<E>),
+}
+
 /// Errors while recovering or advancing node-owned chainstate.
 #[derive(Debug)]
 pub enum NodeChainstateError<E> {
@@ -195,6 +202,40 @@ impl NodeChainstate {
             utxos: recovered.utxos,
             tip_undo: recovered.tip_undo,
         })
+    }
+
+    /// Admit an approved profile, bind its identity and resource ceilings to
+    /// the supplied network configuration, then replay chainstate using that
+    /// exact configuration. This is the profile-gated recovery entry point.
+    pub fn recover_with_approved_profile_json<E, F>(
+        block_store: BlockStore,
+        journal_path: impl AsRef<Path>,
+        mut config: NodeChainstateConfig,
+        profile_json: &[u8],
+        trusted_pre_genesis_utxos: &UtxoSet,
+        validate_and_apply: F,
+    ) -> Result<Self, ApprovedProfileChainstateRecoveryError<E>>
+    where
+        F: FnMut(
+            &[u8; 32],
+            &crate::block::Block,
+            &[Transaction],
+            &BranchBlockIndex,
+            &mut UtxoSet,
+            Option<&IndexedBlock>,
+        ) -> Result<(IndexedBlock, BlockUndo), E>,
+    {
+        config
+            .apply_approved_profile_json(profile_json)
+            .map_err(ApprovedProfileChainstateRecoveryError::ProfileConfig)?;
+        Self::recover(
+            block_store,
+            journal_path,
+            config,
+            trusted_pre_genesis_utxos,
+            validate_and_apply,
+        )
+        .map_err(ApprovedProfileChainstateRecoveryError::Recovery)
     }
 
     /// Recover using the production contextual validator for every non-genesis block.
