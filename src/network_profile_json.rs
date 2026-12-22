@@ -348,7 +348,7 @@ pub fn validate_frozen_profile_identifiers(value: &StrictJsonValue) -> Result<()
 
     for (path, expected) in IDENTIFIERS {
         match lookup(value, path) {
-            Some(StrictJsonValue::String(actual)) if actual == expected => {}
+            Some(StrictJsonValue::String(actual)) if actual == *expected => {}
             Some(StrictJsonValue::String(actual)) => return Err(format!(
                 "{} must equal frozen identifier {:?}, got {:?}",
                 path.join("."), expected, actual
@@ -505,6 +505,26 @@ mod tests {
         assert!(validate_approved_profile_fingerprint(&draft)
             .expect_err("draft must not be admitted")
             .contains("status must be approved"));
+    }
+
+    #[test]
+    fn frozen_consensus_identifier_changes_are_rejected() {
+        use super::{parse_strict_profile_json, validate_frozen_profile_identifiers, StrictJsonValue};
+        let input = include_bytes!("../networks/regtest/profile-v2-draft.json");
+        let mut profile = parse_strict_profile_json(input).expect("strict draft JSON");
+        if let StrictJsonValue::Object(root) = &mut profile {
+            let consensus = root.iter_mut().find(|(key, _)| key == "consensus").expect("consensus");
+            if let StrictJsonValue::Object(fields) = &mut consensus.1 {
+                let header = fields.iter_mut().find(|(key, _)| key == "header").expect("header");
+                if let StrictJsonValue::Object(header_fields) = &mut header.1 {
+                    let encoding = header_fields.iter_mut().find(|(key, _)| key == "field_encoding").expect("field encoding");
+                    encoding.1 = StrictJsonValue::String("unreviewed-encoding".into());
+                }
+            }
+        }
+        assert!(validate_frozen_profile_identifiers(&profile)
+            .expect_err("changed consensus identifier must fail")
+            .contains("field_encoding"));
     }
 
     #[test]
