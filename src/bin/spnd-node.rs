@@ -20,6 +20,11 @@ OPTIONS:
     --max-peers N       Maximum registered peers (default 32)
     --poll-ms N         Poll interval in milliseconds (default 10)
     --max-outbound N    Maximum concurrent outbound attempts (default 8)
+    --max-queued-bytes N Aggregate outbound queue byte ceiling
+    --max-outstanding-requests N Aggregate pending request ceiling
+    --max-validation-units N Aggregate validation-work ceiling
+    --max-block-storage-bytes N Aggregate block storage byte ceiling
+    --max-mining-cpu-millis N Mining CPU budget (not yet enforced)
     --check-config      Validate settings and exit without opening sockets
     -h, --help          Print this help
     --version           Print version
@@ -60,6 +65,11 @@ fn run() -> Result<(), String> {
         println!("  max peers: {}", config.max_peers);
         println!("  poll interval: {} ms", config.poll_interval.as_millis());
         println!("  max outbound attempts: {}", config.max_outbound_attempts);
+        println!("  max queued bytes: {}", config.max_queued_bytes);
+        println!("  max outstanding requests: {}", config.max_outstanding_requests);
+        println!("  max validation units: {}", config.max_validation_units);
+        println!("  max block storage bytes: {}", config.max_block_storage_bytes);
+        println!("  max mining CPU millis: {} (not yet enforced)", config.max_mining_cpu_millis);
         println!("No sockets opened; configuration check only.");
         return Ok(());
     }
