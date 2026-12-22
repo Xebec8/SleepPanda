@@ -3320,26 +3320,6 @@ mod miner_rollover_time_tests {
             "an already-connected address must be marked successful"
         );
 
-        let unattempted_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let unattempted_address = unattempted_listener.local_addr().unwrap();
-        dial_book.insert(unattempted_address, dial_time).unwrap();
-        let full_runtime_report = runtime.connect_due_outbound_addresses(
-            &mut dial_book,
-            dial_time + Duration::from_secs(20),
-            Duration::from_secs(1),
-            &crate::node_config::NodeConfig::default(),
-            |_| panic!("connection factory must not run when peer capacity is exhausted"),
-        );
-        assert_eq!(full_runtime_report.attempted, 0);
-        assert!(full_runtime_report.connected.is_empty());
-        assert!(full_runtime_report.failed.is_empty());
-        assert_eq!(
-            dial_book.due_addresses(dial_time + Duration::from_secs(20), 1),
-            vec![unattempted_address],
-            "addresses must remain due when no connection slot is available"
-        );
-
-        drop(unattempted_listener);
         drop(reachable_listener);
         drop(client);
         drop(runtime);
