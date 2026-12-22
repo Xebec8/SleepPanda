@@ -359,6 +359,62 @@ pub fn validate_frozen_profile_identifiers(value: &StrictJsonValue) -> Result<()
     Ok(())
 }
 
+/// Validate schema-level values needed before an approved profile can be admitted.
+pub fn validate_profile_schema_types(value: &StrictJsonValue) -> Result<(), String> {
+    fn get<'a>(value: &'a StrictJsonValue, path: &[&str]) -> Option<&'a StrictJsonValue> {
+        let mut current = value;
+        for part in path {
+            current = match current {
+                StrictJsonValue::Object(entries) => entries.iter().find(|(key, _)| key == part).map(|(_, child)| child)?,
+                _ => return None,
+            };
+        }
+        Some(current)
+    }
+    fn expect_u64(value: &StrictJsonValue, path: &str, expected: u64) -> Result<(), String> {
+        match value {
+            StrictJsonValue::U64(actual) if *actual == expected => Ok(()),
+            _ => Err(format!("{path} must equal {expected}")),
+        }
+    }
+    fn expect_hex(value: &StrictJsonValue, path: &str, bytes: usize) -> Result<(), String> {
+        match value {
+            StrictJsonValue::String(s) if s.len() == bytes * 2 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) => Ok(()),
+            _ => Err(format!("{path} must be {bytes} bytes of lowercase hexadecimal")),
+        }
+    }
+    expect_u64(get(value, &["schema_version"]).ok_or("schema_version is missing")?, "schema_version", 1)?;
+    expect_u64(get(value, &["consensus_profile_schema_version"]).ok_or("consensus_profile_schema_version is missing")?, "consensus_profile_schema_version", 2)?;
+    if get(value, &["profile_version"]) != Some(&StrictJsonValue::String("v1".into())) {
+        return Err("profile_version must equal v1".into());
+    }
+    match get(value, &["network"]) {
+        Some(StrictJsonValue::String(network)) if matches!(network.as_str(), "regtest" | "testnet" | "mainnet") => {}
+        _ => return Err("network must be regtest, testnet, or mainnet".into()),
+    }
+    expect_hex(get(value, &["network_identity", "signing_network_id"]).ok_or("signing_network_id is missing")?, "network_identity.signing_network_id", 16)?;
+    expect_hex(get(value, &["network_identity", "p2p_magic"]).ok_or("p2p_magic is missing")?, "network_identity.p2p_magic", 4)?;
+    for key in ["max_block_bytes", "max_transaction_bytes", "max_transactions_per_block", "max_inputs_per_transaction", "max_outputs_per_transaction", "max_coinbase_transaction_bytes"] {
+        match get(value, &["consensus", "resource_limits", key]) {
+            Some(StrictJsonValue::U64(n)) if *n > 0 => {}
+            _ => return Err(format!("consensus.resource_limits.{key} must be a positive unsigned integer")),
+        }
+    }
+    for (key, expected) in [("max_locking_script_bytes", 48), ("max_unlocking_data_bytes", 64), ("coinbase_unlocking_data_bytes", 0)] {
+        expect_u64(get(value, &["consensus", "resource_limits", key]).ok_or_else(|| format!("consensus.resource_limits.{key} is missing"))?, &format!("consensus.resource_limits.{key}"), expected)?;
+    }
+    match get(value, &["status"]) {
+        Some(StrictJsonValue::String(status)) if status == "approved" => {}
+        _ => return Err("profile status must be approved".into()),
+    }
+    match get(value, &["unresolved_fields"]) {
+        Some(StrictJsonValue::Array(fields)) if fields.is_empty() => {}
+        _ => return Err("approved profile unresolved_fields must be an empty array".into()),
+    }
+    expect_hex(get(value, &["profile_fingerprint"]).ok_or("profile_fingerprint is missing")?, "profile_fingerprint", 32)?;
+    Ok(())
+}
+
 /// Validate the approval envelope and recorded canonical fingerprint.
 ///
 /// This is an admission gate for the canonical identity only; callers must
@@ -374,7 +430,10 @@ pub fn validate_approved_profile_fingerprint(value: &StrictJsonValue) -> Result<
         }
     }
 
-    validate_frozen_profile_identifiers(value)?;\n\n    match field(value, "status") {
+    validate_profile_schema_types(value)?;
+    validate_frozen_profile_identifiers(value)?;
+
+    match field(value, "status") {
         Some(StrictJsonValue::String(status)) if status == "approved" => {}
         Some(StrictJsonValue::String(status)) => {
             return Err(format!("profile status must be approved, got {status}"));
