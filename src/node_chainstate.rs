@@ -1234,6 +1234,97 @@ mod tests {
     }
 
     #[test]
+    fn approved_profile_recovery_accepts_matching_persisted_genesis() {
+        use crate::network_profile_json::{
+            canonical_profile_bytes_from_envelope, canonical_profile_json_bytes,
+            parse_strict_profile_json, profile_fingerprint, StrictJsonValue,
+        };
+        use std::cell::Cell;
+
+        // Construct an in-memory admitted envelope from pinned Regtest vectors;
+        // the checked-in profile remains a draft.
+        let draft = include_bytes!("../networks/regtest/profile-v2-draft.json");
+        let mut profile = parse_strict_profile_json(draft).unwrap();
+        if let StrictJsonValue::Object(root) = &mut profile {
+            root.iter_mut().find(|(key, _)| key == "status").unwrap().1 =
+                StrictJsonValue::String("approved".into());
+            root.iter_mut().find(|(key, _)| key == "unresolved_fields").unwrap().1 =
+                StrictJsonValue::Array(Vec::new());
+        } else {
+            panic!("profile root must be an object");
+        }
+        let canonical = canonical_profile_bytes_from_envelope(&profile).unwrap();
+        let fingerprint = profile_fingerprint(&canonical)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        if let StrictJsonValue::Object(root) = &mut profile {
+            root.push(("profile_fingerprint".into(), StrictJsonValue::String(fingerprint)));
+        }
+        let admitted_json = canonical_profile_json_bytes(&profile).unwrap();
+        let runtime =
+            crate::network_profile_limits::approved_profile_runtime_config_from_json(&admitted_json)
+                .unwrap();
+
+        // Reconstruct the exact profile-pinned genesis body, not the generic
+        // synthetic genesis fixture used by unrelated chainstate tests.
+        let genesis = Block {
+            header: BlockHeader::deserialize(&runtime.genesis.serialized_header).unwrap(),
+            transactions: vec![runtime.genesis.serialized_transaction.clone()],
+        };
+        let root = root();
+        let store = BlockStore::open(root.join("blocks")).unwrap();
+        store
+            .put_block(&runtime.genesis_block_hash, &genesis, limits())
+            .unwrap();
+        let journal = root.join("chainstate.wal");
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal,
+            ChainTip {
+                height: 0,
+                hash: runtime.genesis_block_hash,
+                cumulative_subsidy_issued: 0,
+            },
+            &UtxoSet::new(),
+        )
+        .unwrap();
+
+        let mut node_config = config(runtime.genesis_block_hash);
+        node_config.network_id = runtime.network_id;
+        let validator_calls = Cell::new(0usize);
+        let recovered = NodeChainstate::recover_with_approved_profile_consensus(
+            store,
+            &journal,
+            node_config,
+            &admitted_json,
+            &UtxoSet::new(),
+            &AcceptAll,
+            1_700_000_100,
+            |id, block, _transactions, _utxos| {
+                validator_calls.set(validator_calls.get() + 1);
+                Ok::<_, &'static str>((
+                    IndexedBlock {
+                        hash: *id,
+                        parent_hash: block.header.previous_block_hash,
+                        height: 0,
+                        timestamp: block.header.timestamp,
+                        target: block.header.target,
+                        cumulative_subsidy_issued: 0,
+                    },
+                    BlockUndo::default(),
+                ))
+            },
+        )
+        .unwrap();
+
+        assert_eq!(validator_calls.get(), 1);
+        assert_eq!(recovered.active_tip().hash, runtime.genesis_block_hash);
+        assert_eq!(recovered.active_tip().height, 0);
+        assert_eq!(recovered.tip_undo(), &BlockUndo::default());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn invalid_profile_limits_leave_chainstate_config_unchanged() {
         let mut node_config = config([7; 32]);
         let original = node_config;
