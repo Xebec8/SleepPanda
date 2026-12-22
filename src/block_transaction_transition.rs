@@ -154,7 +154,7 @@ fn apply_validated_block_transactions_inner(
     let (applied_fees, undo) = match block_context {
         Some((_, _, candidate_hash, candidate_height)) => utxos.apply_block_with_context(
             coinbase_txid,
-            &validated.coinbase.outputs,
+            &validated.coinbase.outputs[..1],
             &ordinary,
             subsidy_issued_before_block,
             candidate_hash,
