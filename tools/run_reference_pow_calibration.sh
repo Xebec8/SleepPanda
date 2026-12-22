@@ -82,5 +82,5 @@ echo "independent_native_digest=$native_digest" | tee -a "$OUT/regtest-genesis-v
 cargo test --release randomx::tests::fast_and_light_modes_match_known_answers_across_rekey -- --ignored --exact --nocapture |
   tee "$OUT/full-memory-light-mode-equivalence.txt"
 
-echo "Reference PoW benchmark and regtest cross-mode checks completed."
+echo "Commodity-host PoW benchmark and regtest cross-mode checks completed."
 echo "Resource-limit workloads still require a separate measured calibration report."
