@@ -7,6 +7,7 @@ use sleeppanda_consensus::block_store::{BlockStore, BlockStoreRecoveryLimits};
 use sleeppanda_consensus::chainstate_transition::ChainTip;
 use sleeppanda_consensus::mempool::{Mempool, MempoolLimits};
 use sleeppanda_consensus::node_chainstate::{NodeChainstate, NodeChainstateConfig};
+use sleeppanda_consensus::node_config::NodeConfig;
 use sleeppanda_consensus::node_runtime::{
     ExternalMinerContinuation, ExternalMinerPoll, NodeRuntime,
 };
@@ -224,6 +225,100 @@ fn live_persistent_worker_rolls_over_to_fresh_coinbase_work() {
             }
             ExternalMinerPoll::TimeBudgetReached { .. } => {
                 panic!("unbudgeted worker unexpectedly reached a time budget")
+            }
+        }
+    }
+
+    runtime.cancel_external_miner().unwrap();
+    drop(runtime);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+
+#[test]
+fn live_persistent_worker_continues_after_elapsed_budget() {
+    let root = std::env::temp_dir().join(format!(
+        "spnd-live-budget-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    let mut runtime = runtime_fixture(&root);
+    let (frame, _) = runtime
+        .publish_mining_work_frame_at_nonce(
+            vec![0x51],
+            100_000,
+            1_700_000_001,
+            1_700_000_100,
+            10,
+            0,
+            100_000,
+        )
+        .unwrap();
+    let mut work = decode_work(&frame).unwrap();
+    work.header.target = [0; 32];
+    let frame = encode_work(&work).unwrap();
+    let mut config = NodeConfig::default();
+    config.max_mining_cpu_millis = 1;
+    let worker = Path::new(env!("CARGO_BIN_EXE_spnd-miner-worker"));
+    runtime
+        .start_external_miner_persistent_with_config(worker, &frame, false, &config)
+        .unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let (job_id, attempts) = loop {
+        match runtime.poll_external_miner(1_700_000_250).unwrap() {
+            ExternalMinerPoll::Running => {
+                assert!(Instant::now() < deadline, "worker did not reach elapsed budget");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            ExternalMinerPoll::TimeBudgetReached { job_id, attempts } => {
+                break (job_id, attempts);
+            }
+            ExternalMinerPoll::WorkerFailed(error) => panic!("worker failed: {error}"),
+            ExternalMinerPoll::Accepted(_, _) => {
+                panic!("zero-target job unexpectedly found a candidate")
+            }
+            ExternalMinerPoll::Exhausted => {
+                panic!("partial elapsed-budget batch was reported as exhausted")
+            }
+        }
+    };
+    assert_eq!(job_id, 10);
+    assert!(attempts > 0);
+
+    let continuation = runtime
+        .continue_external_miner_after_time_budget(11)
+        .unwrap();
+    assert_eq!(
+        continuation,
+        ExternalMinerContinuation::Continued {
+            job_id: 11,
+            next_nonce: attempts
+        }
+    );
+
+    let next_deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        match runtime.poll_external_miner(1_700_000_250).unwrap() {
+            ExternalMinerPoll::Running => {
+                assert!(Instant::now() < next_deadline, "worker did not resume partial work");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            ExternalMinerPoll::TimeBudgetReached { job_id, attempts: next_attempts } => {
+                assert_eq!(job_id, 11);
+                assert!(next_attempts > 0);
+                break;
+            }
+            ExternalMinerPoll::WorkerFailed(error) => panic!("continued worker failed: {error}"),
+            ExternalMinerPoll::Accepted(_, _) => {
+                panic!("zero-target continued job unexpectedly found a candidate")
+            }
+            ExternalMinerPoll::Exhausted => {
+                panic!("continued partial batch was reported as exhausted")
             }
         }
     }
