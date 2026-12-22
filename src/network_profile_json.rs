@@ -6,6 +6,7 @@
 //! genesis-vector, and approval checks must still run before startup.
 
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
+use sha2::{Digest, Sha256};
 use serde::{Deserialize, Deserializer};
 use std::collections::HashSet;
 use std::fmt;
@@ -117,6 +118,50 @@ impl<'de> Deserialize<'de> for StrictJsonValue {
     {
         deserializer.deserialize_any(StrictJsonVisitor)
     }
+}
+
+/// Domain separator for canonical network-profile fingerprints.
+const PROFILE_FINGERPRINT_DOMAIN: &[u8] = b"SleepPanda/NetworkProfile/v1\\0";
+
+/// Encode strict JSON as compact UTF-8, preserving object member order.
+/// Schema validation must enforce the canonical field order before calling this.
+pub fn canonical_profile_json_bytes(value: &StrictJsonValue) -> Result<Vec<u8>, serde_json::Error> {
+    fn write(value: &StrictJsonValue, out: &mut Vec<u8>) -> Result<(), serde_json::Error> {
+        match value {
+            StrictJsonValue::Object(entries) => {
+                out.push(b'{');
+                for (i, (key, child)) in entries.iter().enumerate() {
+                    if i > 0 { out.push(b','); }
+                    out.extend_from_slice(serde_json::to_string(key)?.as_bytes());
+                    out.push(b':');
+                    write(child, out)?;
+                }
+                out.push(b'}');
+            }
+            StrictJsonValue::Array(values) => {
+                out.push(b'[');
+                for (i, child) in values.iter().enumerate() {
+                    if i > 0 { out.push(b','); }
+                    write(child, out)?;
+                }
+                out.push(b']');
+            }
+            StrictJsonValue::String(value) => out.extend_from_slice(serde_json::to_string(value)?.as_bytes()),
+            StrictJsonValue::U64(value) => out.extend_from_slice(value.to_string().as_bytes()),
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    write(value, &mut out)?;
+    Ok(out)
+}
+
+/// Compute SHA-256 over the fixed domain separator and canonical profile bytes.
+pub fn profile_fingerprint(canonical_bytes: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(PROFILE_FINGERPRINT_DOMAIN);
+    hasher.update(canonical_bytes);
+    hasher.finalize().into()
 }
 
 /// Parse profile JSON while retaining source member order and rejecting
