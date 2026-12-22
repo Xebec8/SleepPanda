@@ -391,11 +391,10 @@ impl NodeConfig {
         )
     }
 
-    /// Return the configured per-batch mining elapsed-time budget.
+    /// Return the configured per-batch mining CPU-time budget.
     ///
-    /// The legacy field/CLI name says "CPU", but the current miner measures
-    /// wall-clock elapsed time between hashes, not thread CPU time. The
-    /// unlimited default maps to None.
+    /// The existing field and CLI name are retained for configuration
+    /// compatibility. The unlimited default maps to None.
     pub fn mining_cpu_budget(&self) -> Option<Duration> {
         if self.max_mining_cpu_millis == usize::MAX {
             None
