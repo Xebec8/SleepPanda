@@ -2662,7 +2662,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         cycle: C,
     ) -> Result<(NodeSupervisorReport<CycleError>, Option<NodeShutdownReport>), crate::node_supervisor::ShutdownSignalError>
     where
-        C: FnMut(&mut Self) -> Result<(), E>,
+        C: FnMut(&mut Self) -> Result<(), CycleError>,
     {
         supervisor.shutdown_handle().install_signal_handler()?;
         Ok(self.run_supervised(supervisor, cycle))
