@@ -64,7 +64,7 @@ jobs:
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Validate draft network-profile schema
-        run: python3 tools/validate_network_profile_schema.py
+        run: python3 tools/validate_network_profile_schema.py networks/regtest/profile-v2-draft.json
       - name: Independently verify network and genesis transaction vectors
         run: python3 tools/verify_network_identity_vectors.py
       - name: Independently verify consensus arithmetic vectors
