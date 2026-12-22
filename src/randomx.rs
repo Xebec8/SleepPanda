@@ -210,6 +210,43 @@ mod tests {
                 .unwrap();
         assert!(check.meets_target);
         assert_ne!(check.digest, [0; 32]);
+
+        // Pin the approved Regtest genesis vector in the default light-mode
+        // test path so CI verifies the manifest's exact header and block ID.
+        use sha2::{Digest, Sha256};
+        let network_id = decode_hex("c03507aefea229ae79184803d24ad8fa");
+        let mut key_hasher = Sha256::new();
+        key_hasher.update(b"SleepPanda/RandomX/genesis-key/v1\\0");
+        key_hasher.update(&network_id);
+        let genesis_key = key_hasher.finalize();
+        assert_eq!(
+            genesis_key.as_slice(),
+            decode_hex("c71f37915f501530f3b06a35052e4af75fbc51c4d7da7f8f0390f2f324bfbf29")
+        );
+
+        let genesis_header = crate::header::BlockHeader {
+            version: 1,
+            previous_block_hash: [0; 32],
+            transaction_merkle_root: decode_hex(
+                "8250667ee4386f8fdab1c4aeb2042bcae03a76834c5fc51d858b6a812a5aed3e",
+            )
+            .try_into()
+            .unwrap(),
+            timestamp: 1_798_761_602,
+            target: [0xff; 32],
+            nonce: 0,
+        };
+        let genesis_input = genesis_header.serialize();
+        assert_eq!(genesis_input.len(), 116);
+        assert_eq!(
+            genesis_input,
+            decode_hex("0100000000000000000000000000000000000000000000000000000000000000000000008250667ee4386f8fdab1c4aeb2042bcae03a76834c5fc51d858b6a812a5aed3e82ec366b00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000")
+        );
+        let genesis_digest = engine.try_hash(&genesis_key, &genesis_input).unwrap();
+        assert_eq!(
+            genesis_digest.as_slice(),
+            decode_hex("f84c3a44f47d14c8e159fed3d42fe486ec9ea3d9e4026e67875443bb1d67ff3b")
+        );
     }
 
     // This allocates and initializes RandomX's ~2.1 GiB full dataset.
