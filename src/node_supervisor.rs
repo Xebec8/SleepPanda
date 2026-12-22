@@ -7,6 +7,9 @@
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+/// Errors while registering an operating-system interrupt handler.
+pub type ShutdownSignalError = ctrlc::Error;
+
 /// Cloneable shutdown request shared by the process entry point and supervisor.
 #[derive(Clone, Debug, Default)]
 pub struct ShutdownHandle {
@@ -22,6 +25,17 @@ impl ShutdownHandle {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         *requested = true;
         wake.notify_all();
+    }
+
+    /// Register an OS signal handler that requests shutdown through this handle.
+    ///
+    /// On supported platforms, Ctrl-C and termination signals wake the supervisor
+    /// immediately, allowing its normal exactly-once teardown path to run. The
+    /// handler performs no cleanup itself; all teardown remains on the supervisor
+    /// thread. Register this once during process startup.
+    pub fn install_signal_handler(&self) -> Result<(), ShutdownSignalError> {
+        let shutdown = self.clone();
+        ctrlc::set_handler(move || shutdown.request_shutdown())
     }
 
     /// Whether shutdown has been requested.
