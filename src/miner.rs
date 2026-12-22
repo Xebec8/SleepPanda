@@ -51,7 +51,9 @@ pub fn mine_nonce_range<E: PowEngine>(
     let cancel = AtomicBool::new(false);
     match mine_nonce_range_cancellable(engine, key, template, pow_limit, max_attempts, &cancel)? {
         MiningBatchOutcome::Found(mined) => Ok(Some(mined)),
-        MiningBatchOutcome::Exhausted { .. } | MiningBatchOutcome::Cancelled { .. } => Ok(None),
+        MiningBatchOutcome::Exhausted { .. }
+        | MiningBatchOutcome::Cancelled { .. }
+        | MiningBatchOutcome::TimeBudgetReached { .. } => Ok(None),
     }
 }
 
