@@ -3323,8 +3323,6 @@ mod miner_rollover_time_tests {
         let unattempted_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let unattempted_address = unattempted_listener.local_addr().unwrap();
         dial_book.insert(unattempted_address, dial_time).unwrap();
-        let mut full_peer_config = crate::node_config::NodeConfig::default();
-        full_peer_config.max_outbound = 1;
         let full_runtime_report = runtime.connect_due_outbound_addresses(
             &mut dial_book,
             dial_time + Duration::from_secs(20),
