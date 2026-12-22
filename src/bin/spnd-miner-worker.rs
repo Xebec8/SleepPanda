@@ -152,20 +152,18 @@ fn parse_cpu_budget(args: &[String]) -> Result<Option<Duration>, String> {
     let Some(index) = args.iter().position(|arg| arg == "--max-cpu-ms") else {
         return Ok(None);
     };
-    let value = args.get(index + 1).ok_or("--max-elapsed-ms requires a value")?;
-    let millis = value.parse::<u64>().map_err(|_| "--max-elapsed-ms must be a positive integer")?;
-    if millis == 0 {
-        return Err("--max-elapsed-ms must be greater than zero".into());
-    }
+    let value = args.get(index + 1).ok_or("--max-cpu-ms requires a value")?;
+    let millis = value.parse::<u64>().map_err(|_| "--max-cpu-ms must be a non-negative integer")?;
     Ok(Some(Duration::from_millis(millis)))
 }
 
 fn scan_work(
     engine: &RandomXEngine,
     work: &sleeppanda_consensus::work_protocol::MiningWork,
-    elapsed_budget: Option<Duration>,
+    cpu_budget: Option<Duration>,
 ) -> Result<MiningBatchOutcome, String> {
-    let started = ProcessTime::try_now()
+    let started = cpu_budget.map(|_| ProcessTime::try_now())
+        .transpose()
         .map_err(|error| format!("could not read miner process CPU clock: {error}"))?;
     let cancel = AtomicBool::new(false);
     let mut candidate = work.header.clone();
@@ -175,7 +173,7 @@ fn scan_work(
             return Ok(MiningBatchOutcome::Cancelled { hashes_attempted });
         }
         if let Some(budget) = cpu_budget {
-            let elapsed = started.try_elapsed()
+            let elapsed = started.as_ref().expect("CPU timer initialized for finite budget").try_elapsed()
                 .map_err(|error| format!("could not read miner process CPU clock: {error}"))?;
             if elapsed >= budget {
                 return Ok(MiningBatchOutcome::TimeBudgetReached { hashes_attempted });
