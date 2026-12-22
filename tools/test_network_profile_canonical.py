@@ -58,7 +58,7 @@ class CanonicalNetworkProfileTests(unittest.TestCase):
         import hashlib
         self.assertEqual(
             hashlib.sha256(DOMAIN + b"{}").hexdigest(),
-            "2b1b3e0efef6f5f1f9f0b3f1f5c8d0c8",
+            "fac6c552f660df5b73a34d784094e57aa2cd2d2dc6199aac51d30d00b93913f0",
         )
 
 
