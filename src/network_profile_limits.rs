@@ -299,7 +299,7 @@ pub fn resource_limits_from_approved_profile_json(
 
 #[cfg(test)]
 mod approved_profile_loading_tests {
-    use super::{approved_profile_runtime_config_from_json, resource_limits_from_approved_profile_json, ApprovedProfileResourceLimitError};
+    use super::{resource_limits_from_approved_profile_json, ApprovedProfileResourceLimitError};
 
     #[test]
     fn production_resource_loader_rejects_the_regtest_draft() {
