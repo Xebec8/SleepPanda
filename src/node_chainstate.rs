@@ -457,7 +457,7 @@ impl NodeChainstate {
             NodeChainstateError::SideBranchStoreLock(error) => {
                 NodeChainstateError::SideBranchStoreLock(error)
             }
-        })
+        })?;
         recovered.timestamp_params = timestamp_params;
         Ok(recovered)
     }
@@ -1769,6 +1769,10 @@ mod tests {
             active_tip: active,
             utxos: UtxoSet::new(),
             tip_undo: BlockUndo::default(),
+            timestamp_params: ProfileTimestampParams {
+                median_time_past_window_blocks: crate::timestamp::MEDIAN_TIME_PAST_WINDOW,
+                future_time_allowance_seconds: crate::timestamp::MAX_FUTURE_BLOCK_TIME_SECONDS,
+            },
         };
         let before_index = node.index.clone();
         let before_utxos = node.utxos.clone();
@@ -1857,6 +1861,10 @@ mod tests {
             active_tip: active,
             utxos,
             tip_undo: BlockUndo::default(),
+            timestamp_params: ProfileTimestampParams {
+                median_time_past_window_blocks: crate::timestamp::MEDIAN_TIME_PAST_WINDOW,
+                future_time_allowance_seconds: crate::timestamp::MAX_FUTURE_BLOCK_TIME_SECONDS,
+            },
         }
     }
 
