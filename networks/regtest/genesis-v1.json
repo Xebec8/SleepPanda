@@ -43,5 +43,25 @@
     "randomx_digest": "f84c3a44f47d14c8e159fed3d42fe486ec9ea3d9e4026e67875443bb1d67ff3b",
     "block_id": "f84c3a44f47d14c8e159fed3d42fe486ec9ea3d9e4026e67875443bb1d67ff3b"
   },
-  "unresolved_fields": []
+  "unresolved_fields": [
+    "consensus.header.field_encoding",
+    "consensus.header.pow_digest_byte_order",
+    "consensus.proof_of_work.header_input",
+    "consensus.proof_of_work.ordinary_key_schedule.branch_selection",
+    "consensus.proof_of_work.ordinary_key_schedule.preactivation_key",
+    "consensus.proof_of_work.execution_modes",
+    "consensus.proof_of_work.failure_policy",
+    "consensus.proof_of_work.target_comparison",
+    "consensus.proof_of_work.genesis_nonce_search",
+    "consensus.difficulty",
+    "consensus.timestamps",
+    "consensus.transactions",
+    "consensus.coinbase",
+    "consensus.issuance",
+    "consensus.fork_choice",
+    "consensus.resource_limits",
+    "consensus.activation",
+    "canonical_schema_v2_mapping_and_field_order",
+    "profile_fingerprint"
+  ]
 }
