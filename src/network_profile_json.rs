@@ -336,6 +336,35 @@ mod tests {
     use super::{parse_strict_profile_json, StrictJsonValue};
 
     #[test]
+    fn canonical_projection_excludes_envelope_metadata_and_derived_target() {
+        use super::{canonical_profile_bytes_from_envelope, parse_strict_profile_json, StrictJsonValue};
+        let input = include_bytes!("../networks/regtest/profile-v2-draft.json");
+        let profile = parse_strict_profile_json(input).expect("strict Regtest draft JSON");
+        let bytes = canonical_profile_bytes_from_envelope(&profile)
+            .expect("canonical projection from complete profile envelope");
+        let encoded = String::from_utf8(bytes).expect("canonical UTF-8");
+        assert!(encoded.starts_with("{\\"schema_version\\":1,"));
+        assert!(!encoded.contains("\\"status\\""));
+        assert!(!encoded.contains("\\"unresolved_fields\\""));
+        assert!(!encoded.contains("\\"profile_fingerprint\\""));
+        assert!(!encoded.contains("\\"target\\":"));
+
+        let mut mismatched = profile;
+        if let StrictJsonValue::Object(root) = &mut mismatched {
+            let header = root.iter_mut().find(|(key, _)| key == "genesis_header")
+                .expect("genesis header");
+            if let StrictJsonValue::Object(fields) = &mut header.1 {
+                let target = fields.iter_mut().find(|(key, _)| key == "target")
+                    .expect("derived target");
+                target.1 = StrictJsonValue::String("00".repeat(32));
+            }
+        }
+        assert!(canonical_profile_bytes_from_envelope(&mismatched)
+            .expect_err("mismatched derived target must fail")
+            .contains("does not match"));
+    }
+
+    #[test]
     fn preserves_object_member_order() {
         let parsed = parse_strict_profile_json(br#"{"z":1,"a":{"second":2,"first":3}}"#)
             .expect("valid strict JSON");
