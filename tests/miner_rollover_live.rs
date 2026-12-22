@@ -174,6 +174,9 @@ fn live_persistent_worker_rolls_over_to_fresh_coinbase_work() {
             ExternalMinerPoll::Accepted(_, _) => {
                 panic!("zero-target job unexpectedly found a candidate")
             }
+            ExternalMinerPoll::TimeBudgetReached { .. } => {
+                panic!("unbudgeted worker unexpectedly reached a time budget")
+            }
         }
     }
 
@@ -218,6 +221,9 @@ fn live_persistent_worker_rolls_over_to_fresh_coinbase_work() {
             }
             ExternalMinerPoll::Exhausted => {
                 panic!("rolled-over job unexpectedly exhausted")
+            }
+            ExternalMinerPoll::TimeBudgetReached { .. } => {
+                panic!("unbudgeted worker unexpectedly reached a time budget")
             }
         }
     }
