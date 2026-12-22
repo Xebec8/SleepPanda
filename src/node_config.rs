@@ -282,6 +282,11 @@ impl NodeConfig {
                 "--max-peers" => NodeConfigError::MissingArgumentValue("--max-peers"),
                 "--poll-ms" => NodeConfigError::MissingArgumentValue("--poll-ms"),
                 "--max-outbound" => NodeConfigError::MissingArgumentValue("--max-outbound"),
+                "--max-queued-bytes" => NodeConfigError::MissingArgumentValue("--max-queued-bytes"),
+                "--max-outstanding-requests" => NodeConfigError::MissingArgumentValue("--max-outstanding-requests"),
+                "--max-validation-units" => NodeConfigError::MissingArgumentValue("--max-validation-units"),
+                "--max-block-storage-bytes" => NodeConfigError::MissingArgumentValue("--max-block-storage-bytes"),
+                "--max-mining-cpu-millis" => NodeConfigError::MissingArgumentValue("--max-mining-cpu-millis"),
                 _ => NodeConfigError::UnknownArgument(option.clone()),
             })?;
             match option.as_str() {
@@ -419,6 +424,28 @@ impl NodeConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resource_ceilings_parse_from_cli_and_override_config_file() {
+        let config = NodeConfig::from_process_args([
+            "--max-queued-bytes", "1000",
+            "--max-outstanding-requests", "20",
+            "--max-validation-units", "30",
+            "--max-block-storage-bytes", "4000",
+            "--max-mining-cpu-millis", "500",
+        ]).unwrap();
+        assert_eq!(config.max_queued_bytes, 1000);
+        assert_eq!(config.max_outstanding_requests, 20);
+        assert_eq!(config.max_validation_units, 30);
+        assert_eq!(config.max_block_storage_bytes, 4000);
+        assert_eq!(config.max_mining_cpu_millis, 500);
+
+        let overridden = NodeConfig::from_config_and_args(
+            "max_queued_bytes=10",
+            ["--max-queued-bytes", "99"],
+        ).unwrap();
+        assert_eq!(overridden.max_queued_bytes, 99);
+    }
 
     #[test]
     fn configured_peer_runtime_uses_the_full_shared_resource_budget() {
