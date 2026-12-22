@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Tests for the canonical network-profile serializer."""
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from canonicalize_network_profile import (
+    DOMAIN,
+    canonical_bytes,
+    reject_duplicate_keys,
+    validate_profile,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+PROFILE_PATH = ROOT / "networks" / "regtest" / "profile-v2-draft.json"
+
+
+class CanonicalNetworkProfileTests(unittest.TestCase):
+    def setUp(self):
+        self.profile = json.loads(
+            PROFILE_PATH.read_text(encoding="utf-8"),
+            object_pairs_hook=reject_duplicate_keys,
+        )
+
+    def test_regtest_draft_requires_explicit_opt_in(self):
+        with self.assertRaisesRegex(ValueError, "draft profile refused"):
+            validate_profile(self.profile, False)
+
+    def test_regtest_draft_is_fingerprintable_only_as_dev_checksum(self):
+        validate_profile(self.profile, True)
+        encoded = canonical_bytes(self.profile)
+        self.assertTrue(encoded.startswith(b'{"schema_version":1,"consensus_profile_schema_version":2'))
+        self.assertNotIn(b'"status"', encoded)
+        self.assertNotIn(b'"unresolved_fields"', encoded)
+        self.assertNotIn(b'"profile_fingerprint"', encoded)
+        self.assertNotIn(b'"target":', encoded)
+
+    def test_genesis_target_must_match_authoritative_initial_target(self):
+        self.profile["genesis_header"]["target"] = "00" * 32
+        with self.assertRaisesRegex(ValueError, "derived genesis_header.target"):
+            validate_profile(self.profile, True)
+
+    def test_genesis_header_copies_must_match_profile_context(self):
+        self.profile["consensus"]["genesis_context"]["timestamp_unix_seconds"] += 1
+        with self.assertRaisesRegex(ValueError, "timestamp mismatch"):
+            validate_profile(self.profile, True)
+
+    def test_duplicate_json_keys_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "duplicate JSON object key"):
+            json.loads('{"network":"regtest","network":"mainnet"}',
+                       object_pairs_hook=reject_duplicate_keys)
+
+    def test_domain_separated_sha256_known_answer(self):
+        import hashlib
+        self.assertEqual(
+            hashlib.sha256(DOMAIN + b"{}").hexdigest(),
+            "2b1b3e0efef6f5f1f9f0b3f1f5c8d0c8",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
