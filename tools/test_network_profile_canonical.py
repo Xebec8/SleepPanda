@@ -39,6 +39,14 @@ class CanonicalNetworkProfileTests(unittest.TestCase):
         self.assertNotIn(b'"profile_fingerprint"', encoded)
         self.assertNotIn(b'"target":', encoded)
 
+    def test_regtest_canonical_profile_fingerprint_known_answer(self):
+        import hashlib
+        validate_profile(self.profile, True)
+        self.assertEqual(
+            hashlib.sha256(DOMAIN + canonical_bytes(self.profile)).hexdigest(),
+            "9783beb207187e85f2c8f6962a0f86d1626d7280954989a6588b2b7d9f81b2e9",
+        )
+
     def test_network_specific_target_policy_is_frozen(self):
         self.profile["consensus"]["proof_of_work"]["target_policy"] = "benchmark-60s-v1"
         with self.assertRaisesRegex(ValueError, "regtest target_policy"):
