@@ -218,6 +218,7 @@ pub enum NodeRuntimeError {
     BlocksRequireRequestContext,
     InvalidControlMessage,
     Mining(MiningServiceError),
+    MiningCoordinator(crate::miner::MiningCoordinatorError),
     MinerProcess(std::io::Error),
     WorkProtocol(crate::work_protocol::ProtocolError),
 }
@@ -774,11 +775,17 @@ impl<E: PowEngine> NodeRuntime<E> {
         self.mining_registry
             .publish(work.clone())
             .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
-        let job = self.mining_coordinator.start_job(
+        let job = match self.mining_coordinator.start_job(
             work.key.clone(),
             work.header.clone(),
             work.pow_limit,
-        );
+        ) {
+            Ok(job) => job,
+            Err(error) => {
+                let _ = self.mining_registry.invalidate();
+                return Err(NodeRuntimeError::MiningCoordinator(error));
+            }
+        };
         self.active_mining_transactions = transactions;
         self.last_miner_exhaustion = None;
         self.external_miner_rollover = None;
@@ -970,11 +977,17 @@ impl<E: PowEngine> NodeRuntime<E> {
         self.mining_registry
             .replace_exhausted(exhausted_job_id, attempts, next_work.clone())
             .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
-        self.mining_coordinator.start_job(
+        if let Err(error) = self.mining_coordinator.start_job(
             next_work.key.clone(),
             next_work.header.clone(),
             next_work.pow_limit,
-        );
+        ) {
+            let _ = self.mining_registry.invalidate();
+            self.active_mining_transactions.clear();
+            self.last_miner_exhaustion = None;
+            let _ = self.external_miner.cancel();
+            return Err(NodeRuntimeError::MiningCoordinator(error));
+        }
         if let Err(error) = self.external_miner.send_work_frame(&frame) {
             let _ = self.mining_registry.invalidate();
             self.mining_coordinator.cancel_active();
@@ -1054,8 +1067,17 @@ impl<E: PowEngine> NodeRuntime<E> {
         self.mining_registry
             .replace_exhausted(exhausted_job_id, attempts, work.clone())
             .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
-        self.mining_coordinator
-            .start_job(work.key.clone(), work.header.clone(), work.pow_limit);
+        if let Err(error) = self.mining_coordinator.start_job(
+            work.key.clone(),
+            work.header.clone(),
+            work.pow_limit,
+        ) {
+            let _ = self.mining_registry.invalidate();
+            self.active_mining_transactions.clear();
+            self.last_miner_exhaustion = None;
+            let _ = self.external_miner.cancel();
+            return Err(NodeRuntimeError::MiningCoordinator(error));
+        }
         self.active_mining_transactions = transactions;
         self.last_miner_exhaustion = None;
         if let Err(error) = self.external_miner.send_work_frame(&frame) {
