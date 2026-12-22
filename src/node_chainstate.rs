@@ -462,8 +462,6 @@ impl NodeChainstate {
         Ok(recovered)
     }
 
-    }
-
     /// Accept and durably commit a block extending the currently active tip.
     ///
     /// Side-branch storage and reorganization are deliberately separate APIs;
