@@ -12,6 +12,7 @@ from validate_network_profile_schema import (
     DEFAULT_SCHEMA,
     reject_duplicate_keys,
     validate_schema,
+    validate_unresolved_inventory,
 )
 
 
@@ -35,6 +36,26 @@ class NetworkProfileSchemaTests(unittest.TestCase):
         errors = list(Draft202012Validator(schema).iter_errors({"unexpected": True}))
         self.assertTrue(errors)
         self.assertTrue(any("Additional properties" in error.message for error in errors))
+
+    def test_regtest_draft_unresolved_inventory_is_exact(self):
+        profile_path = DEFAULT_SCHEMA.parents[1] / "networks" / "regtest" / "profile-v2-draft.json"
+        profile = json.loads(profile_path.read_text(encoding="utf-8"))
+        validate_unresolved_inventory(profile)
+
+    def test_unlisted_null_field_is_rejected(self):
+        profile = {"consensus": {"new_rule": None}, "unresolved_fields": []}
+        with self.assertRaisesRegex(ValueError, "null fields missing"):
+            validate_unresolved_inventory(profile)
+
+    def test_stale_unresolved_entry_is_rejected(self):
+        profile = {"consensus": {}, "unresolved_fields": ["consensus.missing"]}
+        with self.assertRaisesRegex(ValueError, "unresolved entries without null"):
+            validate_unresolved_inventory(profile)
+
+    def test_unresolved_inventory_must_be_sorted_and_unique(self):
+        profile = {"consensus": {}, "unresolved_fields": ["z", "a"]}
+        with self.assertRaisesRegex(ValueError, "unique and lexicographically sorted"):
+            validate_unresolved_inventory(profile)
 
     def test_activation_binds_approved_chainstate_schema_identifier(self):
         schema = validate_schema(DEFAULT_SCHEMA)
