@@ -116,3 +116,16 @@ fn normal_startup_fails_closed_until_profile_and_storage_are_ready() {
     assert!(stderr.contains("startup refused"));
     assert!(stderr.contains("profile-bound chainstate recovery"));
 }
+
+#[test]
+fn check_profile_rejects_the_checked_in_regtest_draft() {
+    let draft = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("networks/regtest/profile-v2-draft.json");
+
+    let output = node().arg("--check-profile").arg(&draft).output().unwrap();
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("network profile rejected"));
+    assert!(stderr.contains("status must be approved"));
+}
