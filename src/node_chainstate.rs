@@ -994,6 +994,14 @@ impl NodeChainstate {
         &self.active_tip
     }
 
+    /// Read-only access to the durable block store owned by this chainstate.
+    ///
+    /// Runtime services use this for bounded block-serving operations; ownership
+    /// remains with NodeChainstate so storage cannot outlive its chainstate lock.
+    pub fn block_store(&self) -> &BlockStore {
+        &self.block_store
+    }
+
     /// Read-only view of the fully validated branch index.
     pub fn index(&self) -> &BranchBlockIndex {
         &self.index
