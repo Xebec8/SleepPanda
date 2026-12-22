@@ -424,9 +424,6 @@ pub fn recover_locked_approved_regtest_chainstate(
     recovery_limits: crate::block_store::BlockStoreRecoveryLimits,
 ) -> Result<LockedApprovedRegtestChainstate, LockedRegtestRecoveryError> {
     let data_directory = data_directory.as_ref();
-    let lock = crate::node_data_dir::NodeDataDirLock::acquire(data_directory)
-        .map_err(LockedRegtestRecoveryError::DataDirectory)?;
-
     let profile =
         crate::network_profile_limits::approved_profile_runtime_config_from_json(profile_json)
             .map_err(|error| LockedRegtestRecoveryError::ProfileConfig(
@@ -443,6 +440,11 @@ pub fn recover_locked_approved_regtest_chainstate(
         recovery_limits,
     )
     .map_err(LockedRegtestRecoveryError::ProfileConfig)?;
+
+    // Profile admission and independent trust-anchor comparison happen before
+    // locking or touching chainstate, as required by the data-dir lock contract.
+    let lock = crate::node_data_dir::NodeDataDirLock::acquire(data_directory)
+        .map_err(LockedRegtestRecoveryError::DataDirectory)?;
     let block_store = crate::block_store::BlockStore::open_existing(
         data_directory.join("blocks"),
     )
