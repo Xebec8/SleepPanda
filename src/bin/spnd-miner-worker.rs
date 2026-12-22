@@ -69,7 +69,10 @@ fn run() -> Result<(), String> {
         }
         MiningBatchOutcome::Cancelled { .. } => {
             Err("one-shot miner was unexpectedly cancelled".into())
-        }
+        },
+        MiningBatchOutcome::TimeBudgetReached { hashes_attempted } => Err(format!(
+            "one-shot miner reached an unexpected elapsed-time budget after {hashes_attempted} hashes"
+        )),
     }
 }
 
@@ -149,6 +152,11 @@ fn run_persistent(fast: bool) -> Result<(), String> {
             },
             MiningBatchOutcome::Cancelled { .. } => {
                 return Err("persistent miner job was unexpectedly cancelled".into())
+            },
+            MiningBatchOutcome::TimeBudgetReached { hashes_attempted } => {
+                return Err(format!(
+                    "persistent miner reached an unexpected elapsed-time budget after {hashes_attempted} hashes"
+                ))
             }
         };
         write_result_frame(&result)?;
