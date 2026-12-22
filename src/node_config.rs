@@ -486,7 +486,7 @@ mod tests {
 
     #[test]
     fn mining_elapsed_budget_maps_legacy_millis_setting_and_unlimited_default() {
-        assert_eq!(NodeConfig::default().mining_elapsed_budget(), None);
+        assert_eq!(NodeConfig::default().mining_cpu_budget(), None);
         let config = NodeConfig::from_args(["--max-mining-cpu-millis", "250"]).unwrap();
         assert_eq!(
             config.mining_elapsed_budget(),
