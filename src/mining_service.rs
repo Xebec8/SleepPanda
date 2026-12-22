@@ -31,6 +31,111 @@ pub enum MiningServiceError {
     Chainstate(NodeChainstateError<Infallible>),
     ReorganizationPlan(ReorganizationPlanError),
     ReorganizationBlocks(ReorganizationBlockError),
+    WorkSequenceExhausted,
+    WorkSequenceMismatch,
+}
+
+/// Node-owned monotonic counters for a single active mining-work stream.
+///
+/// Keep one instance alongside its registry. Persist or namespace job IDs
+/// across process restarts before accepting remote miner responses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MiningWorkSequence {
+    extra_nonce: u64,
+    job_id: u64,
+}
+
+impl MiningWorkSequence {
+    pub const fn new(first_job_id: u64, initial_extra_nonce: u64) -> Self {
+        Self {
+            extra_nonce: initial_extra_nonce,
+            job_id: first_job_id,
+        }
+    }
+
+    pub const fn current(&self) -> (u64, u64) {
+        (self.job_id, self.extra_nonce)
+    }
+
+    fn next(&self) -> Result<Self, MiningServiceError> {
+        Ok(Self {
+            job_id: self
+                .job_id
+                .checked_add(1)
+                .ok_or(MiningServiceError::WorkSequenceExhausted)?,
+            extra_nonce: self
+                .extra_nonce
+                .checked_add(1)
+                .ok_or(MiningServiceError::WorkSequenceExhausted)?,
+        })
+    }
+
+    /// Build and publish the first job in this sequence.
+    pub fn publish_initial(
+        &self,
+        chainstate: &NodeChainstate,
+        registry: &NodeWorkRegistry,
+        mempool: &Mempool,
+        payout_script: Vec<u8>,
+        max_transaction_bytes: usize,
+        timestamp: u64,
+        adjusted_time: u64,
+        max_attempts: u64,
+    ) -> Result<(MiningWork, Vec<Transaction>), MiningServiceError> {
+        let (work, transactions) = build_active_mempool_work_with_extra_nonce(
+            chainstate,
+            mempool,
+            payout_script,
+            self.extra_nonce,
+            max_transaction_bytes,
+            timestamp,
+            adjusted_time,
+            self.job_id,
+            max_attempts,
+        )?;
+        registry
+            .publish(work.clone())
+            .map_err(MiningServiceError::Registry)?;
+        Ok((work, transactions))
+    }
+
+    /// Consume a validated exhaustion report and publish the next coinbase
+    /// commitment/template. Sequence counters advance only after registry
+    /// replacement succeeds, so stale reports and build failures are retry-safe.
+    pub fn rollover_exhausted(
+        &mut self,
+        chainstate: &NodeChainstate,
+        registry: &NodeWorkRegistry,
+        mempool: &Mempool,
+        exhausted_job_id: u64,
+        attempts: u64,
+        payout_script: Vec<u8>,
+        max_transaction_bytes: usize,
+        timestamp: u64,
+        adjusted_time: u64,
+        max_attempts: u64,
+    ) -> Result<(MiningWork, Vec<Transaction>), MiningServiceError> {
+        if exhausted_job_id != self.job_id {
+            return Err(MiningServiceError::WorkSequenceMismatch);
+        }
+        let next = self.next()?;
+        let (work, transactions) = build_active_mempool_work_with_extra_nonce(
+            chainstate,
+            mempool,
+            payout_script,
+            next.extra_nonce,
+            max_transaction_bytes,
+            timestamp,
+            adjusted_time,
+            next.job_id,
+            max_attempts,
+        )?;
+        registry
+            .replace_exhausted(exhausted_job_id, attempts, work.clone())
+            .map_err(MiningServiceError::Registry)?;
+        *self = next;
+        Ok((work, transactions))
+    }
 }
 
 /// Outcome of accepting a fully validated miner candidate.
@@ -227,6 +332,33 @@ pub fn publish_active_mempool_work(
         .publish(work.clone())
         .map_err(MiningServiceError::Registry)?;
     Ok(work)
+}
+
+#[cfg(test)]
+mod work_sequence_tests {
+    use super::*;
+
+    #[test]
+    fn work_sequence_advances_both_counters_with_checked_arithmetic() {
+        let sequence = MiningWorkSequence::new(10, 20);
+        let next = sequence.next().unwrap();
+        assert_eq!(next.current(), (11, 21));
+    }
+
+    #[test]
+    fn work_sequence_refuses_job_id_or_extra_nonce_wraparound() {
+        let job_overflow = MiningWorkSequence::new(u64::MAX, 0);
+        assert!(matches!(
+            job_overflow.next(),
+            Err(MiningServiceError::WorkSequenceExhausted)
+        ));
+
+        let nonce_overflow = MiningWorkSequence::new(0, u64::MAX);
+        assert!(matches!(
+            nonce_overflow.next(),
+            Err(MiningServiceError::WorkSequenceExhausted)
+        ));
+    }
 }
 
 /// Accept a miner candidate and refresh the mempool after the block commits.
