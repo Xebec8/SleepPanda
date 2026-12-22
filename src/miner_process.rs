@@ -137,9 +137,6 @@ impl MinerProcessSupervisor {
             let millis = u64::try_from(budget.as_millis()).map_err(|_| {
                 io::Error::new(io::ErrorKind::InvalidInput, "CPU-time budget is too large")
             })?;
-            if millis == 0 {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, "CPU-time budget must be at least one millisecond"));
-            }
             command.arg("--max-cpu-ms").arg(millis.to_string());
         }
         let mut child = command
