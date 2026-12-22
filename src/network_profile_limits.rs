@@ -174,3 +174,92 @@ mod tests {
         assert_eq!(params.transaction_limits.max_encoded_bytes, 262_144);
     }
 }
+
+
+/// Failure to obtain resource ceilings from an approved profile envelope.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ApprovedProfileResourceLimitError {
+    Json(String),
+    Admission(String),
+    MissingOrInvalidField(&'static str),
+}
+
+/// Parse, admit, and extract resource ceilings from a production-approved
+/// profile. Draft profiles (including provisional Regtest) are rejected by
+/// the approval/fingerprint gate and cannot enter this runtime path.
+pub fn resource_limits_from_approved_profile_json(
+    input: &[u8],
+) -> Result<ProfileResourceLimits, ApprovedProfileResourceLimitError> {
+    use crate::network_profile_json::{
+        parse_strict_profile_json, validate_approved_profile_fingerprint, StrictJsonValue,
+    };
+
+    let profile = parse_strict_profile_json(input)
+        .map_err(|error| ApprovedProfileResourceLimitError::Json(error.to_string()))?;
+    validate_approved_profile_fingerprint(&profile)
+        .map_err(ApprovedProfileResourceLimitError::Admission)?;
+
+    fn member<'a>(value: &'a StrictJsonValue, key: &str) -> Option<&'a StrictJsonValue> {
+        match value {
+            StrictJsonValue::Object(entries) => entries.iter()
+                .find(|(candidate, _)| candidate == key)
+                .map(|(_, child)| child),
+            _ => None,
+        }
+    }
+
+    let resource_limits = member(
+        member(&profile, "consensus")
+            .ok_or(ApprovedProfileResourceLimitError::MissingOrInvalidField("consensus"))?,
+        "resource_limits",
+    ).ok_or(ApprovedProfileResourceLimitError::MissingOrInvalidField(
+        "consensus.resource_limits",
+    ))?;
+
+    fn read(value: &StrictJsonValue, key: &'static str) -> Result<u64, ApprovedProfileResourceLimitError> {
+        match member(value, key) {
+            Some(StrictJsonValue::U64(number)) => Ok(*number),
+            _ => Err(ApprovedProfileResourceLimitError::MissingOrInvalidField(key)),
+        }
+    }
+
+    let limits = ProfileResourceLimits {
+        max_block_bytes: read(resource_limits, "max_block_bytes")?,
+        max_transaction_bytes: read(resource_limits, "max_transaction_bytes")?,
+        max_transactions_per_block: read(resource_limits, "max_transactions_per_block")?,
+        max_inputs_per_transaction: read(resource_limits, "max_inputs_per_transaction")?,
+        max_outputs_per_transaction: read(resource_limits, "max_outputs_per_transaction")?,
+        max_coinbase_transaction_bytes: read(resource_limits, "max_coinbase_transaction_bytes")?,
+        max_locking_script_bytes: read(resource_limits, "max_locking_script_bytes")?,
+        max_unlocking_data_bytes: read(resource_limits, "max_unlocking_data_bytes")?,
+    };
+    limits.runtime_limits().map_err(|error| {
+        ApprovedProfileResourceLimitError::Admission(format!("invalid profile resource limits: {error:?}"))
+    })?;
+    Ok(limits)
+}
+
+
+#[cfg(test)]
+mod approved_profile_loading_tests {
+    use super::{resource_limits_from_approved_profile_json, ApprovedProfileResourceLimitError};
+
+    #[test]
+    fn production_resource_loader_rejects_the_regtest_draft() {
+        let draft = include_bytes!("../networks/regtest/profile-v2-draft.json");
+        let result = resource_limits_from_approved_profile_json(draft);
+        assert!(matches!(
+            result,
+            Err(ApprovedProfileResourceLimitError::Admission(message))
+                if message.contains("status must be approved")
+        ));
+    }
+
+    #[test]
+    fn malformed_profile_json_is_rejected_before_resource_extraction() {
+        assert!(matches!(
+            resource_limits_from_approved_profile_json(br#"{""#),
+            Err(ApprovedProfileResourceLimitError::Json(_))
+        ));
+    }
+}
