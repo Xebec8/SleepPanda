@@ -13,6 +13,7 @@ USAGE:
     spnd-node --help
     spnd-node --version
     spnd-node [--config PATH] [operational options] --check-config
+    spnd-node --check-profile PATH
 
 OPTIONS:
     --config PATH       Read operational settings from a key=value file
@@ -26,6 +27,7 @@ OPTIONS:
     --max-block-storage-bytes N Aggregate block storage byte ceiling
     --max-mining-cpu-millis N Mining CPU budget (not yet enforced)
     --check-config      Validate settings and exit without opening sockets
+    --check-profile PATH Admit an approved profile and report its resource ceilings
     -h, --help          Print this help
     --version           Print version
 
@@ -34,9 +36,11 @@ profile and safe chainstate recovery lifecycle are available.";
 
 fn run() -> Result<(), String> {
     let mut check_config = false;
+    let mut profile_path: Option<String> = None;
     let mut config_args = Vec::new();
+    let mut args = std::env::args().skip(1);
 
-    for arg in std::env::args().skip(1) {
+    while let Some(arg) = args.next() {
         match arg.as_str() {
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -47,10 +51,38 @@ fn run() -> Result<(), String> {
                 return Ok(());
             }
             "--check-config" => {
-                if check_config {
+                if let Some(path) = profile_path {
+        let profile_json = std::fs::read(&path)
+            .map_err(|error| format!("cannot read network profile {path:?}: {error}"))?;
+        let limits = sleeppanda_consensus::network_profile_limits::resource_limits_from_approved_profile_json(&profile_json)
+            .map_err(|error| format!("network profile rejected: {error:?}"))?;
+        println!("Approved network profile admitted.");
+        println!("  max block bytes: {}", limits.max_block_bytes);
+        println!("  max transaction bytes: {}", limits.max_transaction_bytes);
+        println!("  max transactions per block: {}", limits.max_transactions_per_block);
+        println!("  max inputs per transaction: {}", limits.max_inputs_per_transaction);
+        println!("  max outputs per transaction: {}", limits.max_outputs_per_transaction);
+        println!("  max coinbase transaction bytes: {}", limits.max_coinbase_transaction_bytes);
+        println!("  max locking script bytes: {}", limits.max_locking_script_bytes);
+        println!("  max unlocking data bytes: {}", limits.max_unlocking_data_bytes);
+        println!("No sockets opened; profile admission check only.");
+        return Ok(());
+    }
+
+    if check_config {
                     return Err("duplicate option: --check-config".into());
                 }
                 check_config = true;
+            }
+            "--check-profile" => {
+                if profile_path.is_some() {
+                    return Err("duplicate option: --check-profile".into());
+                }
+                let path = args.next().ok_or("--check-profile requires PATH")?;
+                if path.starts_with("--") {
+                    return Err("--check-profile requires a file path".into());
+                }
+                profile_path = Some(path);
             }
             _ => config_args.push(arg),
         }
