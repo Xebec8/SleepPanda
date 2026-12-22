@@ -323,7 +323,7 @@ impl MiningJob {
         max_attempts: u64,
         config: &crate::node_config::NodeConfig,
     ) -> Result<MiningBatchOutcome, E::Error> {
-        match config.mining_elapsed_budget() {
+        match config.mining_cpu_budget() {
             Some(budget) => self.scan_batch_with_cpu_budget(engine, max_attempts, budget),
             None => self.scan_batch(engine, max_attempts),
         }
