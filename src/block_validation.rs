@@ -9,7 +9,7 @@ use crate::block_index::{BlockIndexError, BranchBlockIndex, IndexedBlock};
 use crate::block_transaction_transition::{
     apply_validated_block_transactions_with_context, BlockTransactionTransitionError,
 };
-use crate::block_transactions::{validate_block_transactions, BlockTransactionError};
+use crate::block_transactions::{validate_block_transactions, validate_coinbase_extra_nonce_commitment, BlockTransactionError};
 use crate::difficulty::{expected_target_for_candidate_branch, BranchRetargetError};
 use crate::header::{BlockHeader, HeaderTargetError};
 use crate::merkle::{transaction_merkle_root, MerkleError};
@@ -100,6 +100,9 @@ pub fn validate_and_connect_block<E: PowEngine>(
     // invoking the proof-of-work engine. The transition layer repeats this
     // check at its own public boundary.
     validate_block_transactions(transactions).map_err(|error| {
+        BlockValidationError::BlockTransaction(BlockTransactionTransitionError::Structure(error))
+    })?;
+    validate_coinbase_extra_nonce_commitment(&transactions[0]).map_err(|error| {
         BlockValidationError::BlockTransaction(BlockTransactionTransitionError::Structure(error))
     })?;
     let parent = index
@@ -484,10 +487,10 @@ mod tests {
                 unlocking_data: vec![],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput {
-                value: 500_000_000,
-                locking_script: vec![0x51],
-            }],
+            outputs: vec![
+                TxOutput { value: 500_000_000, locking_script: vec![0x51] },
+                TxOutput { value: 0, locking_script: [vec![0x6a, 0x18], b"SPND/CBExtra/v1\\0".to_vec(), 0u64.to_le_bytes().to_vec()].concat() },
+            ],
             lock_time: 0,
         }
     }
