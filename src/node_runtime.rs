@@ -221,6 +221,7 @@ pub enum NodeRuntimeError {
     MiningCoordinator(crate::miner::MiningCoordinatorError),
     MinerProcess(std::io::Error),
     WorkProtocol(crate::work_protocol::ProtocolError),
+    MinerTimeBudgetReached { job_id: u64, attempts: u64 },
 }
 
 /// Temporary validation-work reservation held while an inbound block batch is
@@ -616,6 +617,7 @@ pub struct NodeNetworkPollReport {
 pub enum ExternalMinerPoll {
     Running,
     WorkerFailed(String),
+    TimeBudgetReached { job_id: u64, attempts: u64 },
     Exhausted,
     Accepted(AcceptedMinerBlock, Vec<[u8; 32]>),
 }
@@ -906,6 +908,20 @@ impl<E: PowEngine> NodeRuntime<E> {
             .start_persistent(executable, work_frame, full_memory)
     }
 
+    /// Start a persistent worker using the node's configured elapsed wall-clock
+    /// budget. This does not enforce operating-system CPU time.
+    pub fn start_external_miner_persistent_with_config(
+        &mut self,
+        executable: &Path,
+        work_frame: &[u8],
+        full_memory: bool,
+        config: &crate::node_config::NodeConfig,
+    ) -> std::io::Result<()> {
+        self.external_miner.start_persistent_with_elapsed_budget(
+            executable, work_frame, full_memory, config.mining_elapsed_budget(),
+        )
+    }
+
     /// Submit a later node-published work frame to the persistent worker.
     /// The caller must publish the corresponding registry snapshot first so
     /// any result is checked against the currently active job.
@@ -925,9 +941,13 @@ impl<E: PowEngine> NodeRuntime<E> {
                 Ok(ExternalMinerPoll::WorkerFailed(error))
             }
             crate::miner_process::WorkerPoll::Result(frame) => {
-                match self.accept_miner_worker_result_frame(&frame, adjusted_time)? {
-                    Some((accepted, dropped)) => Ok(ExternalMinerPoll::Accepted(accepted, dropped)),
-                    None => Ok(ExternalMinerPoll::Exhausted),
+                match self.accept_miner_worker_result_frame(&frame, adjusted_time) {
+                    Ok(Some((accepted, dropped))) => Ok(ExternalMinerPoll::Accepted(accepted, dropped)),
+                    Ok(None) => Ok(ExternalMinerPoll::Exhausted),
+                    Err(NodeRuntimeError::MinerTimeBudgetReached { job_id, attempts }) => {
+                        Ok(ExternalMinerPoll::TimeBudgetReached { job_id, attempts })
+                    }
+                    Err(error) => Err(error),
                 }
             }
         }
@@ -1188,6 +1208,20 @@ impl<E: PowEngine> NodeRuntime<E> {
                 }
                 self.last_miner_exhaustion = Some((job_id, attempts));
                 Ok(None)
+            }
+            crate::work_protocol::WorkerResult::TimeBudgetReached { job_id, attempts } => {
+                let active = self.mining_registry.active_work().map_err(|error| {
+                    NodeRuntimeError::Mining(MiningServiceError::Registry(error))
+                })?;
+                let available = u128::from(u64::MAX) - u128::from(active.header.nonce) + 1;
+                if active.job_id != job_id || attempts == 0
+                    || u128::from(attempts) > u128::from(active.max_attempts).min(available)
+                {
+                    return Err(NodeRuntimeError::Mining(MiningServiceError::Registry(
+                        crate::work_registry::WorkRegistryError::InvalidExhaustionReport,
+                    )));
+                }
+                Err(NodeRuntimeError::MinerTimeBudgetReached { job_id, attempts })
             }
         }
     }
