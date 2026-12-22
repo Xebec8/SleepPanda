@@ -56,6 +56,8 @@ pub struct NodeChainstateConfig {
 pub enum NodeChainstateProfileConfigError {
     Profile(crate::network_profile_limits::ApprovedProfileResourceLimitError),
     Runtime(ProfileResourceLimitError),
+    NetworkIdMismatch,
+    GenesisBlockHashMismatch,
 }
 
 impl NodeChainstateConfig {
@@ -66,11 +68,19 @@ impl NodeChainstateConfig {
         &mut self,
         profile_json: &[u8],
     ) -> Result<(), NodeChainstateProfileConfigError> {
-        let limits = crate::network_profile_limits::resource_limits_from_approved_profile_json(
+        let profile = crate::network_profile_limits::approved_profile_runtime_config_from_json(
             profile_json,
         )
         .map_err(NodeChainstateProfileConfigError::Profile)?;
-        self.apply_profile_resource_limits(limits)
+
+        if self.network_id != profile.network_id {
+            return Err(NodeChainstateProfileConfigError::NetworkIdMismatch);
+        }
+        if self.genesis_block_hash != profile.genesis_block_hash {
+            return Err(NodeChainstateProfileConfigError::GenesisBlockHashMismatch);
+        }
+
+        self.apply_profile_resource_limits(profile.resource_limits)
             .map_err(NodeChainstateProfileConfigError::Runtime)
     }
 
