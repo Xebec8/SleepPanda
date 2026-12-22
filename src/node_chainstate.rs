@@ -320,9 +320,8 @@ impl NodeChainstate {
         trusted_pre_genesis_utxos: &UtxoSet,
         engine: &P,
         adjusted_time: u64,
-        timestamp_params: ProfileTimestampParams,
-        mut validate_genesis: G,
-        ) -> Result<Self, NodeChainstateError<RecoveryConsensusError<E>>>
+        validate_genesis: G,
+    ) -> Result<Self, NodeChainstateError<RecoveryConsensusError<E>>>
     where
         P: PowEngine,
         G: FnMut(
@@ -331,9 +330,13 @@ impl NodeChainstate {
             &[Transaction],
             &mut UtxoSet,
         ) -> Result<(IndexedBlock, BlockUndo), E>,
-        {
+    {
         Self::recover_with_consensus_and_timestamp_params(
-            block_store, journal_path, config, trusted_pre_genesis_utxos, engine,
+            block_store,
+            journal_path,
+            config,
+            trusted_pre_genesis_utxos,
+            engine,
             adjusted_time,
             ProfileTimestampParams {
                 median_time_past_window_blocks: crate::timestamp::MEDIAN_TIME_PAST_WINDOW,
