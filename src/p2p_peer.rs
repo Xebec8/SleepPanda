@@ -325,3 +325,60 @@ mod tests {
         assert_eq!(peer.record_written(1), Err(PeerConnectionError::Closed));
     }
 }
+
+
+/// Profile-bound constructor for peer protocol state. The network identity is
+/// admitted once from the complete approved profile and cannot be selected by
+/// individual inbound/outbound connection call sites.
+pub struct ProfilePeerConnectionFactory {
+    network_id: [u8; crate::signing::NETWORK_ID_LENGTH],
+    session_config: PeerSessionConfig,
+    max_queued_bytes: usize,
+}
+
+#[derive(Debug)]
+pub enum ProfilePeerConnectionFactoryError {
+    Profile(crate::network_profile_limits::ApprovedProfileResourceLimitError),
+    Connection(PeerConnectionError),
+}
+
+impl ProfilePeerConnectionFactory {
+    /// Admit the profile before constructing any peer connections. Draft or
+    /// fingerprint-invalid profiles are rejected by the shared admission path.
+    pub fn from_approved_profile_json(
+        profile_json: &[u8],
+        session_config: PeerSessionConfig,
+        max_queued_bytes: usize,
+    ) -> Result<Self, ProfilePeerConnectionFactoryError> {
+        let profile =
+            crate::network_profile_limits::approved_profile_runtime_config_from_json(profile_json)
+                .map_err(ProfilePeerConnectionFactoryError::Profile)?;
+        Ok(Self {
+            network_id: profile.network_id,
+            session_config,
+            max_queued_bytes,
+        })
+    }
+
+    /// Create an inbound or outbound peer with the same admitted network ID.
+    /// Direction is a transport concern; both sides must use identical
+    /// handshake identity and framing policy.
+    pub fn create(
+        &self,
+        local_nonce: u64,
+    ) -> Result<PeerConnection, ProfilePeerConnectionFactoryError> {
+        PeerConnection::new(
+            self.session_config,
+            PeerHandshakeConfig {
+                network_id: self.network_id,
+                local_nonce,
+            },
+            self.max_queued_bytes,
+        )
+        .map_err(ProfilePeerConnectionFactoryError::Connection)
+    }
+
+    pub fn network_id(&self) -> [u8; crate::signing::NETWORK_ID_LENGTH] {
+        self.network_id
+    }
+}
