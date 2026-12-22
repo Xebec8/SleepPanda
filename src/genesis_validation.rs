@@ -156,12 +156,12 @@ pub enum ApprovedRegtestChainstateRecoveryError {
 /// an empty pre-genesis UTXO set, and the exact checked-in Regtest genesis
 /// validator. This intentionally cannot be used for other networks.
 pub fn recover_approved_regtest_chainstate(
-    block_store: BlockStore,
+    block_store: crate::block_store::BlockStore,
     journal_path: impl AsRef<std::path::Path>,
-    config: NodeChainstateConfig,
+    config: crate::node_chainstate::NodeChainstateConfig,
     profile_json: &[u8],
     adjusted_time: u64,
-) -> Result<NodeChainstate, ApprovedRegtestChainstateRecoveryError> {
+) -> Result<crate::node_chainstate::NodeChainstate, ApprovedRegtestChainstateRecoveryError> {
     let profile =
         crate::network_profile_limits::approved_profile_runtime_config_from_json(profile_json)
             .map_err(ApprovedRegtestChainstateRecoveryError::Profile)?;
@@ -172,7 +172,7 @@ pub fn recover_approved_regtest_chainstate(
     let engine = crate::randomx::RandomXEngine::new(&genesis_key)
         .map_err(ApprovedRegtestChainstateRecoveryError::RandomX)?;
 
-    NodeChainstate::recover_with_approved_profile_consensus(
+    crate::node_chainstate::NodeChainstate::recover_with_approved_profile_consensus(
         block_store,
         journal_path,
         config,
