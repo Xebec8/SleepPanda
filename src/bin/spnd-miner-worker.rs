@@ -26,7 +26,7 @@ fn run() -> Result<(), String> {
     let fast = args.iter().any(|arg| arg == "--fast");
     let cpu_budget = parse_cpu_budget(&args)?;
     if args.iter().any(|arg| arg == "--persistent") {
-        return run_persistent(fast, elapsed_budget);
+        return run_persistent(fast, cpu_budget);
     }
 
     let mut frame = Vec::new();
@@ -47,7 +47,7 @@ fn run() -> Result<(), String> {
     }
     .map_err(|error| format!("RandomX initialization failed: {error:?}"))?;
 
-    match scan_work(&engine, &work, elapsed_budget)? {
+    match scan_work(&engine, &work, cpu_budget)? {
         MiningBatchOutcome::Found(MinedHeader { header, digest, .. }) => {
             let result = WorkerResult::Candidate(CandidateBlock {
                 job_id: work.job_id,
@@ -104,7 +104,7 @@ fn read_stream_frame<R: Read>(input: &mut R) -> Result<Option<Vec<u8>>, String> 
 
 /// Persistent mode accepts successive bounded jobs until stdin reaches EOF.
 /// The RandomX dataset is reused only while the exact key remains unchanged.
-fn run_persistent(fast: bool, elapsed_budget: Option<Duration>) -> Result<(), String> {
+fn run_persistent(fast: bool, cpu_budget: Option<Duration>) -> Result<(), String> {
     let stdin = io::stdin();
     let mut input = stdin.lock();
     let mut cached_engine: Option<(Vec<u8>, RandomXEngine)> = None;
@@ -125,7 +125,7 @@ fn run_persistent(fast: bool, elapsed_budget: Option<Duration>) -> Result<(), St
         }
 
         let (_, engine) = cached_engine.as_ref().expect("engine initialized above");
-        let result = match scan_work(engine, &work, elapsed_budget)? {
+        let result = match scan_work(engine, &work, cpu_budget)? {
             MiningBatchOutcome::Found(MinedHeader { header, digest, .. }) => {
                 WorkerResult::Candidate(CandidateBlock {
                     job_id: work.job_id,
