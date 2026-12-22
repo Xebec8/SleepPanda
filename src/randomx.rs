@@ -239,8 +239,9 @@ mod tests {
         let genesis_input = genesis_header.serialize();
         assert_eq!(genesis_input.len(), 116);
         assert_eq!(
-            genesis_input,
+            genesis_input.as_slice(),
             decode_hex("0100000000000000000000000000000000000000000000000000000000000000000000008250667ee4386f8fdab1c4aeb2042bcae03a76834c5fc51d858b6a812a5aed3e82ec366b00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000")
+                .as_slice()
         );
         let genesis_digest = engine.try_hash(&genesis_key, &genesis_input).unwrap();
         assert_eq!(
