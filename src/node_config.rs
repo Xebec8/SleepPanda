@@ -396,7 +396,7 @@ impl NodeConfig {
     /// The legacy field/CLI name says "CPU", but the current miner measures
     /// wall-clock elapsed time between hashes, not thread CPU time. The
     /// unlimited default maps to None.
-    pub fn mining_elapsed_budget(&self) -> Option<Duration> {
+    pub fn mining_cpu_budget(&self) -> Option<Duration> {
         if self.max_mining_cpu_millis == usize::MAX {
             None
         } else {
