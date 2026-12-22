@@ -151,9 +151,14 @@ pub fn validate_profile_field_order(value: &StrictJsonValue) -> Result<(), Strin
         match value {
             StrictJsonValue::Object(entries) => {
                 if let Some(keys) = expected(name) {
-                    let actual: Vec<&str> = entries.iter().map(|(key, _)| key.as_str()).collect();
+                    let actual: Vec<&str> = entries.iter().map(|(key, _)| key.as_str())
+                        .filter(|key| !(name == "genesis_header" && *key == "target"))
+                        .collect();
                     if actual != keys {
                         return Err(format!("{path}: canonical keys/order mismatch; expected {keys:?}, got {actual:?}"));
+                    }
+                    if name == "genesis_header" && entries.iter().filter(|(key, _)| key == "target").count() > 1 {
+                        return Err(format!("{path}: duplicate derived target field"));
                     }
                     for (key, child) in entries {
                         walk(child, key, &format!("{path}.{key}"))?;
