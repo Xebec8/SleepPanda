@@ -20,7 +20,7 @@ use crate::block_recovery::{
 };
 use crate::block_store::{BlockStore, BlockStoreRecoveryLimits};
 use crate::block_validation::{
-    validate_and_connect_block, validate_store_and_commit_block_with_timestamp_params, BlockValidationError,
+    validate_and_connect_block_with_timestamp_params, validate_store_and_commit_block_with_timestamp_params, BlockValidationError,
     BlockValidationParams, ConnectedBlock,
 };
 use crate::header::BlockHeader;
@@ -297,7 +297,7 @@ impl NodeChainstate {
                         .map_err(RecoveryConsensusError::Genesis);
                 }
 
-                let connected = validate_and_connect_block(
+                let connected = validate_and_connect_block_with_timestamp_params(
                     engine,
                     index,
                     staged_utxos,
@@ -306,6 +306,8 @@ impl NodeChainstate {
                     &config.validation,
                     adjusted_time,
                     &config.network_id,
+                crate::timestamp::MEDIAN_TIME_PAST_WINDOW,
+                crate::timestamp::MAX_FUTURE_BLOCK_TIME_SECONDS,
                 )
                 .map_err(RecoveryConsensusError::Block)?;
 
@@ -480,7 +482,7 @@ impl NodeChainstate {
                             .map_err(ReorganizationBlockError::TransactionDecode)
                     })
                     .collect::<Result<Vec<_>, _>>()?;
-                let connected = validate_and_connect_block(
+                let connected = validate_and_connect_block_with_timestamp_params(
                     engine,
                     &self.index,
                     branch_utxos,
@@ -489,6 +491,8 @@ impl NodeChainstate {
                     &self.config.validation,
                     adjusted_time,
                     &self.config.network_id,
+                self.timestamp_params.median_time_past_window_blocks,
+                self.timestamp_params.future_time_allowance_seconds,
                 )
                 .map_err(ReorganizationBlockError::Validation)?;
                 let indexed_parent = self
@@ -525,7 +529,7 @@ impl NodeChainstate {
         .map_err(NodeChainstateError::SideBranchStage)?;
 
         let mut candidate_utxos = staged.utxos;
-        let connected = validate_and_connect_block(
+        let connected = validate_and_connect_block_with_timestamp_params(
             engine,
             &self.index,
             &mut candidate_utxos,
@@ -534,6 +538,8 @@ impl NodeChainstate {
             &self.config.validation,
             adjusted_time,
             &self.config.network_id,
+        self.timestamp_params.median_time_past_window_blocks,
+        self.timestamp_params.future_time_allowance_seconds,
         )
         .map_err(|error| {
             NodeChainstateError::SideBranchStage(ReorganizationStageError::Connect(
@@ -661,7 +667,7 @@ impl NodeChainstate {
                             .map_err(ReorganizationBlockError::TransactionDecode)
                     })
                     .collect::<Result<Vec<_>, _>>()?;
-                let connected = validate_and_connect_block(
+                let connected = validate_and_connect_block_with_timestamp_params(
                     engine,
                     branch_index,
                     staged_utxos,
@@ -670,6 +676,8 @@ impl NodeChainstate {
                     &self.config.validation,
                     adjusted_time,
                     &self.config.network_id,
+                self.timestamp_params.median_time_past_window_blocks,
+                self.timestamp_params.future_time_allowance_seconds,
                 )
                 .map_err(ReorganizationBlockError::Validation)?;
                 let parent = branch_index
