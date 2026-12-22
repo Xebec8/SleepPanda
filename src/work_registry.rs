@@ -383,7 +383,10 @@ mod tests {
         assert_eq!(active.job_id, 8);
         assert_eq!(active.header.nonce, 52);
         assert_eq!(active.max_attempts, 2);
-        assert_eq!(active.header.transaction_merkle_root, original.header.transaction_merkle_root);
+        assert_eq!(
+            active.header.transaction_merkle_root,
+            original.header.transaction_merkle_root
+        );
         assert_eq!(registry.validate_exhausted(8, 2), Ok(()));
     }
 
@@ -394,13 +397,27 @@ mod tests {
         let mut next = work(8);
         next.header.nonce = 51;
         next.max_attempts = 3;
-        assert_eq!(registry.replace_partial(7, 0, next.clone()), Err(WorkRegistryError::InvalidExhaustionReport));
-        assert_eq!(registry.replace_partial(7, 4, next.clone()), Err(WorkRegistryError::InvalidExhaustionReport));
-        assert_eq!(registry.replace_partial(6, 1, next.clone()), Err(WorkRegistryError::Candidate(CandidateValidationError::StaleJob)));
+        assert_eq!(
+            registry.replace_partial(7, 0, next.clone()),
+            Err(WorkRegistryError::InvalidExhaustionReport)
+        );
+        assert_eq!(
+            registry.replace_partial(7, 4, next.clone()),
+            Err(WorkRegistryError::InvalidExhaustionReport)
+        );
+        assert_eq!(
+            registry.replace_partial(6, 1, next.clone()),
+            Err(WorkRegistryError::Candidate(
+                CandidateValidationError::StaleJob
+            ))
+        );
         next.header.nonce = 52;
         next.max_attempts = 2;
         next.pow_limit = [0; 32];
-        assert_eq!(registry.replace_partial(7, 2, next), Err(WorkRegistryError::InvalidExhaustionReport));
+        assert_eq!(
+            registry.replace_partial(7, 2, next),
+            Err(WorkRegistryError::InvalidExhaustionReport)
+        );
         assert_eq!(registry.active_work().unwrap().job_id, 7);
     }
 
