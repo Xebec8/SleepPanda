@@ -39,6 +39,16 @@ class CanonicalNetworkProfileTests(unittest.TestCase):
         self.assertNotIn(b'"profile_fingerprint"', encoded)
         self.assertNotIn(b'"target":', encoded)
 
+    def test_network_specific_target_policy_is_frozen(self):
+        self.profile["consensus"]["proof_of_work"]["target_policy"] = "benchmark-60s-v1"
+        with self.assertRaisesRegex(ValueError, "regtest target_policy"):
+            validate_profile(self.profile, True)
+
+    def test_single_transaction_merkle_root_must_equal_genesis_txid(self):
+        self.profile["genesis_header"]["merkle_root"] = "00" * 32
+        with self.assertRaisesRegex(ValueError, "single-transaction genesis Merkle root"):
+            validate_profile(self.profile, True)
+
     def test_genesis_target_must_match_authoritative_initial_target(self):
         self.profile["genesis_header"]["target"] = "00" * 32
         with self.assertRaisesRegex(ValueError, "derived genesis_header.target"):
