@@ -3243,7 +3243,7 @@ mod miner_rollover_time_tests {
             )
             .unwrap(),
             crate::p2p_handshake::PeerHandshakeConfig {
-                network_id: *b"SPND",
+                network_id: *b"SleepPandaNetID!",
                 local_nonce: 88,
             },
             1024,
@@ -3423,7 +3423,7 @@ mod miner_rollover_time_tests {
                     )
                     .unwrap(),
                     crate::p2p_handshake::PeerHandshakeConfig {
-                        network_id: *b"SPND",
+                        network_id: *b"SleepPandaNetID!",
                         local_nonce: 89,
                     },
                     1024,
