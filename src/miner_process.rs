@@ -115,16 +115,16 @@ impl MinerProcessSupervisor {
         work_frame: &[u8],
         full_memory: bool,
     ) -> io::Result<()> {
-        self.start_persistent_with_elapsed_budget(executable, work_frame, full_memory, None)
+        self.start_persistent_with_cpu_budget(executable, work_frame, full_memory, None)
     }
 
     /// Start a persistent worker with an optional process CPU-time batch budget.
-    pub fn start_persistent_with_elapsed_budget(
+    pub fn start_persistent_with_cpu_budget(
         &mut self,
         executable: &Path,
         work_frame: &[u8],
         full_memory: bool,
-        elapsed_budget: Option<std::time::Duration>,
+        cpu_budget: Option<std::time::Duration>,
     ) -> io::Result<()> {
         self.cancel()?;
         validate_work_frame(work_frame)?;
@@ -133,7 +133,7 @@ impl MinerProcessSupervisor {
         if full_memory {
             command.arg("--fast");
         }
-        if let Some(budget) = elapsed_budget {
+        if let Some(budget) = cpu_budget {
             let millis = u64::try_from(budget.as_millis()).map_err(|_| {
                 io::Error::new(io::ErrorKind::InvalidInput, "CPU-time budget is too large")
             })?;
