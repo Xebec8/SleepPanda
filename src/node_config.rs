@@ -391,6 +391,19 @@ impl NodeConfig {
         )
     }
 
+    /// Return the configured per-batch mining elapsed-time budget.
+    ///
+    /// The legacy field/CLI name says "CPU", but the current miner measures
+    /// wall-clock elapsed time between hashes, not thread CPU time. The
+    /// unlimited default maps to None.
+    pub fn mining_elapsed_budget(&self) -> Option<Duration> {
+        if self.max_mining_cpu_millis == usize::MAX {
+            None
+        } else {
+            Some(Duration::from_millis(self.max_mining_cpu_millis as u64))
+        }
+    }
+
     /// Build the shared process-wide ledger from configured aggregate ceilings.
     /// max_peers supplies the peer-connection ceiling.
     pub fn resource_budget(&self) -> NodeResourceBudget {
@@ -469,6 +482,16 @@ mod tests {
             block_storage_bytes: 8192,
             mining_cpu_millis: 500,
         });
+    }
+
+    #[test]
+    fn mining_elapsed_budget_maps_legacy_millis_setting_and_unlimited_default() {
+        assert_eq!(NodeConfig::default().mining_elapsed_budget(), None);
+        let config = NodeConfig::from_args(["--max-mining-cpu-millis", "250"]).unwrap();
+        assert_eq!(
+            config.mining_elapsed_budget(),
+            Some(Duration::from_millis(250))
+        );
     }
 
     #[test]
