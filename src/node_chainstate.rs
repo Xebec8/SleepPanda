@@ -941,10 +941,19 @@ mod tests {
                 unlocking_data: vec![],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput {
-                value: 500_000_000,
-                locking_script: vec![0x51],
-            }],
+            outputs: vec![
+                TxOutput {
+                    value: 500_000_000,
+                    locking_script: vec![0x51],
+                },
+                TxOutput {
+                    value: 0,
+                    locking_script: vec![
+                        0x6a, 0x18, 0x53, 0x50, 0x4e, 0x44, 0x2f, 0x43, 0x42, 0x45, 0x78,
+                        0x74, 0x72, 0x61, 0x2f, 0x76, 0x31, 0x00, 0, 0, 0, 0, 0, 0, 0, 0,
+                    ],
+                },
+            ],
             lock_time: 0,
         };
         let txid = transaction_id(&coinbase, validation().transaction_limits).unwrap();
@@ -1082,10 +1091,19 @@ mod tests {
                 unlocking_data: vec![],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput {
-                value: 500_000_000,
-                locking_script: vec![0x51],
-            }],
+            outputs: vec![
+                TxOutput {
+                    value: 500_000_000,
+                    locking_script: vec![0x51],
+                },
+                TxOutput {
+                    value: 0,
+                    locking_script: vec![
+                        0x6a, 0x18, 0x53, 0x50, 0x4e, 0x44, 0x2f, 0x43, 0x42, 0x45, 0x78,
+                        0x74, 0x72, 0x61, 0x2f, 0x76, 0x31, 0x00, 0, 0, 0, 0, 0, 0, 0, 0,
+                    ],
+                },
+            ],
             lock_time: 0,
         };
         let txid = transaction_id(&coinbase, validation().transaction_limits).unwrap();
@@ -1190,10 +1208,19 @@ mod tests {
                 unlocking_data: vec![],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput {
-                value: 500_000_000,
-                locking_script: vec![0x51],
-            }],
+            outputs: vec![
+                TxOutput {
+                    value: 500_000_000,
+                    locking_script: vec![0x51],
+                },
+                TxOutput {
+                    value: 0,
+                    locking_script: vec![
+                        0x6a, 0x18, 0x53, 0x50, 0x4e, 0x44, 0x2f, 0x43, 0x42, 0x45, 0x78,
+                        0x74, 0x72, 0x61, 0x2f, 0x76, 0x31, 0x00, 0, 0, 0, 0, 0, 0, 0, 0,
+                    ],
+                },
+            ],
             lock_time: 0,
         };
         let txid = transaction_id(&coinbase, validation().transaction_limits).unwrap();
@@ -1391,10 +1418,19 @@ mod tests {
                 unlocking_data: vec![],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput {
-                value: 500_000_000,
-                locking_script: vec![0x51],
-            }],
+            outputs: vec![
+                TxOutput {
+                    value: 500_000_000,
+                    locking_script: vec![0x51],
+                },
+                TxOutput {
+                    value: 0,
+                    locking_script: vec![
+                        0x6a, 0x18, 0x53, 0x50, 0x4e, 0x44, 0x2f, 0x43, 0x42, 0x45, 0x78,
+                        0x74, 0x72, 0x61, 0x2f, 0x76, 0x31, 0x00, 0, 0, 0, 0, 0, 0, 0, 0,
+                    ],
+                },
+            ],
             lock_time: 0,
         };
         let txid = transaction_id(&coinbase, validation().transaction_limits).unwrap();
@@ -3611,10 +3647,19 @@ mod tests {
                 unlocking_data: vec![],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput {
-                value: 500_000_000,
-                locking_script: vec![0x51],
-            }],
+            outputs: vec![
+                TxOutput {
+                    value: 500_000_000,
+                    locking_script: vec![0x51],
+                },
+                TxOutput {
+                    value: 0,
+                    locking_script: vec![
+                        0x6a, 0x18, 0x53, 0x50, 0x4e, 0x44, 0x2f, 0x43, 0x42, 0x45, 0x78,
+                        0x74, 0x72, 0x61, 0x2f, 0x76, 0x31, 0x00, 0, 0, 0, 0, 0, 0, 0, 0,
+                    ],
+                },
+            ],
             lock_time,
         };
 
@@ -4022,10 +4067,19 @@ mod tests {
                 unlocking_data: vec![],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput {
-                value: 500_000_000,
-                locking_script: vec![0x51],
-            }],
+            outputs: vec![
+                TxOutput {
+                    value: 500_000_000,
+                    locking_script: vec![0x51],
+                },
+                TxOutput {
+                    value: 0,
+                    locking_script: vec![
+                        0x6a, 0x18, 0x53, 0x50, 0x4e, 0x44, 0x2f, 0x43, 0x42, 0x45, 0x78,
+                        0x74, 0x72, 0x61, 0x2f, 0x76, 0x31, 0x00, 0, 0, 0, 0, 0, 0, 0, 0,
+                    ],
+                },
+            ],
             lock_time,
         };
         let header = |parent, tx: &Transaction, timestamp, nonce| BlockHeader {
@@ -4107,10 +4161,19 @@ mod tests {
                 unlocking_data: vec![],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput {
-                value: 500_000_000,
-                locking_script: vec![0x51],
-            }],
+            outputs: vec![
+                TxOutput {
+                    value: 500_000_000,
+                    locking_script: vec![0x51],
+                },
+                TxOutput {
+                    value: 0,
+                    locking_script: vec![
+                        0x6a, 0x18, 0x53, 0x50, 0x4e, 0x44, 0x2f, 0x43, 0x42, 0x45, 0x78,
+                        0x74, 0x72, 0x61, 0x2f, 0x76, 0x31, 0x00, 0, 0, 0, 0, 0, 0, 0, 0,
+                    ],
+                },
+            ],
             lock_time: 9,
         };
         let invalid_header = BlockHeader {
@@ -4167,10 +4230,19 @@ mod tests {
                 unlocking_data: vec![],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput {
-                value: 500_000_000,
-                locking_script: vec![0x51],
-            }],
+            outputs: vec![
+                TxOutput {
+                    value: 500_000_000,
+                    locking_script: vec![0x51],
+                },
+                TxOutput {
+                    value: 0,
+                    locking_script: vec![
+                        0x6a, 0x18, 0x53, 0x50, 0x4e, 0x44, 0x2f, 0x43, 0x42, 0x45, 0x78,
+                        0x74, 0x72, 0x61, 0x2f, 0x76, 0x31, 0x00, 0, 0, 0, 0, 0, 0, 0, 0,
+                    ],
+                },
+            ],
             lock_time,
         };
         let make_header = |parent, coinbase: &Transaction, timestamp, nonce| BlockHeader {
@@ -4410,10 +4482,19 @@ mod tests {
                 unlocking_data: vec![],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput {
-                value: 500_000_000,
-                locking_script: vec![0x51],
-            }],
+            outputs: vec![
+                TxOutput {
+                    value: 500_000_000,
+                    locking_script: vec![0x51],
+                },
+                TxOutput {
+                    value: 0,
+                    locking_script: vec![
+                        0x6a, 0x18, 0x53, 0x50, 0x4e, 0x44, 0x2f, 0x43, 0x42, 0x45, 0x78,
+                        0x74, 0x72, 0x61, 0x2f, 0x76, 0x31, 0x00, 0, 0, 0, 0, 0, 0, 0, 0,
+                    ],
+                },
+            ],
             lock_time: 0,
         };
         let coinbase_id = transaction_id(&coinbase, validation().transaction_limits).unwrap();
@@ -4842,10 +4923,19 @@ mod tests {
                 unlocking_data: vec![],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput {
-                value: 500_000_000,
-                locking_script: vec![0x51],
-            }],
+            outputs: vec![
+                TxOutput {
+                    value: 500_000_000,
+                    locking_script: vec![0x51],
+                },
+                TxOutput {
+                    value: 0,
+                    locking_script: vec![
+                        0x6a, 0x18, 0x53, 0x50, 0x4e, 0x44, 0x2f, 0x43, 0x42, 0x45, 0x78,
+                        0x74, 0x72, 0x61, 0x2f, 0x76, 0x31, 0x00, 0, 0, 0, 0, 0, 0, 0, 0,
+                    ],
+                },
+            ],
             lock_time,
         };
         let make_header =
