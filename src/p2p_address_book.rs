@@ -87,6 +87,47 @@ impl PeerAddressBook {
         Ok(book)
     }
 
+    /// Load a persisted address snapshot without allowing the file to exceed
+    /// the configured address capacity's maximum canonical encoding size.
+    pub fn load_from_path(
+        path: impl AsRef<std::path::Path>,
+        capacity: usize,
+        base_retry_delay: Duration,
+        max_retry_delay: Duration,
+        now: Instant,
+    ) -> std::io::Result<Self> {
+        use std::io::Read;
+
+        // Canonical SocketAddr text is at most 48 bytes; include one newline
+        // per row and a small header allowance. Read one extra byte to detect
+        // oversized files before parsing or allocating an unbounded string.
+        let maximum_bytes = capacity
+            .checked_mul(50)
+            .and_then(|bytes| bytes.checked_add(64))
+            .ok_or_else(|| std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "address-book capacity exceeds persistence size bounds",
+            ))?;
+        let file = std::fs::File::open(path)?;
+        let mut input = String::new();
+        file.take((maximum_bytes as u64).saturating_add(1))
+            .read_to_string(&mut input)?;
+        if input.len() > maximum_bytes {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "persisted address book exceeds configured capacity bound",
+            ));
+        }
+        Self::from_persisted_str(
+            &input,
+            capacity,
+            base_retry_delay,
+            max_retry_delay,
+            now,
+        )
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{error:?}")))
+    }
+
     /// Atomically publish the canonical address snapshot to a file.
     ///
     /// The temporary file is created beside the destination, flushed to disk,
@@ -263,6 +304,35 @@ mod tests {
         )
         .unwrap();
         assert_eq!(restored.to_persisted_string(), persisted);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn load_from_path_restores_snapshot_and_enforces_file_bound() {
+        let path = std::env::temp_dir().join(format!(
+            "sleep-panda-address-book-load-{}-{}.txt",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let now = Instant::now();
+        let mut book = PeerAddressBook::new(2, Duration::from_secs(1), Duration::from_secs(8)).unwrap();
+        book.insert(address(18444), now).unwrap();
+        book.persist_to_path(&path).unwrap();
+
+        let restored = PeerAddressBook::load_from_path(
+            &path, 2, Duration::from_secs(1), Duration::from_secs(8), now,
+        ).unwrap();
+        assert_eq!(restored.to_persisted_string(), book.to_persisted_string());
+
+        std::fs::write(&path, vec![b'x'; 165]).unwrap();
+        assert_eq!(
+            PeerAddressBook::load_from_path(&path, 2, Duration::from_secs(1), Duration::from_secs(8), now)
+                .unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
         std::fs::remove_file(path).unwrap();
     }
 
