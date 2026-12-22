@@ -17,29 +17,29 @@
     "header": {
       "version": 1,
       "serialized_length_bytes": 116,
-      "field_encoding": "116-byte header: version u32 LE; previous block ID raw 32 bytes; Merkle root raw 32 bytes; timestamp u64 LE; target uint256 BE; nonce u64 LE; no padding or trailing bytes",
-      "block_identifier": "32-byte RandomX proof-of-work digest of the exact serialized header; no second block-ID hash",
-      "pow_digest_byte_order": "Digest bytes remain in natural order; digest and target compare as unsigned big-endian integers"
+      "field_encoding": "header-fields-v1-le-target-be",
+      "block_identifier": "randomx-header-digest-v1",
+      "pow_digest_byte_order": "unsigned-big-endian-v1"
     },
     "proof_of_work": {
       "algorithm": "randomx-v2.0.1",
       "upstream_commit": "aaafe71322df6602c21a5c72937ac284724ae561",
-      "header_input": "Exact canonical serialized 116-byte header",
-      "genesis_key_derivation": "SHA256(ASCII \"SleepPanda/RandomX/genesis-key/v1\" || NUL || 16-byte signing_network_id); use all 32 digest bytes directly",
+      "header_input": "canonical-116-byte-header-v1",
+      "genesis_key_derivation": "sha256-network-signing-id-v1",
       "ordinary_key_schedule": {
         "epoch_length_blocks": 2048,
         "activation_lag_blocks": 64,
-        "key": "Raw 32-byte block identifier of the scheduled ancestor; no hashing or byte transformation",
-        "branch_selection": "Select scheduled ancestor on the candidate's exact parent branch",
-        "preactivation_key": "Use the network-specific genesis key before first ordinary key-schedule activation"
+        "key": "scheduled-ancestor-block-id-v1",
+        "branch_selection": "candidate-parent-branch-v1",
+        "preactivation_key": "genesis-derived-key-v1"
       },
-      "execution_modes": "Light mode and full-memory mode are permitted; both must produce byte-identical 32-byte digests for identical key/input pairs",
-      "failure_policy": "RandomX initialization or execution failure is a validation/operational error; reject and never substitute another algorithm",
-      "target_comparison": "Accept only when unsigned big-endian digest <= unsigned big-endian target",
+      "execution_modes": "light-full-byte-identical-v1",
+      "failure_policy": "validation-error-no-fallback-v1",
+      "target_comparison": "digest-le-target-unsigned-be-v1",
       "initial_target": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "network_pow_limit": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-      "target_policy": "Target must be nonzero, <= network PoW limit, and equal independently calculated expected target for candidate height and exact parent branch; Regtest uses max uint256 only",
-      "genesis_nonce_search": "Start at nonce 0; test ascending u64 values; select first digest <= target; never wrap; fail if exhausted"
+      "target_policy": "max-uint256-v1",
+      "genesis_nonce_search": "ascending-u64-first-match-no-wrap-v1"
     },
     "difficulty": {
       "retarget_interval_blocks": 2016,
@@ -48,47 +48,47 @@
       "clamp_min_seconds": 30240,
       "clamp_max_seconds": 483840,
       "first_retarget_height": 2016,
-      "sampled_parent_height": "At each retarget candidate height H divisible by 2016, sample its parent at height H-1; first retarget candidate H=2016 therefore samples parent height 2015",
-      "sampled_ancestor_height": "At each retarget boundary H, sample the ancestor at height H-2016; first retarget candidate H=2016 therefore samples ancestor height 0",
-      "arithmetic": "At candidate heights divisible by 2016, elapsed=sampled parent timestamp minus sampled ancestor timestamp; clamp elapsed to [30240,483840] seconds; new target=floor(previous target * clamped elapsed / 120960), capped at network PoW limit",
-      "zero_result": "A calculated zero target is invalid; reject rather than clamp upward",
-      "early_history": "No retarget before the first boundary at candidate height 2016; retain the prior target",
-      "missing_history": "Missing sampled parent or ancestor history at a required retarget boundary is invalid; reject the candidate",
-      "branch_selection": "Select both sampled endpoints and all intervening ancestry from the candidate's exact parent branch",
-      "sample_timestamp_order": "Every adjacent timestamp across the sampled branch span MUST be nondecreasing; reject a retarget sample containing any decrease"
+      "sampled_parent_height": "candidate-height-minus-one-v1",
+      "sampled_ancestor_height": "boundary-minus-interval-v1",
+      "arithmetic": "integer-floor-multiply-divide-v1",
+      "zero_result": "reject-v1",
+      "early_history": "no-early-retarget-v1",
+      "missing_history": "reject-missing-ancestor-v1",
+      "branch_selection": "candidate-parent-branch-v1",
+      "sample_timestamp_order": "adjacent-nondecreasing-v1"
     },
     "timestamps": {
       "median_time_past_window_blocks": 11,
-      "median_comparison": "Candidate timestamp MUST be strictly greater than the median of up to the 11 most recent ancestor timestamps, starting at the parent; use all available ancestors if fewer than 11",
+      "median_comparison": "candidate-strictly-greater-v1",
       "future_time_allowance_seconds": 7200,
-      "ancestry": "Walk backward from the candidate's exact parent branch; never use a height-only or competing-branch timestamp view"
+      "ancestry": "candidate-parent-branch-v1"
     },
     "transactions": {
-      "txid_domain": "SHA256(ASCII \"SleepPanda/TxId/v1\" || NUL || canonical unsigned transaction encoding); exclude unlocking-data lengths and bytes; store raw 32-byte digest in natural byte order",
-      "authid_domain": "SHA256(ASCII \"SleepPanda/AuthId/v1\" || NUL || canonical full transaction encoding including unlocking data); store raw 32-byte digest in natural byte order; not used for the block Merkle commitment",
-      "pubkey_hash_domain": "SHA256(ASCII \"SleepPanda/PubKeyHash/v1\" || NUL || raw 32-byte Ed25519 public key); store raw 32-byte digest in natural byte order",
-      "merkle_rule": "Block-order raw 32-byte TxId leaves, each transaction exactly once and no leaf prehash; parent=SHA256(ASCII \"SleepPanda/MerkleNode/v1\" || NUL || left32 || right32); duplicate final node on odd levels; one-leaf root is the unchanged TxId",
+      "txid_domain": "txid-domain-v1",
+      "authid_domain": "authid-domain-v1",
+      "pubkey_hash_domain": "pubkeyhash-domain-v1",
+      "merkle_rule": "merkle-node-domain-odd-duplicate-single-leaf-v1",
       "ordinary_version": 1,
       "lock_time": 0,
       "sequence": 4294967295,
-      "reserved_null_outpoint": "Coinbase-only outpoint: 32-byte zero previous TxId and output index 0xffffffff; ordinary transactions MUST NOT reference it",
-      "same_block_dependencies": "Process ordinary transactions sequentially after coinbase; may spend outputs of earlier ordinary transactions only; MUST NOT spend later transactions' outputs or any current-block coinbase output; use staged evolving UTXO view and commit atomically",
-      "duplicate_inputs": "Duplicate inputs and double spends are invalid",
-      "spend_template": "Exactly one Ed25519 authorization template: 48-byte locking script ASCII \"SPND/Ed25519/v1\" || NUL || raw 32-byte public key; unlocking data exactly one canonical 64-byte Ed25519 signature; strict Ed25519 verification; no script VM or alternate templates",
-      "signature_message": "Per input: ASCII \"SleepPanda/TxSig/v1\" || NUL || 16-byte locally selected signing network ID || tx version u32 LE || input count u32 LE and each input (raw prev TxId32, output index u32 LE, sequence u32 LE) || output count u32 LE and each output (value u64 LE, script length u32 LE, script bytes) || lock_time u32 LE || signed input index u32 LE || referenced previous output (value u64 LE, script length u32 LE, script bytes) from validated exact-branch UTXO state || sighash byte 0x01; unlocking data excluded",
-      "unknown_scripts": "Fail closed: any unsupported locking-script prefix, length, content, unlocking-data encoding, or script form is invalid; no general script VM or implicit fallback"
+      "reserved_null_outpoint": "coinbase-only-v1",
+      "same_block_dependencies": "earlier-transaction-outputs-only-v1",
+      "duplicate_inputs": "reject-v1",
+      "spend_template": "single-ed25519-v1",
+      "signature_message": "network-bound-sighash-all-v1",
+      "unknown_scripts": "fail-closed-v1"
     },
     "coinbase": {
       "position": 0,
       "input_count": 1,
-      "unlocking_data": "Empty (zero bytes)",
+      "unlocking_data": "empty-v1",
       "maturity_blocks": 100,
       "extra_nonce_output_index": 1,
       "extra_nonce_initial_value": 0,
-      "extra_nonce_script": "Exactly 26 bytes: 0x6a 0x18 || ASCII \"SPND/CBExtra/v1\" || NUL || unsigned u64 extra-nonce value LE; output index 1, value zero",
-      "utxo_accounting": "The zero-value extra-nonce commitment output at index 1 is unspendable and excluded from the UTXO set and spendable reward accounting",
-      "rollover": "Node-owned checked u64 extra-nonce increments only after header nonce-space exhaustion; retire old job, rebuild coinbase/TxId/Merkle root/header, assign strictly greater job ID, publish replacement; neither counter wraps; stop if both exhausted; restart may reset only after invalidating all prior jobs",
-      "genesis_exception": "Genesis coinbase is exempt from ordinary extra-nonce outputs: exactly one zero-value output with locking script 0x6a; version 1, one reserved-null-outpoint input, empty unlocking data, final sequence 0xffffffff, lock_time 0; it is the sole genesis transaction"
+      "extra_nonce_script": "op-return-spnd-cbextra-v1-u64le",
+      "utxo_accounting": "commitment-output-unspendable-excluded-v1",
+      "rollover": "checked-u64-after-header-nonce-exhaustion-retire-job-v1",
+      "genesis_exception": "single-zero-value-op-return-output-v1"
     },
     "issuance": {
       "atomic_units_per_coin": 100000000,
@@ -96,17 +96,17 @@
       "initial_tranche_atomic_units": 300000000000000,
       "later_subsidy_atomic_units": 100000000,
       "lifetime_cap_atomic_units": 2200000000000000,
-      "truncation": "At the 22,000,000 SPND lifetime cap, truncate the final block subsidy to the exact remaining issuance; issue no subsidy after the cap",
-      "genesis_issuance": "Genesis creates no spendable SPND and contributes zero to cumulative subsidy issuance; ordinary subsidy schedule begins at height 1",
+      "truncation": "remaining-cap-exact-v1",
+      "genesis_issuance": "zero-v1",
       "first_subsidy_height": 1,
-      "fees": "Fees are input value minus output value for valid ordinary transactions; they transfer existing value and do not increase cumulative subsidy issuance",
-      "reward_limit": "Sum of coinbase output values MUST NOT exceed branch-derived subsidy_for_next_block(cumulative_subsidy_issued_before_candidate) + fees_from_valid_ordinary_transactions; cumulative subsidy is derived from the validated parent branch"
+      "fees": "transferred-value-not-new-issuance-v1",
+      "reward_limit": "subsidy-plus-valid-fees-v1"
     },
     "fork_choice": {
-      "work_formula": "For target T as unsigned big-endian integer, per-block work=floor(2^256/(T+1))",
-      "cumulative_work": "Exact mathematical sum of per-block work from genesis through tip; use overflow-safe/arbitrary-precision arithmetic; never wrap or saturate",
-      "candidate_validity": "Only fully contextually validated blocks/chains contribute work or may be selected as candidates",
-      "equal_work_tiebreak": "Equal-work tips may use deterministic local tie-break such as lexicographic ordering of raw 32-byte block IDs; this is local selection policy, not validity, and peers cannot dictate it"
+      "work_formula": "target-derived-integer-work-v1",
+      "cumulative_work": "checked-exact-sum-no-wrap-v1",
+      "candidate_validity": "contextual-validity-required-v1",
+      "equal_work_tiebreak": "local-policy-non-consensus-v1"
     },
     "resource_limits": {
       "max_block_bytes": 1048576,
@@ -121,10 +121,10 @@
     },
     "activation": {
       "v1_activation": "genesis-v1",
-      "future_deployments": "No generic threshold, miner-signaling, or peer-negotiated activation; each future consensus change requires a separately reviewed deployment specification with fixed candidate activation heights per network or an explicitly reviewed complete alternative state machine",
-      "transition_branch": "Evaluate activation by candidate height on its exact parent branch; validate each transition block wholly under the rules assigned to that candidate height",
-      "unknown_versions": "Unknown consensus or protocol versions fail closed unless a future separately approved deployment explicitly defines them",
-      "peer_rule_selection": "Peers and miner clients cannot select or override local consensus rules; validate all data against the locally selected canonical profile",
+      "future_deployments": "network-specific-fixed-height-reviewed-v1",
+      "transition_branch": "candidate-parent-branch-v1",
+      "unknown_versions": "reject-v1",
+      "peer_rule_selection": "local-consensus-only-v1",
       "storage_schema_identifier": "spnd-chainstate-v1"
     }
   },
@@ -133,7 +133,7 @@
     "version": 1,
     "serialized_transaction_hex": "01000000010000000000000000000000000000000000000000000000000000000000000000000000ffffffff00000000ffffffff010000000000000000000000010000006a00000000",
     "txid": "8250667ee4386f8fdab1c4aeb2042bcae03a76834c5fc51d858b6a812a5aed3e",
-    "structure": "Version 1; exactly one input with zero 32-byte previous TxId, output index 0xffffffff, empty unlocking data, sequence 0xffffffff; exactly one output with value zero and locking script exactly 0x6a; lock_time 0; sole transaction in genesis"
+    "structure": "single-zero-value-op-return-output-v1"
   },
   "genesis_header": {
     "serialized_header": "0100000000000000000000000000000000000000000000000000000000000000000000008250667ee4386f8fdab1c4aeb2042bcae03a76834c5fc51d858b6a812a5aed3e82ec366b00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000",
@@ -144,7 +144,6 @@
     "block_id": "f84c3a44f47d14c8e159fed3d42fe486ec9ea3d9e4026e67875443bb1d67ff3b"
   },
   "unresolved_fields": [
-    "canonical_schema_v2_mapping_and_field_order",
     "profile_fingerprint"
   ]
 }
