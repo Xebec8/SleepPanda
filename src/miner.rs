@@ -450,6 +450,21 @@ mod tests {
     }
 
     #[test]
+    fn generation_exhaustion_does_not_replace_or_cancel_active_job() {
+        let coordinator = MiningJobCoordinator::default();
+        let active = coordinator
+            .start_job(b"key".to_vec(), template(0, [1; 32]), [0xff; 32])
+            .unwrap();
+        coordinator.state.lock().unwrap().generation = u64::MAX;
+
+        assert_eq!(
+            coordinator.start_job(b"next".to_vec(), template(0, [1; 32]), [0xff; 32]),
+            Err(MiningCoordinatorError::GenerationExhausted)
+        );
+        assert!(!active.is_cancelled());
+    }
+
+    #[test]
     fn shutdown_cancels_active_job() {
         let coordinator = MiningJobCoordinator::default();
         let job = coordinator.start_job(b"key".to_vec(), template(0, [1; 32]), [0xff; 32]).unwrap();
