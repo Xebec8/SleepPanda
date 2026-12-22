@@ -1372,13 +1372,22 @@ mod tests {
         let mut node_config = config(runtime.genesis_block_hash);
         node_config.network_id = runtime.network_id;
         let validator_calls = Cell::new(0usize);
+        let genesis_key: crate::pow::Hash256 = <sha2::Sha256 as sha2::Digest>::digest(
+            [
+                b"SleepPanda/RandomX/genesis-key/v1\0".as_slice(),
+                runtime.network_id.as_slice(),
+            ]
+            .concat(),
+        )
+        .into();
+        let randomx = crate::randomx::RandomXEngine::new(&genesis_key).unwrap();
         let recovered = NodeChainstate::recover_with_approved_profile_consensus(
             store,
             &journal,
             node_config,
             &admitted_json,
             &UtxoSet::new(),
-            &AcceptAll,
+            &randomx,
             1_700_000_100,
             |id, block, _transactions, _utxos| {
                 validator_calls.set(validator_calls.get() + 1);
