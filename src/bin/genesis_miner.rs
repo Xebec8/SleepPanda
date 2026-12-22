@@ -74,6 +74,20 @@ fn network_parameters(name: &str) -> Result<([u8; 16], u64), Box<dyn Error>> {
     }
 }
 
+fn resolve_target(network: &str, target_arg: Option<&str>) -> Result<[u8; 32], Box<dyn Error>> {
+    match target_arg {
+        Some(value) => {
+            let supplied = decode_hex_32(value)?;
+            if network == "regtest" && supplied != REGTEST_TARGET {
+                return Err("regtest target is fixed at 32 bytes of ff".into());
+            }
+            Ok(supplied)
+        }
+        None if network == "regtest" => Ok(REGTEST_TARGET),
+        None => Err("mainnet/testnet require the approved 64-character target hex".into()),
+    }
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 || args.len() > 4 {
@@ -83,19 +97,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let network = args[1].as_str();
     let (network_id, timestamp) = network_parameters(network)?;
-    let target = match args.get(2) {
-        Some(value) => {
-            let supplied = decode_hex_32(value)?;
-            if network == "regtest" && supplied != REGTEST_TARGET {
-                return Err("regtest target is fixed at 32 bytes of ff".into());
-            }
-            supplied
-        }
-        None if network == "regtest" => REGTEST_TARGET,
-        None => {
-            return Err("mainnet/testnet require the approved 64-character target hex".into());
-        }
-    };
+    let target = resolve_target(network, args.get(2).map(String::as_str))?;
     if target == [0; 32] {
         return Err("genesis target must be nonzero".into());
     }
@@ -164,18 +166,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn regtest_target_is_fixed_to_uint256_max() {
-        assert_eq!(REGTEST_TARGET, [0xff; 32]);
+    fn regtest_uses_only_the_approved_maximum_target() {
+        assert_eq!(resolve_target("regtest", None).unwrap(), [0xff; 32]);
         assert_eq!(
-            decode_hex_32(&"ff".repeat(32)).unwrap(),
-            REGTEST_TARGET
+            resolve_target("regtest", Some(&"ff".repeat(32))).unwrap(),
+            [0xff; 32]
         );
-        assert!(decode_hex_32(&"fe".repeat(32)).unwrap() != REGTEST_TARGET);
+        assert!(resolve_target("regtest", Some(&"fe".repeat(32))).is_err());
     }
 
     #[test]
-    fn non_regtest_targets_are_not_replaced_with_regtest_default() {
-        let mainnet_target = [0x7f; 32];
-        assert_ne!(mainnet_target, REGTEST_TARGET);
+    fn public_network_targets_must_be_explicit() {
+        assert!(resolve_target("mainnet", None).is_err());
+        assert!(resolve_target("testnet", None).is_err());
+        assert_eq!(
+            resolve_target("mainnet", Some(&"7f".repeat(32))).unwrap(),
+            [0x7f; 32]
+        );
     }
 }
