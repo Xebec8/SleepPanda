@@ -278,6 +278,87 @@ pub fn canonical_profile_bytes_from_envelope(value: &StrictJsonValue) -> Result<
     canonical_profile_json_bytes(&projection).map_err(|error| error.to_string())
 }
 
+/// Enforce consensus identifiers frozen by the profile contract.
+pub fn validate_frozen_profile_identifiers(value: &StrictJsonValue) -> Result<(), String> {
+    const IDENTIFIERS: &[(&[&str], &str)] = &[
+        (&["consensus","header","field_encoding"], "header-fields-v1-le-target-be"),
+        (&["consensus","header","block_identifier"], "randomx-header-digest-v1"),
+        (&["consensus","header","pow_digest_byte_order"], "unsigned-big-endian-v1"),
+        (&["consensus","proof_of_work","header_input"], "canonical-116-byte-header-v1"),
+        (&["consensus","proof_of_work","genesis_key_derivation"], "sha256-network-signing-id-v1"),
+        (&["consensus","proof_of_work","ordinary_key_schedule","key"], "scheduled-ancestor-block-id-v1"),
+        (&["consensus","proof_of_work","ordinary_key_schedule","branch_selection"], "candidate-parent-branch-v1"),
+        (&["consensus","proof_of_work","ordinary_key_schedule","preactivation_key"], "genesis-derived-key-v1"),
+        (&["consensus","proof_of_work","execution_modes"], "light-full-byte-identical-v1"),
+        (&["consensus","proof_of_work","failure_policy"], "validation-error-no-fallback-v1"),
+        (&["consensus","proof_of_work","target_comparison"], "digest-le-target-unsigned-be-v1"),
+        (&["consensus","proof_of_work","genesis_nonce_search"], "ascending-u64-first-match-no-wrap-v1"),
+        (&["consensus","difficulty","sampled_parent_height"], "candidate-height-minus-one-v1"),
+        (&["consensus","difficulty","sampled_ancestor_height"], "boundary-minus-interval-v1"),
+        (&["consensus","difficulty","arithmetic"], "integer-floor-multiply-divide-v1"),
+        (&["consensus","difficulty","zero_result"], "reject-v1"),
+        (&["consensus","difficulty","early_history"], "no-early-retarget-v1"),
+        (&["consensus","difficulty","missing_history"], "reject-missing-ancestor-v1"),
+        (&["consensus","difficulty","branch_selection"], "candidate-parent-branch-v1"),
+        (&["consensus","difficulty","sample_timestamp_order"], "adjacent-nondecreasing-v1"),
+        (&["consensus","timestamps","median_comparison"], "candidate-strictly-greater-v1"),
+        (&["consensus","timestamps","ancestry"], "candidate-parent-branch-v1"),
+        (&["consensus","transactions","txid_domain"], "txid-domain-v1"),
+        (&["consensus","transactions","authid_domain"], "authid-domain-v1"),
+        (&["consensus","transactions","pubkey_hash_domain"], "pubkeyhash-domain-v1"),
+        (&["consensus","transactions","merkle_rule"], "merkle-node-domain-odd-duplicate-single-leaf-v1"),
+        (&["consensus","transactions","reserved_null_outpoint"], "coinbase-only-v1"),
+        (&["consensus","transactions","same_block_dependencies"], "earlier-transaction-outputs-only-v1"),
+        (&["consensus","transactions","duplicate_inputs"], "reject-v1"),
+        (&["consensus","transactions","spend_template"], "single-ed25519-v1"),
+        (&["consensus","transactions","signature_message"], "network-bound-sighash-all-v1"),
+        (&["consensus","transactions","unknown_scripts"], "fail-closed-v1"),
+        (&["consensus","coinbase","unlocking_data"], "empty-v1"),
+        (&["consensus","coinbase","extra_nonce_script"], "op-return-spnd-cbextra-v1-u64le"),
+        (&["consensus","coinbase","utxo_accounting"], "commitment-output-unspendable-excluded-v1"),
+        (&["consensus","coinbase","rollover"], "checked-u64-after-header-nonce-exhaustion-retire-job-v1"),
+        (&["consensus","coinbase","genesis_exception"], "single-zero-value-op-return-output-v1"),
+        (&["consensus","issuance","truncation"], "remaining-cap-exact-v1"),
+        (&["consensus","issuance","genesis_issuance"], "zero-v1"),
+        (&["consensus","issuance","fees"], "transferred-value-not-new-issuance-v1"),
+        (&["consensus","issuance","reward_limit"], "subsidy-plus-valid-fees-v1"),
+        (&["consensus","fork_choice","work_formula"], "target-derived-integer-work-v1"),
+        (&["consensus","fork_choice","cumulative_work"], "checked-exact-sum-no-wrap-v1"),
+        (&["consensus","fork_choice","candidate_validity"], "contextual-validity-required-v1"),
+        (&["consensus","fork_choice","equal_work_tiebreak"], "local-policy-non-consensus-v1"),
+        (&["consensus","activation","future_deployments"], "network-specific-fixed-height-reviewed-v1"),
+        (&["consensus","activation","transition_branch"], "candidate-parent-branch-v1"),
+        (&["consensus","activation","unknown_versions"], "reject-v1"),
+        (&["consensus","activation","peer_rule_selection"], "local-consensus-only-v1"),
+        (&["consensus","activation","storage_schema_identifier"], "spnd-chainstate-v1"),
+        (&["genesis_transaction","structure"], "single-zero-value-op-return-output-v1"),
+    ];
+
+    fn lookup<'a>(value: &'a StrictJsonValue, path: &[&str]) -> Option<&'a StrictJsonValue> {
+        let mut current = value;
+        for part in path {
+            current = match current {
+                StrictJsonValue::Object(entries) => entries.iter()
+                    .find(|(key, _)| key == part).map(|(_, child)| child)?,
+                _ => return None,
+            };
+        }
+        Some(current)
+    }
+
+    for (path, expected) in IDENTIFIERS {
+        match lookup(value, path) {
+            Some(StrictJsonValue::String(actual)) if actual == expected => {}
+            Some(StrictJsonValue::String(actual)) => return Err(format!(
+                "{} must equal frozen identifier {:?}, got {:?}",
+                path.join("."), expected, actual
+            )),
+            _ => return Err(format!("{} is missing or is not a string", path.join("."))),
+        }
+    }
+    Ok(())
+}
+
 /// Validate the approval envelope and recorded canonical fingerprint.
 ///
 /// This is an admission gate for the canonical identity only; callers must
@@ -293,7 +374,7 @@ pub fn validate_approved_profile_fingerprint(value: &StrictJsonValue) -> Result<
         }
     }
 
-    match field(value, "status") {
+    validate_frozen_profile_identifiers(value)?;\n\n    match field(value, "status") {
         Some(StrictJsonValue::String(status)) if status == "approved" => {}
         Some(StrictJsonValue::String(status)) => {
             return Err(format!("profile status must be approved, got {status}"));
