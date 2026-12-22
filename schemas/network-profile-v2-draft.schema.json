@@ -18,207 +18,596 @@
     "unresolved_fields"
   ],
   "properties": {
-    "schema_version": { "const": 1 },
-    "consensus_profile_schema_version": { "const": 2 },
-    "profile_version": { "const": "v1" },
-    "network": { "enum": ["mainnet", "testnet", "regtest"] },
-    "status": { "enum": ["draft", "approved"] },
-    "profile_fingerprint": { "$ref": "#/$defs/hex32" },
+    "schema_version": {
+      "const": 1
+    },
+    "consensus_profile_schema_version": {
+      "const": 2
+    },
+    "profile_version": {
+      "const": "v1"
+    },
+    "network": {
+      "enum": [
+        "mainnet",
+        "testnet",
+        "regtest"
+      ]
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "approved"
+      ]
+    },
+    "profile_fingerprint": {
+      "$ref": "#/$defs/hex32"
+    },
     "unresolved_fields": {
       "type": "array",
-      "items": { "type": "string", "minLength": 1 },
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
       "uniqueItems": true
     },
     "network_identity": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["signing_network_id", "p2p_magic"],
+      "required": [
+        "signing_network_id",
+        "p2p_magic"
+      ],
       "properties": {
-        "signing_network_id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
-        "p2p_magic": { "type": "string", "pattern": "^[0-9a-f]{8}$" }
+        "signing_network_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "p2p_magic": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}$"
+        }
       }
     },
     "consensus": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["genesis_context", "header", "proof_of_work", "difficulty", "timestamps", "transactions", "coinbase", "issuance", "fork_choice", "resource_limits", "activation"],
+      "required": [
+        "genesis_context",
+        "header",
+        "proof_of_work",
+        "difficulty",
+        "timestamps",
+        "transactions",
+        "coinbase",
+        "issuance",
+        "fork_choice",
+        "resource_limits",
+        "activation"
+      ],
       "properties": {
         "genesis_context": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["height", "timestamp_unix_seconds", "previous_block_id"],
+          "required": [
+            "height",
+            "timestamp_unix_seconds",
+            "previous_block_id"
+          ],
           "properties": {
-            "height": { "const": 0 },
-            "timestamp_unix_seconds": { "$ref": "#/$defs/u64" },
-            "previous_block_id": { "$ref": "#/$defs/hex32" }
+            "height": {
+              "const": 0
+            },
+            "timestamp_unix_seconds": {
+              "$ref": "#/$defs/u64"
+            },
+            "previous_block_id": {
+              "$ref": "#/$defs/hex32"
+            }
           }
         },
         "header": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["version", "serialized_length_bytes", "field_encoding", "block_identifier", "pow_digest_byte_order"],
+          "required": [
+            "version",
+            "serialized_length_bytes",
+            "field_encoding",
+            "block_identifier",
+            "pow_digest_byte_order"
+          ],
           "properties": {
-            "version": { "const": 1 },
-            "serialized_length_bytes": { "const": 116 },
-            "field_encoding": { "type": "string", "minLength": 1 },
-            "block_identifier": { "type": "string", "minLength": 1 },
-            "pow_digest_byte_order": { "type": "string", "minLength": 1 }
+            "version": {
+              "const": 1
+            },
+            "serialized_length_bytes": {
+              "const": 116
+            },
+            "field_encoding": {
+              "type": "string",
+              "minLength": 1
+            },
+            "block_identifier": {
+              "type": "string",
+              "minLength": 1
+            },
+            "pow_digest_byte_order": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "proof_of_work": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["algorithm", "upstream_commit", "header_input", "genesis_key_derivation", "ordinary_key_schedule", "execution_modes", "failure_policy", "target_comparison", "initial_target", "network_pow_limit", "target_policy", "genesis_nonce_search"],
+          "required": [
+            "algorithm",
+            "upstream_commit",
+            "header_input",
+            "genesis_key_derivation",
+            "ordinary_key_schedule",
+            "execution_modes",
+            "failure_policy",
+            "target_comparison",
+            "initial_target",
+            "network_pow_limit",
+            "target_policy",
+            "genesis_nonce_search"
+          ],
           "properties": {
-            "algorithm": { "const": "randomx-v2.0.1" },
-            "upstream_commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
-            "header_input": { "type": "string", "minLength": 1 },
-            "genesis_key_derivation": { "type": "string", "minLength": 1 },
+            "algorithm": {
+              "const": "randomx-v2.0.1"
+            },
+            "upstream_commit": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            },
+            "header_input": {
+              "type": "string",
+              "minLength": 1
+            },
+            "genesis_key_derivation": {
+              "type": "string",
+              "minLength": 1
+            },
             "ordinary_key_schedule": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["epoch_length_blocks", "activation_lag_blocks", "key", "branch_selection", "preactivation_key"],
+              "required": [
+                "epoch_length_blocks",
+                "activation_lag_blocks",
+                "key",
+                "branch_selection",
+                "preactivation_key"
+              ],
               "properties": {
-                "epoch_length_blocks": { "const": 2048 },
-                "activation_lag_blocks": { "const": 64 },
-                "key": { "type": "string", "minLength": 1 },
-                "branch_selection": { "type": "string", "minLength": 1 },
-                "preactivation_key": { "type": "string", "minLength": 1 }
+                "epoch_length_blocks": {
+                  "const": 2048
+                },
+                "activation_lag_blocks": {
+                  "const": 64
+                },
+                "key": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "branch_selection": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "preactivation_key": {
+                  "type": "string",
+                  "minLength": 1
+                }
               }
             },
-            "execution_modes": { "type": "string", "minLength": 1 },
-            "failure_policy": { "type": "string", "minLength": 1 },
-            "target_comparison": { "type": "string", "minLength": 1 },
-            "initial_target": { "$ref": "#/$defs/nullableHex32" },
-            "network_pow_limit": { "$ref": "#/$defs/nullableHex32" },
-            "target_policy": { "type": "string", "minLength": 1 },
-            "genesis_nonce_search": { "type": "string", "minLength": 1 }
+            "execution_modes": {
+              "type": "string",
+              "minLength": 1
+            },
+            "failure_policy": {
+              "type": "string",
+              "minLength": 1
+            },
+            "target_comparison": {
+              "type": "string",
+              "minLength": 1
+            },
+            "initial_target": {
+              "$ref": "#/$defs/nullableHex32"
+            },
+            "network_pow_limit": {
+              "$ref": "#/$defs/nullableHex32"
+            },
+            "target_policy": {
+              "type": "string",
+              "minLength": 1
+            },
+            "genesis_nonce_search": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "difficulty": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["retarget_interval_blocks", "target_spacing_seconds", "target_timespan_seconds", "clamp_min_seconds", "clamp_max_seconds", "first_retarget_height", "sampled_parent_height", "sampled_ancestor_height", "arithmetic", "zero_result", "early_history", "missing_history", "branch_selection", "sample_timestamp_order"],
+          "required": [
+            "retarget_interval_blocks",
+            "target_spacing_seconds",
+            "target_timespan_seconds",
+            "clamp_min_seconds",
+            "clamp_max_seconds",
+            "first_retarget_height",
+            "sampled_parent_height",
+            "sampled_ancestor_height",
+            "arithmetic",
+            "zero_result",
+            "early_history",
+            "missing_history",
+            "branch_selection",
+            "sample_timestamp_order"
+          ],
           "properties": {
-            "retarget_interval_blocks": { "const": 2016 },
-            "target_spacing_seconds": { "const": 60 },
-            "target_timespan_seconds": { "const": 120960 },
-            "clamp_min_seconds": { "const": 30240 },
-            "clamp_max_seconds": { "const": 483840 },
-            "first_retarget_height": { "const": 2016 },
-            "sampled_parent_height": { "type": "string", "minLength": 1 },
-            "sampled_ancestor_height": { "type": "string", "minLength": 1 },
-            "arithmetic": { "type": "string", "minLength": 1 },
-            "zero_result": { "type": "string", "minLength": 1 },
-            "early_history": { "type": "string", "minLength": 1 },
-            "missing_history": { "type": "string", "minLength": 1 },
-            "branch_selection": { "type": "string", "minLength": 1 },
-            "sample_timestamp_order": { "type": "string", "minLength": 1 }
+            "retarget_interval_blocks": {
+              "const": 2016
+            },
+            "target_spacing_seconds": {
+              "const": 60
+            },
+            "target_timespan_seconds": {
+              "const": 120960
+            },
+            "clamp_min_seconds": {
+              "const": 30240
+            },
+            "clamp_max_seconds": {
+              "const": 483840
+            },
+            "first_retarget_height": {
+              "const": 2016
+            },
+            "sampled_parent_height": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sampled_ancestor_height": {
+              "type": "string",
+              "minLength": 1
+            },
+            "arithmetic": {
+              "type": "string",
+              "minLength": 1
+            },
+            "zero_result": {
+              "type": "string",
+              "minLength": 1
+            },
+            "early_history": {
+              "type": "string",
+              "minLength": 1
+            },
+            "missing_history": {
+              "type": "string",
+              "minLength": 1
+            },
+            "branch_selection": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sample_timestamp_order": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "timestamps": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["median_time_past_window_blocks", "median_comparison", "future_time_allowance_seconds", "ancestry"],
+          "required": [
+            "median_time_past_window_blocks",
+            "median_comparison",
+            "future_time_allowance_seconds",
+            "ancestry"
+          ],
           "properties": {
-            "median_time_past_window_blocks": { "const": 11 },
-            "median_comparison": { "type": "string", "minLength": 1 },
-            "future_time_allowance_seconds": { "const": 7200 },
-            "ancestry": { "type": "string", "minLength": 1 }
+            "median_time_past_window_blocks": {
+              "const": 11
+            },
+            "median_comparison": {
+              "type": "string",
+              "minLength": 1
+            },
+            "future_time_allowance_seconds": {
+              "const": 7200
+            },
+            "ancestry": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "transactions": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["txid_domain", "authid_domain", "pubkey_hash_domain", "merkle_rule", "ordinary_version", "lock_time", "sequence", "reserved_null_outpoint", "same_block_dependencies", "duplicate_inputs", "spend_template", "signature_message", "unknown_scripts"],
+          "required": [
+            "txid_domain",
+            "authid_domain",
+            "pubkey_hash_domain",
+            "merkle_rule",
+            "ordinary_version",
+            "lock_time",
+            "sequence",
+            "reserved_null_outpoint",
+            "same_block_dependencies",
+            "duplicate_inputs",
+            "spend_template",
+            "signature_message",
+            "unknown_scripts"
+          ],
           "properties": {
-            "txid_domain": { "type": "string", "minLength": 1 },
-            "authid_domain": { "type": "string", "minLength": 1 },
-            "pubkey_hash_domain": { "type": "string", "minLength": 1 },
-            "merkle_rule": { "type": "string", "minLength": 1 },
-            "ordinary_version": { "const": 1 },
-            "lock_time": { "const": 0 },
-            "sequence": { "const": 4294967295 },
-            "reserved_null_outpoint": { "type": "string", "minLength": 1 },
-            "same_block_dependencies": { "type": "string", "minLength": 1 },
-            "duplicate_inputs": { "type": "string", "minLength": 1 },
-            "spend_template": { "type": "string", "minLength": 1 },
-            "signature_message": { "type": "string", "minLength": 1 },
-            "unknown_scripts": { "type": "string", "minLength": 1 }
+            "txid_domain": {
+              "type": "string",
+              "minLength": 1
+            },
+            "authid_domain": {
+              "type": "string",
+              "minLength": 1
+            },
+            "pubkey_hash_domain": {
+              "type": "string",
+              "minLength": 1
+            },
+            "merkle_rule": {
+              "type": "string",
+              "minLength": 1
+            },
+            "ordinary_version": {
+              "const": 1
+            },
+            "lock_time": {
+              "const": 0
+            },
+            "sequence": {
+              "const": 4294967295
+            },
+            "reserved_null_outpoint": {
+              "type": "string",
+              "minLength": 1
+            },
+            "same_block_dependencies": {
+              "type": "string",
+              "minLength": 1
+            },
+            "duplicate_inputs": {
+              "type": "string",
+              "minLength": 1
+            },
+            "spend_template": {
+              "type": "string",
+              "minLength": 1
+            },
+            "signature_message": {
+              "type": "string",
+              "minLength": 1
+            },
+            "unknown_scripts": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "coinbase": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["position", "input_count", "unlocking_data", "maturity_blocks", "extra_nonce_output_index", "extra_nonce_initial_value", "extra_nonce_script", "utxo_accounting", "rollover", "genesis_exception"],
+          "required": [
+            "position",
+            "input_count",
+            "unlocking_data",
+            "maturity_blocks",
+            "extra_nonce_output_index",
+            "extra_nonce_initial_value",
+            "extra_nonce_script",
+            "utxo_accounting",
+            "rollover",
+            "genesis_exception"
+          ],
           "properties": {
-            "position": { "const": 0 },
-            "input_count": { "const": 1 },
-            "unlocking_data": { "type": "string", "minLength": 1 },
-            "maturity_blocks": { "const": 100 },
-            "extra_nonce_output_index": { "const": 1 },
-            "extra_nonce_initial_value": { "const": 0 },
-            "extra_nonce_script": { "type": "string", "minLength": 1 },
-            "utxo_accounting": { "type": "string", "minLength": 1 },
-            "rollover": { "type": "string", "minLength": 1 },
-            "genesis_exception": { "type": "string", "minLength": 1 }
+            "position": {
+              "const": 0
+            },
+            "input_count": {
+              "const": 1
+            },
+            "unlocking_data": {
+              "type": "string",
+              "minLength": 1
+            },
+            "maturity_blocks": {
+              "const": 100
+            },
+            "extra_nonce_output_index": {
+              "const": 1
+            },
+            "extra_nonce_initial_value": {
+              "const": 0
+            },
+            "extra_nonce_script": {
+              "type": "string",
+              "minLength": 1
+            },
+            "utxo_accounting": {
+              "type": "string",
+              "minLength": 1
+            },
+            "rollover": {
+              "type": "string",
+              "minLength": 1
+            },
+            "genesis_exception": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "issuance": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["atomic_units_per_coin", "initial_subsidy_atomic_units", "initial_tranche_atomic_units", "later_subsidy_atomic_units", "lifetime_cap_atomic_units", "truncation", "genesis_issuance", "first_subsidy_height", "fees", "reward_limit"],
+          "required": [
+            "atomic_units_per_coin",
+            "initial_subsidy_atomic_units",
+            "initial_tranche_atomic_units",
+            "later_subsidy_atomic_units",
+            "lifetime_cap_atomic_units",
+            "truncation",
+            "genesis_issuance",
+            "first_subsidy_height",
+            "fees",
+            "reward_limit"
+          ],
           "properties": {
-            "atomic_units_per_coin": { "const": 100000000 },
-            "initial_subsidy_atomic_units": { "const": 5000000000 },
-            "initial_tranche_atomic_units": { "const": 300000000000000 },
-            "later_subsidy_atomic_units": { "const": 100000000 },
-            "lifetime_cap_atomic_units": { "const": 2200000000000000 },
-            "truncation": { "type": "string", "minLength": 1 },
-            "genesis_issuance": { "type": "string", "minLength": 1 },
-            "first_subsidy_height": { "const": 1 },
-            "fees": { "type": "string", "minLength": 1 },
-            "reward_limit": { "type": "string", "minLength": 1 }
+            "atomic_units_per_coin": {
+              "const": 100000000
+            },
+            "initial_subsidy_atomic_units": {
+              "const": 5000000000
+            },
+            "initial_tranche_atomic_units": {
+              "const": 300000000000000
+            },
+            "later_subsidy_atomic_units": {
+              "const": 100000000
+            },
+            "lifetime_cap_atomic_units": {
+              "const": 2200000000000000
+            },
+            "truncation": {
+              "type": "string",
+              "minLength": 1
+            },
+            "genesis_issuance": {
+              "type": "string",
+              "minLength": 1
+            },
+            "first_subsidy_height": {
+              "const": 1
+            },
+            "fees": {
+              "type": "string",
+              "minLength": 1
+            },
+            "reward_limit": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "fork_choice": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["work_formula", "cumulative_work", "candidate_validity", "equal_work_tiebreak"],
+          "required": [
+            "work_formula",
+            "cumulative_work",
+            "candidate_validity",
+            "equal_work_tiebreak"
+          ],
           "properties": {
-            "work_formula": { "type": "string", "minLength": 1 },
-            "cumulative_work": { "type": "string", "minLength": 1 },
-            "candidate_validity": { "type": "string", "minLength": 1 },
-            "equal_work_tiebreak": { "type": "string", "minLength": 1 }
+            "work_formula": {
+              "type": "string",
+              "minLength": 1
+            },
+            "cumulative_work": {
+              "type": "string",
+              "minLength": 1
+            },
+            "candidate_validity": {
+              "type": "string",
+              "minLength": 1
+            },
+            "equal_work_tiebreak": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "resource_limits": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["max_block_bytes", "max_transaction_bytes", "max_transactions_per_block", "max_inputs_per_transaction", "max_outputs_per_transaction", "max_coinbase_transaction_bytes", "max_locking_script_bytes", "max_unlocking_data_bytes", "coinbase_unlocking_data_bytes"],
+          "required": [
+            "max_block_bytes",
+            "max_transaction_bytes",
+            "max_transactions_per_block",
+            "max_inputs_per_transaction",
+            "max_outputs_per_transaction",
+            "max_coinbase_transaction_bytes",
+            "max_locking_script_bytes",
+            "max_unlocking_data_bytes",
+            "coinbase_unlocking_data_bytes"
+          ],
           "properties": {
-            "max_block_bytes": { "$ref": "#/$defs/nullableU64" },
-            "max_transaction_bytes": { "$ref": "#/$defs/nullableU64" },
-            "max_transactions_per_block": { "$ref": "#/$defs/nullableU64" },
-            "max_inputs_per_transaction": { "$ref": "#/$defs/nullableU64" },
-            "max_outputs_per_transaction": { "$ref": "#/$defs/nullableU64" },
-            "max_coinbase_transaction_bytes": { "$ref": "#/$defs/nullableU64" },
-            "max_locking_script_bytes": { "const": 48 },
-            "max_unlocking_data_bytes": { "const": 64 },
-            "coinbase_unlocking_data_bytes": { "const": 0 }
+            "max_block_bytes": {
+              "$ref": "#/$defs/nullableU64"
+            },
+            "max_transaction_bytes": {
+              "$ref": "#/$defs/nullableU64"
+            },
+            "max_transactions_per_block": {
+              "$ref": "#/$defs/nullableU64"
+            },
+            "max_inputs_per_transaction": {
+              "$ref": "#/$defs/nullableU64"
+            },
+            "max_outputs_per_transaction": {
+              "$ref": "#/$defs/nullableU64"
+            },
+            "max_coinbase_transaction_bytes": {
+              "$ref": "#/$defs/nullableU64"
+            },
+            "max_locking_script_bytes": {
+              "const": 48
+            },
+            "max_unlocking_data_bytes": {
+              "const": 64
+            },
+            "coinbase_unlocking_data_bytes": {
+              "const": 0
+            }
           }
         },
         "activation": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["v1_activation", "future_deployments", "transition_branch", "unknown_versions", "peer_rule_selection", "storage_binding"],
+          "required": [
+            "v1_activation",
+            "future_deployments",
+            "transition_branch",
+            "unknown_versions",
+            "peer_rule_selection",
+            "storage_schema_identifier"
+          ],
           "properties": {
-            "v1_activation": { "const": "genesis-v1" },
-            "future_deployments": { "type": "string", "minLength": 1 },
-            "transition_branch": { "type": "string", "minLength": 1 },
-            "unknown_versions": { "type": "string", "minLength": 1 },
-            "peer_rule_selection": { "type": "string", "minLength": 1 },
-            "storage_binding": { "type": "string", "minLength": 1 }
+            "v1_activation": {
+              "const": "genesis-v1"
+            },
+            "future_deployments": {
+              "type": "string",
+              "minLength": 1
+            },
+            "transition_branch": {
+              "type": "string",
+              "minLength": 1
+            },
+            "unknown_versions": {
+              "type": "string",
+              "minLength": 1
+            },
+            "peer_rule_selection": {
+              "type": "string",
+              "minLength": 1
+            },
+            "storage_schema_identifier": {
+              "const": "spnd-chainstate-v1"
+            }
           }
         }
       }
@@ -226,33 +615,103 @@
     "genesis_transaction": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["count", "version", "serialized_transaction_hex", "txid", "structure"],
+      "required": [
+        "count",
+        "version",
+        "serialized_transaction_hex",
+        "txid",
+        "structure"
+      ],
       "properties": {
-        "count": { "const": 1 },
-        "version": { "const": 1 },
-        "serialized_transaction_hex": { "type": "string", "pattern": "^(?:[0-9a-f]{2})+$" },
-        "txid": { "$ref": "#/$defs/hex32" },
-        "structure": { "type": "string", "minLength": 1 }
+        "count": {
+          "const": 1
+        },
+        "version": {
+          "const": 1
+        },
+        "serialized_transaction_hex": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{2})+$"
+        },
+        "txid": {
+          "$ref": "#/$defs/hex32"
+        },
+        "structure": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "genesis_header": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["serialized_header", "merkle_root", "target", "nonce", "randomx_digest", "block_id"],
+      "required": [
+        "serialized_header",
+        "merkle_root",
+        "target",
+        "nonce",
+        "randomx_digest",
+        "block_id"
+      ],
       "properties": {
-        "serialized_header": { "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^(?:[0-9a-f]{2}){116}$" }] },
-        "merkle_root": { "$ref": "#/$defs/hex32" },
-        "target": { "$ref": "#/$defs/nullableHex32" },
-        "nonce": { "$ref": "#/$defs/nullableU64" },
-        "randomx_digest": { "$ref": "#/$defs/nullableHex32" },
-        "block_id": { "$ref": "#/$defs/nullableHex32" }
+        "serialized_header": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{2}){116}$"
+            }
+          ]
+        },
+        "merkle_root": {
+          "$ref": "#/$defs/hex32"
+        },
+        "target": {
+          "$ref": "#/$defs/nullableHex32"
+        },
+        "nonce": {
+          "$ref": "#/$defs/nullableU64"
+        },
+        "randomx_digest": {
+          "$ref": "#/$defs/nullableHex32"
+        },
+        "block_id": {
+          "$ref": "#/$defs/nullableHex32"
+        }
       }
     }
   },
   "$defs": {
-    "u64": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
-    "nullableU64": { "oneOf": [{ "$ref": "#/$defs/u64" }, { "type": "null" }] },
-    "hex32": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-    "nullableHex32": { "oneOf": [{ "$ref": "#/$defs/hex32" }, { "type": "null" }] }
+    "u64": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 18446744073709552000
+    },
+    "nullableU64": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/u64"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "hex32": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "nullableHex32": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/hex32"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
   }
 }
