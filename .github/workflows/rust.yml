@@ -67,6 +67,8 @@ jobs:
         run: python3 tools/validate_network_profile_schema.py networks/regtest/profile-v2-draft.json
       - name: Test draft unresolved-field inventory
         run: python3 tools/test_network_profile_schema.py
+      - name: Emit canonical Regtest draft vector for known-answer capture
+        run: python3 tools/canonicalize_network_profile.py networks/regtest/profile-v2-draft.json --allow-draft-regtest
       - name: Independently verify network and genesis transaction vectors
         run: python3 tools/verify_network_identity_vectors.py
       - name: Independently verify consensus arithmetic vectors
