@@ -115,12 +115,32 @@ impl MinerProcessSupervisor {
         work_frame: &[u8],
         full_memory: bool,
     ) -> io::Result<()> {
+        self.start_persistent_with_elapsed_budget(executable, work_frame, full_memory, None)
+    }
+
+    /// Start a persistent worker with an optional wall-clock batch budget.
+    pub fn start_persistent_with_elapsed_budget(
+        &mut self,
+        executable: &Path,
+        work_frame: &[u8],
+        full_memory: bool,
+        elapsed_budget: Option<std::time::Duration>,
+    ) -> io::Result<()> {
         self.cancel()?;
         validate_work_frame(work_frame)?;
         let mut command = Command::new(executable);
         command.arg("--persistent");
         if full_memory {
             command.arg("--fast");
+        }
+        if let Some(budget) = elapsed_budget {
+            let millis = u64::try_from(budget.as_millis()).map_err(|_| {
+                io::Error::new(io::ErrorKind::InvalidInput, "elapsed-time budget is too large")
+            })?;
+            if millis == 0 {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "elapsed-time budget must be at least one millisecond"));
+            }
+            command.arg("--max-elapsed-ms").arg(millis.to_string());
         }
         let mut child = command
             .stdin(Stdio::piped())
