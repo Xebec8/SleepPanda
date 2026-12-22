@@ -256,7 +256,7 @@ pub(crate) fn validate_connect_and_commit_block<E: PowEngine>(
     let claimed_reward = transactions
         .first()
         .ok_or(BlockValidationError::MerkleRootMismatch)?
-        .outputs
+        .outputs[..1]
         .iter()
         .try_fold(0u128, |sum, output| {
             sum.checked_add(u128::from(output.value))
