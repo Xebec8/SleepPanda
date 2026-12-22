@@ -156,6 +156,8 @@ def validate_profile(profile, allow_draft_regtest):
     draft_ok = allow_draft_regtest and profile["network"] == "regtest" and profile["status"] == "draft" and unresolved == ["profile_fingerprint"]
     if profile["status"] != "approved" and not draft_ok:
         raise ValueError("draft profile refused; only explicit --allow-draft-regtest is permitted")
+    if profile["status"] == "approved" and unresolved:
+        raise ValueError(f"approved profile cannot contain unresolved fields: {unresolved}")
     if unresolved and not draft_ok:
         raise ValueError(f"unresolved profile fields prevent fingerprinting: {unresolved}")
     if profile["network"] in ("mainnet", "testnet") and profile["status"] != "approved":
