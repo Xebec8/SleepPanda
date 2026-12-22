@@ -5,13 +5,15 @@
 //! protocol identity admitted by the trusted network profile.
 
 use crate::node_config::NodeConfig;
-use crate::node_runtime::{NodeRuntime, NodeRuntimeError};
+use crate::node_runtime::{NodeRuntime, NodeRuntimeError, NodeShutdownReport};
+use crate::node_supervisor::{NodeSupervisor, NodeSupervisorReport};
 use crate::p2p_address_book::PeerAddressBook;
 use crate::p2p_peer::ProfilePeerConnectionFactory;
 use crate::p2p_runtime::OutboundConnectReport;
 use crate::pow_engine::PowEngine;
 use std::collections::BTreeSet;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// Dial due addresses using only connections created by an admitted profile.
@@ -69,4 +71,52 @@ where
         address_book.record_success(*address);
     }
     Ok(report)
+}
+
+/// Run the profile-bound outbound dialer under the process supervisor.
+///
+/// The address book is loaded before the first cycle and persisted after
+/// runtime teardown. Signal handling and listener ownership remain with the
+/// executable; this helper never opens a listener or admits a profile itself.
+pub fn run_supervised_outbound_dialer<E, N>(
+    runtime: &mut NodeRuntime<E>,
+    supervisor: &NodeSupervisor,
+    address_book_path: impl AsRef<Path>,
+    address_book_capacity: usize,
+    base_retry_delay: Duration,
+    max_retry_delay: Duration,
+    timeout: Duration,
+    config: &NodeConfig,
+    factory: &ProfilePeerConnectionFactory,
+    mut nonce_for: N,
+) -> std::io::Result<(
+    PeerAddressBook,
+    NodeSupervisorReport<NodeRuntimeError>,
+    Option<NodeShutdownReport>,
+    Option<std::io::Error>,
+)>
+where
+    E: PowEngine,
+    N: FnMut(SocketAddr) -> u64,
+{
+    runtime.run_supervised_with_loaded_address_book(
+        supervisor,
+        address_book_path,
+        address_book_capacity,
+        base_retry_delay,
+        max_retry_delay,
+        Instant::now(),
+        |runtime, address_book| {
+            connect_due_outbound_addresses(
+                runtime,
+                address_book,
+                Instant::now(),
+                timeout,
+                config,
+                factory,
+                &mut nonce_for,
+            )?;
+            Ok(())
+        },
+    )
 }
