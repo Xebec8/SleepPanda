@@ -590,7 +590,7 @@ mod tests {
         PeerConnection::new(
             session,
             PeerHandshakeConfig {
-                network_id: *b"SPND",
+                network_id: *b"SleepPandaNetID!",
                 local_nonce: nonce,
             },
             1024,
