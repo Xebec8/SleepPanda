@@ -97,6 +97,41 @@ pub fn mine_nonce_range_cancellable<E: PowEngine>(
     Ok(MiningBatchOutcome::Exhausted { hashes_attempted })
 }
 
+/// Cancellation-aware nonce scan bounded by hash count and elapsed wall-clock time.
+pub fn mine_nonce_range_cancellable_with_elapsed_budget<E: PowEngine>(
+    engine: &E,
+    key: &[u8],
+    template: &BlockHeader,
+    pow_limit: &Hash256,
+    max_attempts: u64,
+    cancel: &AtomicBool,
+    elapsed_budget: Duration,
+) -> Result<MiningBatchOutcome, E::Error> {
+    let started = Instant::now();
+    let mut candidate = template.clone();
+    let mut hashes_attempted = 0;
+    for _ in 0..max_attempts {
+        if cancel.load(Ordering::Acquire) {
+            return Ok(MiningBatchOutcome::Cancelled { hashes_attempted });
+        }
+        if started.elapsed() >= elapsed_budget {
+            return Ok(MiningBatchOutcome::TimeBudgetReached { hashes_attempted });
+        }
+        let check = check_header_pow(engine, key, &candidate, pow_limit)?;
+        hashes_attempted += 1;
+        if check.meets_target {
+            return Ok(MiningBatchOutcome::Found(MinedHeader {
+                header: candidate, digest: check.digest, hashes_attempted,
+            }));
+        }
+        match candidate.nonce.checked_add(1) {
+            Some(next_nonce) => candidate.nonce = next_nonce,
+            None => break,
+        }
+    }
+    Ok(MiningBatchOutcome::Exhausted { hashes_attempted })
+}
+
 /// Immutable mining work snapshot issued by a coordinator.
 #[derive(Clone)]
 pub struct MiningJob {
