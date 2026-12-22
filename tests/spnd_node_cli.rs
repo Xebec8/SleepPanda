@@ -62,6 +62,36 @@ fn check_config_loads_file_and_applies_cli_overrides_without_binding() {
 }
 
 #[test]
+fn check_config_reports_all_resource_ceilings_and_cli_overrides() {
+    let path = unique_config_path();
+    fs::write(
+        &path,
+        "max_queued_bytes=1000\nmax_outstanding_requests=20\nmax_validation_units=30\nmax_block_storage_bytes=4000\nmax_mining_cpu_millis=500\n",
+    )
+    .unwrap();
+
+    let output = node()
+        .arg("--config")
+        .arg(&path)
+        .args(["--max-queued-bytes", "2000", "--check-config"])
+        .output()
+        .unwrap();
+    let _ = fs::remove_file(&path);
+
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("max queued bytes: 2000"));
+    assert!(stdout.contains("max outstanding requests: 20"));
+    assert!(stdout.contains("max validation units: 30"));
+    assert!(stdout.contains("max block storage bytes: 4000"));
+    assert!(stdout.contains("max mining CPU millis: 500 (not yet enforced)"));
+}
+
+#[test]
 fn invalid_config_is_rejected_with_nonzero_exit() {
     let path = unique_config_path();
     fs::write(&path, "max_peers=0\n").unwrap();
