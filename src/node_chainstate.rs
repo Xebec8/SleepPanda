@@ -322,7 +322,7 @@ impl NodeChainstate {
     pub fn recover_with_approved_profile_consensus<E, P, G>(
         block_store: BlockStore,
         journal_path: impl AsRef<Path>,
-        mut config: NodeChainstateConfig,
+        config: NodeChainstateConfig,
         profile_json: &[u8],
         trusted_pre_genesis_utxos: &UtxoSet,
         engine: &P,
