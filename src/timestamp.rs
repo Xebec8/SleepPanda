@@ -40,14 +40,17 @@ impl From<BlockIndexError> for TimestampValidationError {
     }
 }
 
-/// Calculate median-time-past from the previous 1–11 blocks on the exact
-/// candidate-parent branch. Genesis has no predecessor and is not validated
-/// through this function; its timestamp is fixed by network configuration.
-pub fn median_time_past(
+/// Calculate median-time-past from the configured number of previous blocks
+/// on the exact candidate-parent branch.
+pub fn median_time_past_with_window(
     index: &BranchBlockIndex,
     parent_hash: &[u8; 32],
     candidate_height: u64,
+    window_blocks: u64,
 ) -> Result<u64, TimestampValidationError> {
+    if window_blocks == 0 {
+        return Err(TimestampValidationError::MissingAncestor);
+    }
     let parent = index
         .get(parent_hash)
         .ok_or(TimestampValidationError::UnknownParent)?;
@@ -59,7 +62,7 @@ pub fn median_time_past(
         return Err(TimestampValidationError::CandidateHeightMismatch);
     }
 
-    let count = MEDIAN_TIME_PAST_WINDOW.min(parent.height + 1);
+    let count = window_blocks.min(parent.height + 1);
     let start_height = parent.height + 1 - count;
     let mut timestamps = Vec::with_capacity(count as usize);
     for height in start_height..=parent.height {
@@ -70,24 +73,35 @@ pub fn median_time_past(
     Ok(timestamps[timestamps.len() / 2])
 }
 
-/// Validate the candidate timestamp against branch median-time-past and the
-/// caller-supplied adjusted node clock. Peer-provided timestamps and clocks
-/// are never used as the local time reference.
-pub fn validate_candidate_timestamp(
+/// Compatibility wrapper using the frozen v1 timestamp constants.
+pub fn median_time_past(
+    index: &BranchBlockIndex,
+    parent_hash: &[u8; 32],
+    candidate_height: u64,
+) -> Result<u64, TimestampValidationError> {
+    median_time_past_with_window(index, parent_hash, candidate_height, MEDIAN_TIME_PAST_WINDOW)
+}
+
+/// Validate candidate time using profile-supplied timestamp policy.
+pub fn validate_candidate_timestamp_with_params(
     index: &BranchBlockIndex,
     parent_hash: &[u8; 32],
     candidate_height: u64,
     candidate_timestamp: u64,
     adjusted_time: u64,
+    median_window_blocks: u64,
+    future_allowance_seconds: u64,
 ) -> Result<(), TimestampValidationError> {
-    let median = median_time_past(index, parent_hash, candidate_height)?;
+    let median = median_time_past_with_window(
+        index, parent_hash, candidate_height, median_window_blocks,
+    )?;
     if candidate_timestamp <= median {
         return Err(TimestampValidationError::MedianTimePastViolation {
             timestamp: candidate_timestamp,
             median_time_past: median,
         });
     }
-    let maximum_allowed = adjusted_time.saturating_add(MAX_FUTURE_BLOCK_TIME_SECONDS);
+    let maximum_allowed = adjusted_time.saturating_add(future_allowance_seconds);
     if candidate_timestamp > maximum_allowed {
         return Err(TimestampValidationError::TooFarInFuture {
             timestamp: candidate_timestamp,
@@ -95,6 +109,20 @@ pub fn validate_candidate_timestamp(
         });
     }
     Ok(())
+}
+
+/// Compatibility wrapper using the frozen v1 timestamp constants.
+pub fn validate_candidate_timestamp(
+    index: &BranchBlockIndex,
+    parent_hash: &[u8; 32],
+    candidate_height: u64,
+    candidate_timestamp: u64,
+    adjusted_time: u64,
+) -> Result<(), TimestampValidationError> {
+    validate_candidate_timestamp_with_params(
+        index, parent_hash, candidate_height, candidate_timestamp, adjusted_time,
+        MEDIAN_TIME_PAST_WINDOW, MAX_FUTURE_BLOCK_TIME_SECONDS,
+    )
 }
 
 #[cfg(test)]
@@ -131,6 +159,23 @@ mod tests {
             );
         }
         index
+    }
+
+    #[test]
+    fn configured_window_and_future_allowance_are_used() {
+        let index = linear();
+        assert_eq!(median_time_past_with_window(&index, &[12; 32], 12, 3), Ok(1_600));
+        assert_eq!(
+            validate_candidate_timestamp_with_params(&index, &[12; 32], 12, 1_361, 1_000, 3, 360),
+            Err(TimestampValidationError::TooFarInFuture {
+                timestamp: 1_361,
+                maximum_allowed: 1_360,
+            })
+        );
+        assert_eq!(
+            median_time_past_with_window(&index, &[12; 32], 12, 0),
+            Err(TimestampValidationError::MissingAncestor)
+        );
     }
 
     #[test]
