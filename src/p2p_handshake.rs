@@ -182,7 +182,7 @@ mod tests {
 
     fn config(nonce: u64) -> PeerHandshakeConfig {
         PeerHandshakeConfig {
-            network_id: *b"SleepPandaNetID",
+            network_id: *b"SleepPandaNetID!",
             local_nonce: nonce,
         }
     }
@@ -190,7 +190,7 @@ mod tests {
     fn version(nonce: u64) -> PeerMessage {
         PeerMessage {
             kind: PeerMessageKind::Version,
-            payload: encode_version_payload(*b"SleepPandaNetID", nonce),
+            payload: encode_version_payload(*b"SleepPandaNetID!", nonce),
         }
     }
 
