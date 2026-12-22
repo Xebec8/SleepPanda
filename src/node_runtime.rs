@@ -783,6 +783,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             Ok(job) => job,
             Err(error) => {
                 let _ = self.mining_registry.invalidate();
+                self.mining_coordinator.cancel_active();
                 return Err(NodeRuntimeError::MiningCoordinator(error));
             }
         };
@@ -983,6 +984,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             next_work.pow_limit,
         ) {
             let _ = self.mining_registry.invalidate();
+            self.mining_coordinator.cancel_active();
             self.active_mining_transactions.clear();
             self.last_miner_exhaustion = None;
             let _ = self.external_miner.cancel();
