@@ -79,7 +79,12 @@ pub fn median_time_past(
     parent_hash: &[u8; 32],
     candidate_height: u64,
 ) -> Result<u64, TimestampValidationError> {
-    median_time_past_with_window(index, parent_hash, candidate_height, MEDIAN_TIME_PAST_WINDOW)
+    median_time_past_with_window(
+        index,
+        parent_hash,
+        candidate_height,
+        MEDIAN_TIME_PAST_WINDOW,
+    )
 }
 
 /// Validate candidate time using profile-supplied timestamp policy.
@@ -92,9 +97,8 @@ pub fn validate_candidate_timestamp_with_params(
     median_window_blocks: u64,
     future_allowance_seconds: u64,
 ) -> Result<(), TimestampValidationError> {
-    let median = median_time_past_with_window(
-        index, parent_hash, candidate_height, median_window_blocks,
-    )?;
+    let median =
+        median_time_past_with_window(index, parent_hash, candidate_height, median_window_blocks)?;
     if candidate_timestamp <= median {
         return Err(TimestampValidationError::MedianTimePastViolation {
             timestamp: candidate_timestamp,
@@ -120,8 +124,13 @@ pub fn validate_candidate_timestamp(
     adjusted_time: u64,
 ) -> Result<(), TimestampValidationError> {
     validate_candidate_timestamp_with_params(
-        index, parent_hash, candidate_height, candidate_timestamp, adjusted_time,
-        MEDIAN_TIME_PAST_WINDOW, MAX_FUTURE_BLOCK_TIME_SECONDS,
+        index,
+        parent_hash,
+        candidate_height,
+        candidate_timestamp,
+        adjusted_time,
+        MEDIAN_TIME_PAST_WINDOW,
+        MAX_FUTURE_BLOCK_TIME_SECONDS,
     )
 }
 
@@ -164,7 +173,10 @@ mod tests {
     #[test]
     fn configured_window_and_future_allowance_are_used() {
         let index = linear();
-        assert_eq!(median_time_past_with_window(&index, &[12; 32], 12, 3), Ok(1_600));
+        assert_eq!(
+            median_time_past_with_window(&index, &[12; 32], 12, 3),
+            Ok(1_600)
+        );
         assert_eq!(
             validate_candidate_timestamp_with_params(&index, &[12; 32], 12, 1_961, 1_600, 3, 360),
             Err(TimestampValidationError::TooFarInFuture {
