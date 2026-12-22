@@ -3327,7 +3327,7 @@ mod miner_rollover_time_tests {
             &mut dial_book,
             dial_time + Duration::from_secs(20),
             Duration::from_secs(1),
-            &full_peer_config,
+            &crate::node_config::NodeConfig::default(),
             |_| panic!("connection factory must not run when peer capacity is exhausted"),
         );
         assert_eq!(full_runtime_report.attempted, 0);
