@@ -162,6 +162,12 @@ impl PeerAddressBook {
             file.write_all(self.to_persisted_string().as_bytes())?;
             file.sync_all()?;
             std::fs::rename(&temporary_path, path)?;
+
+            // Persist the directory entry update as well as the file contents.
+            // Without this, a crash after rename may lose the new snapshot on
+            // filesystems that require the containing directory to be synced.
+            #[cfg(unix)]
+            std::fs::File::open(parent)?.sync_all()?;
             Ok(())
         })();
 
