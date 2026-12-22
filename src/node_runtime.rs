@@ -931,8 +931,21 @@ impl<E: PowEngine> NodeRuntime<E> {
             .start_persistent(executable, work_frame, full_memory)
     }
 
-    /// Start a persistent worker using the node's configured elapsed wall-clock
-    /// budget. This does not enforce operating-system CPU time.
+    /// Start a one-shot worker using the node's configured CPU-time budget.
+    pub fn start_external_miner_with_config(
+        &mut self,
+        executable: &Path,
+        work_frame: &[u8],
+        full_memory: bool,
+        config: &crate::node_config::NodeConfig,
+    ) -> std::io::Result<()> {
+        self.external_miner.start_with_cpu_budget(
+            executable, work_frame, full_memory, config.mining_cpu_budget(),
+        )
+    }
+
+    /// Start a persistent worker using the node's configured process CPU-time
+    /// budget. The worker measures CPU consumed by its mining process.
     pub fn start_external_miner_persistent_with_config(
         &mut self,
         executable: &Path,
