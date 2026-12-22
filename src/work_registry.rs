@@ -104,6 +104,43 @@ impl NodeWorkRegistry {
         Ok(())
     }
 
+    /// Atomically replace an exhausted job after validating its complete report.
+    ///
+    /// Template construction may happen before this call; the active-job check
+    /// under the registry lock prevents a delayed exhaustion response from
+    /// replacing work that has since been superseded.
+    pub fn replace_exhausted(
+        &self,
+        job_id: u64,
+        attempts: u64,
+        replacement: MiningWork,
+    ) -> Result<(), WorkRegistryError> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| WorkRegistryError::LockPoisoned)?;
+        let active = state
+            .active
+            .as_ref()
+            .ok_or(WorkRegistryError::NoActiveJob)?;
+        if active.job_id != job_id {
+            return Err(WorkRegistryError::Candidate(
+                CandidateValidationError::StaleJob,
+            ));
+        }
+        let available_nonces = u128::from(u64::MAX) - u128::from(active.header.nonce) + 1;
+        let expected_attempts = u128::from(active.max_attempts).min(available_nonces);
+        if u128::from(attempts) != expected_attempts {
+            return Err(WorkRegistryError::InvalidExhaustionReport);
+        }
+        if replacement.job_id <= state.last_job_id.unwrap_or(job_id) {
+            return Err(WorkRegistryError::JobIdNotIncreasing);
+        }
+        state.last_job_id = Some(replacement.job_id);
+        state.active = Some(replacement);
+        Ok(())
+    }
+
     /// Validate a miner response only against the node's current snapshot.
     ///
     /// The PoW digest is recomputed locally. This does not validate the block
@@ -249,6 +286,35 @@ mod tests {
         assert_eq!(
             registry.validate_exhausted(7, 4),
             Err(WorkRegistryError::NoActiveJob)
+        );
+    }
+
+    #[test]
+    fn exhausted_job_replacement_is_atomic_and_rejects_stale_reports() {
+        let registry = NodeWorkRegistry::default();
+        registry.publish(work(7)).unwrap();
+
+        assert_eq!(
+            registry.replace_exhausted(7, 3, work(8)),
+            Err(WorkRegistryError::InvalidExhaustionReport)
+        );
+        assert_eq!(registry.active_work().unwrap().job_id, 7);
+
+        assert_eq!(
+            registry.replace_exhausted(6, 4, work(8)),
+            Err(WorkRegistryError::Candidate(
+                CandidateValidationError::StaleJob
+            ))
+        );
+        assert_eq!(registry.active_work().unwrap().job_id, 7);
+
+        registry.replace_exhausted(7, 4, work(8)).unwrap();
+        assert_eq!(registry.active_work().unwrap().job_id, 8);
+        assert_eq!(
+            registry.validate_exhausted(7, 4),
+            Err(WorkRegistryError::Candidate(
+                CandidateValidationError::StaleJob
+            ))
         );
     }
 
