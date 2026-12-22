@@ -503,9 +503,6 @@ pub fn validate_genesis_vector_consistency(value: &StrictJsonValue) -> Result<()
     if le_u64(&header[108..116]) != nonce {
         return Err("serialized genesis header nonce mismatch".into());
     }
-    if string(value, &["genesis_header"], "genesis header") .is_empty() {
-        return Err("unreachable empty genesis header".into());
-    }
     let digest = string(value, &["genesis_header", "randomx_digest"], "genesis RandomX digest")?;
     let block_id = string(value, &["genesis_header", "block_id"], "genesis block ID")?;
     if digest != block_id {
