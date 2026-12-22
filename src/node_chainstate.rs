@@ -61,6 +61,55 @@ pub enum NodeChainstateProfileConfigError {
 }
 
 impl NodeChainstateConfig {
+    /// Build a complete chainstate configuration from an admitted profile,
+    /// but only when its identity matches independently supplied trust anchors.
+    ///
+    /// The profile supplies consensus and resource parameters; it does not
+    /// supply its own authority. Callers must obtain both anchors from a
+    /// separately trusted deployment configuration.
+    pub fn from_approved_profile_json(
+        profile_json: &[u8],
+        trusted_network_id: [u8; NETWORK_ID_LENGTH],
+        trusted_genesis_block_hash: [u8; 32],
+        block_store_recovery_limits: BlockStoreRecoveryLimits,
+    ) -> Result<Self, NodeChainstateProfileConfigError> {
+        let profile =
+            crate::network_profile_limits::approved_profile_runtime_config_from_json(profile_json)
+                .map_err(NodeChainstateProfileConfigError::Profile)?;
+
+        if trusted_network_id != profile.network_id {
+            return Err(NodeChainstateProfileConfigError::NetworkIdMismatch);
+        }
+        if trusted_genesis_block_hash != profile.genesis_block_hash {
+            return Err(NodeChainstateProfileConfigError::GenesisBlockHashMismatch);
+        }
+
+        let (block_limits, transaction_limits) = profile
+            .resource_limits
+            .runtime_limits()
+            .map_err(NodeChainstateProfileConfigError::Runtime)?;
+        let mut validation = BlockValidationParams {
+            network_pow_limit: profile.difficulty.network_pow_limit,
+            retarget_interval: profile.difficulty.retarget_interval,
+            target_timespan_seconds: profile.difficulty.target_timespan_seconds,
+            max_timespan_factor: profile.difficulty.max_timespan_factor,
+            max_coinbase_transaction_bytes: 0,
+            transaction_limits,
+        };
+        profile
+            .resource_limits
+            .apply_to_validation_params(&mut validation)
+            .map_err(NodeChainstateProfileConfigError::Runtime)?;
+
+        Ok(Self {
+            genesis_block_hash: trusted_genesis_block_hash,
+            validation,
+            network_id: trusted_network_id,
+            block_limits,
+            block_store_recovery_limits,
+        })
+    }
+
     /// Admit a complete approved profile envelope and atomically apply its
     /// resource ceilings and difficulty parameters to runtime validation.
     /// Draft profiles cannot use this production configuration path.
@@ -1140,10 +1189,32 @@ mod tests {
             crate::network_profile_limits::approved_profile_runtime_config_from_json(&admitted_json)
                 .unwrap();
 
-        let mut node_config = config(runtime.genesis_block_hash);
-        node_config.network_id = runtime.network_id;
-        let original = node_config;
-        node_config.apply_approved_profile_json(&admitted_json).unwrap();
+        assert!(matches!(
+            NodeChainstateConfig::from_approved_profile_json(
+                &admitted_json,
+                [0; crate::signing::NETWORK_ID_LENGTH],
+                runtime.genesis_block_hash,
+                BlockStoreRecoveryLimits::default(),
+            ),
+            Err(NodeChainstateProfileConfigError::NetworkIdMismatch)
+        ));
+        assert!(matches!(
+            NodeChainstateConfig::from_approved_profile_json(
+                &admitted_json,
+                runtime.network_id,
+                [0; 32],
+                BlockStoreRecoveryLimits::default(),
+            ),
+            Err(NodeChainstateProfileConfigError::GenesisBlockHashMismatch)
+        ));
+
+        let node_config = NodeChainstateConfig::from_approved_profile_json(
+            &admitted_json,
+            runtime.network_id,
+            runtime.genesis_block_hash,
+            BlockStoreRecoveryLimits::default(),
+        )
+        .unwrap();
 
         assert_eq!(node_config.validation.network_pow_limit, runtime.difficulty.network_pow_limit);
         assert_eq!(node_config.validation.retarget_interval, runtime.difficulty.retarget_interval);
@@ -1156,8 +1227,8 @@ mod tests {
         assert_eq!(node_config.validation.transaction_limits.max_inputs, runtime.resource_limits.max_inputs_per_transaction as usize);
         assert_eq!(node_config.validation.transaction_limits.max_outputs, runtime.resource_limits.max_outputs_per_transaction as usize);
         assert_eq!(node_config.validation.max_coinbase_transaction_bytes, runtime.resource_limits.max_coinbase_transaction_bytes as usize);
-        assert_eq!(node_config.network_id, original.network_id);
-        assert_eq!(node_config.genesis_block_hash, original.genesis_block_hash);
+        assert_eq!(node_config.network_id, runtime.network_id);
+        assert_eq!(node_config.genesis_block_hash, runtime.genesis_block_hash);
     }
 
     #[test]
