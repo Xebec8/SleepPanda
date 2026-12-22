@@ -715,24 +715,6 @@ impl<E: PowEngine> NodeRuntime<E> {
         mempool: Mempool,
         peers: PeerTcpRuntime,
     ) -> Self {
-    /// Construct a runtime from successfully recovered, exclusively locked state.
-    ///
-    /// The data-directory lock moves into the runtime and remains held until
-    /// the runtime is dropped. This prevents a second process from opening the
-    /// same chainstate while network or mining services still use it.
-    pub fn new_with_locked_chainstate(
-        engine: E,
-        recovered: crate::genesis_validation::LockedApprovedRegtestChainstate,
-        mempool: Mempool,
-        peers: PeerTcpRuntime,
-    ) -> Self {
-        let (data_dir_lock, chainstate) = recovered.into_parts();
-        let mut runtime = Self::new(engine, chainstate, mempool, peers);
-        runtime._data_dir_lock = Some(data_dir_lock);
-        runtime
-    }
-
-
         let resource_budget = peers.peer_manager().resource_budget();
         Self {
             engine,
@@ -759,9 +741,25 @@ impl<E: PowEngine> NodeRuntime<E> {
         }
     }
 
-    /// Scan one in-process mining batch using the node's configured elapsed-time
-    /// ceiling. This is wall-clock time between hashes, not thread CPU accounting.
-    /// External worker processes require a separate OS-level budget integration.
+    /// Construct a runtime from successfully recovered, exclusively locked state.
+    ///
+    /// The data-directory lock moves into the runtime and remains held until
+    /// the runtime is dropped. This prevents a second process from opening the
+    /// same chainstate while network or mining services still use it.
+    pub fn new_with_locked_chainstate(
+        engine: E,
+        recovered: crate::genesis_validation::LockedApprovedRegtestChainstate,
+        mempool: Mempool,
+        peers: PeerTcpRuntime,
+    ) -> Self {
+        let (data_dir_lock, chainstate) = recovered.into_parts();
+        let mut runtime = Self::new(engine, chainstate, mempool, peers);
+        runtime._data_dir_lock = Some(data_dir_lock);
+        runtime
+    }
+
+    /// Scan one in-process mining batch using the node's configured thread CPU-time ceiling. The miner's CPU use is measured
+    /// independently of peer I/O and other node work.
     pub fn scan_mining_job_batch_with_config(
         &self,
         job: &MiningJob,
