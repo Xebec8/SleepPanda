@@ -13,6 +13,8 @@ from pathlib import Path
 import re
 import sys
 
+from jsonschema import Draft202012Validator
+
 ROOT = Path(__file__).resolve().parents[1]
 DOMAIN = b"SleepPanda/NetworkProfile/v1\x00"
 U64_MAX = (1 << 64) - 1
@@ -74,6 +76,72 @@ def require_hex(value, label, size):
 def validate_profile(profile, allow_draft_regtest):
     if not isinstance(profile, dict):
         raise ValueError("profile root must be an object")
+    schema_path = ROOT / "schemas" / "network-profile-v2-draft.schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"), object_pairs_hook=reject_duplicate_keys)
+    schema_errors = sorted(Draft202012Validator(schema).iter_errors(profile), key=lambda error: list(map(str, error.absolute_path)))
+    if schema_errors:
+        first = schema_errors[0]
+        location = ".".join(str(part) for part in first.absolute_path) or "<root>"
+        raise ValueError(f"profile schema violation at {location}: {first.message}")
+    fixed_identifiers = {
+        ("consensus", "header", "field_encoding"): "header-fields-v1-le-target-be",
+        ("consensus", "header", "block_identifier"): "randomx-header-digest-v1",
+        ("consensus", "header", "pow_digest_byte_order"): "unsigned-big-endian-v1",
+        ("consensus", "proof_of_work", "header_input"): "canonical-116-byte-header-v1",
+        ("consensus", "proof_of_work", "genesis_key_derivation"): "sha256-network-signing-id-v1",
+        ("consensus", "proof_of_work", "ordinary_key_schedule", "key"): "scheduled-ancestor-block-id-v1",
+        ("consensus", "proof_of_work", "ordinary_key_schedule", "branch_selection"): "candidate-parent-branch-v1",
+        ("consensus", "proof_of_work", "ordinary_key_schedule", "preactivation_key"): "genesis-derived-key-v1",
+        ("consensus", "proof_of_work", "execution_modes"): "light-full-byte-identical-v1",
+        ("consensus", "proof_of_work", "failure_policy"): "validation-error-no-fallback-v1",
+        ("consensus", "proof_of_work", "target_comparison"): "digest-le-target-unsigned-be-v1",
+        ("consensus", "proof_of_work", "genesis_nonce_search"): "ascending-u64-first-match-no-wrap-v1",
+        ("consensus", "difficulty", "sampled_parent_height"): "candidate-height-minus-one-v1",
+        ("consensus", "difficulty", "sampled_ancestor_height"): "boundary-minus-interval-v1",
+        ("consensus", "difficulty", "arithmetic"): "integer-floor-multiply-divide-v1",
+        ("consensus", "difficulty", "zero_result"): "reject-v1",
+        ("consensus", "difficulty", "early_history"): "no-early-retarget-v1",
+        ("consensus", "difficulty", "missing_history"): "reject-missing-ancestor-v1",
+        ("consensus", "difficulty", "branch_selection"): "candidate-parent-branch-v1",
+        ("consensus", "difficulty", "sample_timestamp_order"): "adjacent-nondecreasing-v1",
+        ("consensus", "timestamps", "median_comparison"): "candidate-strictly-greater-v1",
+        ("consensus", "timestamps", "ancestry"): "candidate-parent-branch-v1",
+        ("consensus", "transactions", "txid_domain"): "txid-domain-v1",
+        ("consensus", "transactions", "authid_domain"): "authid-domain-v1",
+        ("consensus", "transactions", "pubkey_hash_domain"): "pubkeyhash-domain-v1",
+        ("consensus", "transactions", "merkle_rule"): "merkle-node-domain-odd-duplicate-single-leaf-v1",
+        ("consensus", "transactions", "reserved_null_outpoint"): "coinbase-only-v1",
+        ("consensus", "transactions", "same_block_dependencies"): "earlier-transaction-outputs-only-v1",
+        ("consensus", "transactions", "duplicate_inputs"): "reject-v1",
+        ("consensus", "transactions", "spend_template"): "single-ed25519-v1",
+        ("consensus", "transactions", "signature_message"): "network-bound-sighash-all-v1",
+        ("consensus", "transactions", "unknown_scripts"): "fail-closed-v1",
+        ("consensus", "coinbase", "unlocking_data"): "empty-v1",
+        ("consensus", "coinbase", "extra_nonce_script"): "op-return-spnd-cbextra-v1-u64le",
+        ("consensus", "coinbase", "utxo_accounting"): "commitment-output-unspendable-excluded-v1",
+        ("consensus", "coinbase", "rollover"): "checked-u64-after-header-nonce-exhaustion-retire-job-v1",
+        ("consensus", "coinbase", "genesis_exception"): "single-zero-value-op-return-output-v1",
+        ("consensus", "issuance", "truncation"): "remaining-cap-exact-v1",
+        ("consensus", "issuance", "genesis_issuance"): "zero-v1",
+        ("consensus", "issuance", "fees"): "transferred-value-not-new-issuance-v1",
+        ("consensus", "issuance", "reward_limit"): "subsidy-plus-valid-fees-v1",
+        ("consensus", "fork_choice", "work_formula"): "target-derived-integer-work-v1",
+        ("consensus", "fork_choice", "cumulative_work"): "checked-exact-sum-no-wrap-v1",
+        ("consensus", "fork_choice", "candidate_validity"): "contextual-validity-required-v1",
+        ("consensus", "fork_choice", "equal_work_tiebreak"): "local-policy-non-consensus-v1",
+        ("consensus", "activation", "future_deployments"): "network-specific-fixed-height-reviewed-v1",
+        ("consensus", "activation", "transition_branch"): "candidate-parent-branch-v1",
+        ("consensus", "activation", "unknown_versions"): "reject-v1",
+        ("consensus", "activation", "peer_rule_selection"): "local-consensus-only-v1",
+        ("consensus", "activation", "storage_schema_identifier"): "spnd-chainstate-v1",
+        ("genesis_transaction", "structure"): "single-zero-value-op-return-output-v1",
+    }
+    for path, expected in fixed_identifiers.items():
+        actual = profile
+        for part in path:
+            actual = actual[part]
+        if actual != expected:
+            raise ValueError(f"{'.'.join(path)} must equal approved identifier {expected!r}")
     allowed_source = set(ORDERS["root"]) | {"status", "unresolved_fields", "profile_fingerprint"}
     extra = set(profile) - allowed_source
     required = set(ORDERS["root"]) | {"status", "unresolved_fields"}
