@@ -93,6 +93,9 @@ fn run() -> Result<(), String> {
     }
 
     if recover_chainstate {
+        if !config_args.is_empty() {
+            return Err("--recover-chainstate does not accept operational config options; no daemon is started in recovery mode".into());
+        }
         let profile_path = profile_path.ok_or("--recover-chainstate requires --profile PATH")?;
         let data_dir = data_dir.ok_or("--recover-chainstate requires --data-dir PATH")?;
         let network_id = decode_hex_array::<16>(&trusted_network_id.ok_or("--recover-chainstate requires --trusted-network-id HEX")?)?;
