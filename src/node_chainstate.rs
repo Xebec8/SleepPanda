@@ -20,11 +20,11 @@ use crate::block_recovery::{
 };
 use crate::block_store::{BlockStore, BlockStoreRecoveryLimits};
 use crate::block_validation::{
-    validate_and_connect_block, validate_store_and_commit_block_with_storage_limit, BlockValidationError,
+    validate_and_connect_block, validate_store_and_commit_block_with_storage_limit, validate_store_and_commit_block_with_timestamp_params, BlockValidationError,
     BlockValidationParams, ConnectedBlock,
 };
 use crate::header::BlockHeader;
-use crate::network_profile_limits::{ProfileResourceLimitError, ProfileResourceLimits};
+use crate::network_profile_limits::{ProfileResourceLimitError, ProfileResourceLimits, ProfileTimestampParams};
 use crate::pow_engine::PowEngine;
 use crate::reorganization::{
     plan_reorganization, select_and_plan_reorganization, select_best_indexed_tip,
@@ -237,17 +237,23 @@ impl NodeChainstate {
             Option<&IndexedBlock>,
         ) -> Result<(IndexedBlock, BlockUndo), E>,
     {
+        let profile = crate::network_profile_limits::approved_profile_runtime_config_from_json(profile_json)
+            .map_err(|error| ApprovedProfileChainstateRecoveryError::ProfileConfig(
+                NodeChainstateProfileConfigError::Profile(error),
+            ))?;
         config
             .apply_approved_profile_json(profile_json)
             .map_err(ApprovedProfileChainstateRecoveryError::ProfileConfig)?;
-        Self::recover(
+        let mut recovered = Self::recover(
             block_store,
             journal_path,
             config,
             trusted_pre_genesis_utxos,
             validate_and_apply,
         )
-        .map_err(ApprovedProfileChainstateRecoveryError::Recovery)
+        .map_err(ApprovedProfileChainstateRecoveryError::Recovery)?;
+        recovered.timestamp_params = profile.timestamps;
+        Ok(recovered)
     }
 
     /// Recover using the production contextual validator for every non-genesis block.
@@ -382,7 +388,7 @@ impl NodeChainstate {
             return Err(NodeChainstateError::CandidateDoesNotExtendActiveTip);
         }
 
-        let (connected, sequence) = validate_store_and_commit_block_with_storage_limit(
+        let (connected, sequence) = validate_store_and_commit_block_with_timestamp_params(
             engine,
             &mut self.index,
             &mut self.utxos,
@@ -395,6 +401,8 @@ impl NodeChainstate {
             &self.config.network_id,
             self.config.block_limits,
             self.config.block_store_recovery_limits.max_total_bytes,
+            self.timestamp_params.median_time_past_window_blocks,
+            self.timestamp_params.future_time_allowance_seconds,
         )
         .map_err(NodeChainstateError::Validation)?;
 
