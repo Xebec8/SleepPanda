@@ -222,6 +222,25 @@ impl MiningJob {
         Ok(MiningBatchOutcome::Exhausted { hashes_attempted })
     }
 
+    /// Scan using the node's configured mining elapsed-time budget.
+    ///
+    /// This is the configuration-aware worker entry point. The config's
+    /// unlimited default retains count-bounded scanning; finite values are
+    /// enforced as elapsed wall-clock time between hashes, not thread CPU time.
+    pub fn scan_batch_with_node_config<E: PowEngine>(
+        &self,
+        engine: &E,
+        max_attempts: u64,
+        config: &crate::node_config::NodeConfig,
+    ) -> Result<MiningBatchOutcome, E::Error> {
+        match config.mining_elapsed_budget() {
+            Some(budget) => {
+                self.scan_batch_with_elapsed_budget(engine, max_attempts, budget)
+            }
+            None => self.scan_batch(engine, max_attempts),
+        }
+    }
+
     /// Whether this job has been superseded or cancelled.
     pub fn is_cancelled(&self) -> bool {
         self.cancel.load(Ordering::Acquire)
@@ -518,6 +537,28 @@ mod tests {
             }
         );
         assert_eq!(*engine.0.lock().unwrap(), vec![7]);
+    }
+
+    #[test]
+    fn configured_mining_budget_is_applied_by_job_scan_entry_point() {
+        let coordinator = MiningJobCoordinator::default();
+        let job = coordinator.start_job(b"key".to_vec(), template(7, [1; 32]), [0xff; 32]).unwrap();
+        let engine = RecordingEngine(std::sync::Mutex::new(Vec::new()));
+        let config = crate::node_config::NodeConfig::from_args([
+            "--max-mining-cpu-millis", "0",
+        ]).unwrap();
+
+        let outcome = job
+            .scan_batch_with_node_config(&engine, 10, &config)
+            .unwrap();
+
+        assert_eq!(
+            outcome,
+            MiningBatchOutcome::TimeBudgetReached {
+                hashes_attempted: 0
+            }
+        );
+        assert!(engine.0.lock().unwrap().is_empty());
     }
 
     #[test]
