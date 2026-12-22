@@ -1081,6 +1081,58 @@ mod tests {
     }
 
     #[test]
+    fn approved_profile_config_applies_difficulty_and_resource_limits_atomically() {
+        use crate::network_profile_json::{
+            canonical_profile_bytes_from_envelope, canonical_profile_json_bytes,
+            parse_strict_profile_json, profile_fingerprint, StrictJsonValue,
+        };
+
+        // Use pinned Regtest vectors in a synthetic admitted envelope; do not
+        // alter the checked-in draft or imply that Regtest is approved.
+        let draft = include_bytes!("../networks/regtest/profile-v2-draft.json");
+        let mut profile = parse_strict_profile_json(draft).unwrap();
+        if let StrictJsonValue::Object(root) = &mut profile {
+            root.iter_mut().find(|(key, _)| key == "status").unwrap().1 =
+                StrictJsonValue::String("approved".into());
+            root.iter_mut().find(|(key, _)| key == "unresolved_fields").unwrap().1 =
+                StrictJsonValue::Array(Vec::new());
+        } else {
+            panic!("profile root must be an object");
+        }
+        let canonical = canonical_profile_bytes_from_envelope(&profile).unwrap();
+        let fingerprint = profile_fingerprint(&canonical)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        if let StrictJsonValue::Object(root) = &mut profile {
+            root.push(("profile_fingerprint".into(), StrictJsonValue::String(fingerprint)));
+        }
+        let admitted_json = canonical_profile_json_bytes(&profile).unwrap();
+        let runtime =
+            crate::network_profile_limits::approved_profile_runtime_config_from_json(&admitted_json)
+                .unwrap();
+
+        let mut node_config = config(runtime.genesis_block_hash);
+        node_config.network_id = runtime.network_id;
+        let original = node_config;
+        node_config.apply_approved_profile_json(&admitted_json).unwrap();
+
+        assert_eq!(node_config.validation.network_pow_limit, runtime.difficulty.network_pow_limit);
+        assert_eq!(node_config.validation.retarget_interval, runtime.difficulty.retarget_interval);
+        assert_eq!(node_config.validation.target_timespan_seconds, runtime.difficulty.target_timespan_seconds);
+        assert_eq!(node_config.validation.max_timespan_factor, runtime.difficulty.max_timespan_factor);
+        assert_eq!(node_config.block_limits.max_block_bytes, runtime.resource_limits.max_block_bytes as usize);
+        assert_eq!(node_config.block_limits.max_transaction_bytes, runtime.resource_limits.max_transaction_bytes as usize);
+        assert_eq!(node_config.block_limits.max_transactions, runtime.resource_limits.max_transactions_per_block as usize);
+        assert_eq!(node_config.validation.transaction_limits.max_encoded_bytes, runtime.resource_limits.max_transaction_bytes as usize);
+        assert_eq!(node_config.validation.transaction_limits.max_inputs, runtime.resource_limits.max_inputs_per_transaction as usize);
+        assert_eq!(node_config.validation.transaction_limits.max_outputs, runtime.resource_limits.max_outputs_per_transaction as usize);
+        assert_eq!(node_config.validation.max_coinbase_transaction_bytes, runtime.resource_limits.max_coinbase_transaction_bytes as usize);
+        assert_eq!(node_config.network_id, original.network_id);
+        assert_eq!(node_config.genesis_block_hash, original.genesis_block_hash);
+    }
+
+    #[test]
     fn approved_profile_config_path_rejects_regtest_draft_without_mutation() {
         use crate::network_profile_limits::ApprovedProfileResourceLimitError;
         use super::NodeChainstateProfileConfigError;
