@@ -7,7 +7,7 @@
 //! consensus-authoritative; the receiving node must independently validate
 //! every candidate and full block.
 
-use sleeppanda_consensus::miner::{mine_nonce_range_cancellable, MinedHeader, MiningBatchOutcome};
+use sleeppanda_consensus::miner::{mine_nonce_range_cancellable, mine_nonce_range_cancellable_with_elapsed_budget, MinedHeader, MiningBatchOutcome};
 use sleeppanda_consensus::randomx::RandomXEngine;
 use sleeppanda_consensus::work_protocol::{
     decode_work, encode_worker_result, CandidateBlock, WorkerResult,
@@ -15,14 +15,16 @@ use sleeppanda_consensus::work_protocol::{
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 const MAX_WORK_FRAME_BYTES: u64 = 10 + 256;
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let fast = args.iter().any(|arg| arg == "--fast");
+    let elapsed_budget = parse_elapsed_budget(&args)?;
     if args.iter().any(|arg| arg == "--persistent") {
-        return run_persistent(fast);
+        return run_persistent(fast, elapsed_budget);
     }
 
     let mut frame = Vec::new();
@@ -43,14 +45,7 @@ fn run() -> Result<(), String> {
     }
     .map_err(|error| format!("RandomX initialization failed: {error:?}"))?;
 
-    match mine_nonce_range_cancellable(
-        &engine,
-        &work.key,
-        &work.header,
-        &work.pow_limit,
-        work.max_attempts,
-        &AtomicBool::new(false),
-    )
+    match scan_work(&engine, &work, elapsed_budget)?
     .map_err(|error| format!("RandomX hashing failed: {error:?}"))?
     {
         MiningBatchOutcome::Found(MinedHeader { header, digest, .. }) => {
@@ -70,9 +65,9 @@ fn run() -> Result<(), String> {
         MiningBatchOutcome::Cancelled { .. } => {
             Err("one-shot miner was unexpectedly cancelled".into())
         },
-        MiningBatchOutcome::TimeBudgetReached { hashes_attempted } => Err(format!(
-            "one-shot miner reached an unexpected elapsed-time budget after {hashes_attempted} hashes"
-        )),
+        MiningBatchOutcome::TimeBudgetReached { hashes_attempted } => {
+            write_result_frame(&WorkerResult::TimeBudgetReached { job_id: work.job_id, attempts: hashes_attempted })
+        },
     }
 }
 
@@ -108,7 +103,7 @@ fn read_stream_frame<R: Read>(input: &mut R) -> Result<Option<Vec<u8>>, String> 
 
 /// Persistent mode accepts successive bounded jobs until stdin reaches EOF.
 /// The RandomX dataset is reused only while the exact key remains unchanged.
-fn run_persistent(fast: bool) -> Result<(), String> {
+fn run_persistent(fast: bool, elapsed_budget: Option<Duration>) -> Result<(), String> {
     let stdin = io::stdin();
     let mut input = stdin.lock();
     let mut cached_engine: Option<(Vec<u8>, RandomXEngine)> = None;
@@ -129,14 +124,7 @@ fn run_persistent(fast: bool) -> Result<(), String> {
         }
 
         let (_, engine) = cached_engine.as_ref().expect("engine initialized above");
-        let result = match mine_nonce_range_cancellable(
-            engine,
-            &work.key,
-            &work.header,
-            &work.pow_limit,
-            work.max_attempts,
-            &AtomicBool::new(false),
-        )
+        let result = match scan_work(engine, &work, elapsed_budget)?
         .map_err(|error| format!("RandomX hashing failed: {error:?}"))?
         {
             MiningBatchOutcome::Found(MinedHeader { header, digest, .. }) => {
@@ -153,15 +141,40 @@ fn run_persistent(fast: bool) -> Result<(), String> {
             MiningBatchOutcome::Cancelled { .. } => {
                 return Err("persistent miner job was unexpectedly cancelled".into())
             },
-            MiningBatchOutcome::TimeBudgetReached { hashes_attempted } => {
-                return Err(format!(
-                    "persistent miner reached an unexpected elapsed-time budget after {hashes_attempted} hashes"
-                ))
-            }
+            MiningBatchOutcome::TimeBudgetReached { hashes_attempted } => WorkerResult::TimeBudgetReached { job_id: work.job_id, attempts: hashes_attempted },
         };
         write_result_frame(&result)?;
     }
     Ok(())
+}
+
+fn parse_elapsed_budget(args: &[String]) -> Result<Option<Duration>, String> {
+    let Some(index) = args.iter().position(|arg| arg == "--max-elapsed-ms") else {
+        return Ok(None);
+    };
+    let value = args.get(index + 1).ok_or("--max-elapsed-ms requires a value")?;
+    let millis = value.parse::<u64>().map_err(|_| "--max-elapsed-ms must be a positive integer")?;
+    if millis == 0 {
+        return Err("--max-elapsed-ms must be greater than zero".into());
+    }
+    Ok(Some(Duration::from_millis(millis)))
+}
+
+fn scan_work(
+    engine: &RandomXEngine,
+    work: &sleeppanda_consensus::work_protocol::MiningWork,
+    elapsed_budget: Option<Duration>,
+) -> Result<MiningBatchOutcome, String> {
+    let cancel = AtomicBool::new(false);
+    let result = match elapsed_budget {
+        Some(budget) => mine_nonce_range_cancellable_with_elapsed_budget(
+            engine, &work.key, &work.header, &work.pow_limit, work.max_attempts, &cancel, budget,
+        ),
+        None => mine_nonce_range_cancellable(
+            engine, &work.key, &work.header, &work.pow_limit, work.max_attempts, &cancel,
+        ),
+    };
+    result.map_err(|error| format!("RandomX hashing failed: {error:?}"))
 }
 
 fn write_result_frame(result: &WorkerResult) -> Result<(), String> {
