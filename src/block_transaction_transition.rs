@@ -7,7 +7,9 @@
 //! and canonical TxId derivation remain caller responsibilities.
 
 use crate::block_index::BranchBlockIndex;
-use crate::block_transactions::{validate_block_transactions, BlockTransactionError};
+use crate::block_transactions::{
+    validate_block_transactions, validate_coinbase_extra_nonce_commitment, BlockTransactionError,
+};
 use crate::coinbase_maturity::{validate_coinbase_maturity, CoinbaseMaturityError};
 use crate::signing::NETWORK_ID_LENGTH;
 use crate::spend_validation::{validate_input_authorizations, SpendAuthorizationError};
@@ -95,6 +97,8 @@ fn apply_validated_block_transactions_inner(
     block_context: Option<(&BranchBlockIndex, &[u8; 32], [u8; 32], u64)>,
 ) -> Result<(u64, BlockUndo), BlockTransactionTransitionError> {
     let validated = validate_block_transactions(transactions)
+        .map_err(BlockTransactionTransitionError::Structure)?;
+    validate_coinbase_extra_nonce_commitment(&validated.coinbase)
         .map_err(BlockTransactionTransitionError::Structure)?;
 
     if validated.ordinary.len() != ordinary_txids.len() {
@@ -484,6 +488,26 @@ mod tests {
             ))
         );
         assert!(utxos.get(&point).is_some());
+    }
+
+    #[test]
+    fn rejects_malformed_coinbase_commitment_before_mutating_state() {
+        let key = SigningKey::from_bytes(&[0x2d; 32]);
+        let (mut utxos, _) = funded_utxos(&key);
+        let before = utxos.clone();
+        let mut malformed = coinbase();
+        malformed.outputs[1].locking_script[2] ^= 0x01;
+
+        let result = apply_validated_block_transactions(
+            &mut utxos, &[malformed], [0x61; 32], &[], 0, &NETWORK_ID,
+        );
+        assert_eq!(
+            result,
+            Err(BlockTransactionTransitionError::Structure(
+                BlockTransactionError::InvalidCoinbaseExtraNonceCommitment
+            ))
+        );
+        assert_eq!(utxos, before);
     }
 
     #[test]
