@@ -688,6 +688,7 @@ pub struct NodeRuntime<E: PowEngine> {
     mining_coordinator: MiningJobCoordinator,
     active_mining_transactions: Vec<Transaction>,
     last_miner_exhaustion: Option<(u64, u64)>,
+    last_miner_time_budget: Option<(u64, u64)>,
     external_miner_rollover: Option<ExternalMinerRolloverPolicy>,
     external_miner: crate::miner_process::MinerProcessSupervisor,
 }
@@ -730,6 +731,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             mining_coordinator: MiningJobCoordinator::default(),
             active_mining_transactions: Vec::new(),
             last_miner_exhaustion: None,
+            last_miner_time_budget: None,
             external_miner_rollover: None,
             external_miner: crate::miner_process::MinerProcessSupervisor::default(),
         }
@@ -945,12 +947,85 @@ impl<E: PowEngine> NodeRuntime<E> {
                     Ok(Some((accepted, dropped))) => Ok(ExternalMinerPoll::Accepted(accepted, dropped)),
                     Ok(None) => Ok(ExternalMinerPoll::Exhausted),
                     Err(NodeRuntimeError::MinerTimeBudgetReached { job_id, attempts }) => {
+                        self.last_miner_time_budget = Some((job_id, attempts));
                         Ok(ExternalMinerPoll::TimeBudgetReached { job_id, attempts })
                     }
                     Err(error) => Err(error),
                 }
             }
         }
+    }
+
+    /// Resume a time-budget-limited batch at the first nonce not yet attempted.
+    ///
+    /// Unlike exhaustion continuation, this keeps the same coinbase/template
+    /// and does not invoke nonce-space rollover. The remaining attempt budget
+    /// is reduced by the worker's validated progress report.
+    pub fn continue_external_miner_after_time_budget(
+        &mut self,
+        next_job_id: u64,
+    ) -> Result<ExternalMinerContinuation, NodeRuntimeError> {
+        let (previous_job_id, attempts) = self.last_miner_time_budget.ok_or_else(|| {
+            NodeRuntimeError::Mining(MiningServiceError::Registry(
+                crate::work_registry::WorkRegistryError::InvalidExhaustionReport,
+            ))
+        })?;
+        if !self.external_miner.is_persistent_active() {
+            return Err(NodeRuntimeError::MinerProcess(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "time-budget continuation requires an active persistent miner",
+            )));
+        }
+        let mut next_work = self.mining_registry.active_work().map_err(|error| {
+            NodeRuntimeError::Mining(MiningServiceError::Registry(error))
+        })?;
+        if next_work.job_id != previous_job_id {
+            return Err(NodeRuntimeError::Mining(MiningServiceError::Registry(
+                crate::work_registry::WorkRegistryError::InvalidExhaustionReport,
+            )));
+        }
+        let Some(next_nonce) = next_nonce_after_exhausted_batch(next_work.header.nonce, attempts) else {
+            return Err(NodeRuntimeError::Mining(MiningServiceError::Registry(
+                crate::work_registry::WorkRegistryError::InvalidExhaustionReport,
+            )));
+        };
+        next_work.job_id = next_job_id;
+        next_work.header.nonce = next_nonce;
+        next_work.max_attempts = next_work.max_attempts.checked_sub(attempts).ok_or_else(|| {
+            NodeRuntimeError::Mining(MiningServiceError::Registry(
+                crate::work_registry::WorkRegistryError::InvalidExhaustionReport,
+            ))
+        })?;
+        let frame = crate::work_protocol::encode_work(&next_work)
+            .map_err(NodeRuntimeError::WorkProtocol)?;
+        self.mining_registry
+            .replace_partial(previous_job_id, attempts, next_work.clone())
+            .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
+        if let Err(error) = self.mining_coordinator.start_job(
+            next_work.key.clone(),
+            next_work.header.clone(),
+            next_work.pow_limit,
+        ) {
+            let _ = self.mining_registry.invalidate();
+            self.mining_coordinator.cancel_active();
+            self.active_mining_transactions.clear();
+            self.last_miner_time_budget = None;
+            let _ = self.external_miner.cancel();
+            return Err(NodeRuntimeError::MiningCoordinator(error));
+        }
+        if let Err(error) = self.external_miner.send_work_frame(&frame) {
+            let _ = self.mining_registry.invalidate();
+            self.mining_coordinator.cancel_active();
+            self.active_mining_transactions.clear();
+            self.last_miner_time_budget = None;
+            let _ = self.external_miner.cancel();
+            return Err(NodeRuntimeError::MinerProcess(error));
+        }
+        self.last_miner_time_budget = None;
+        Ok(ExternalMinerContinuation::Continued {
+            job_id: next_job_id,
+            next_nonce,
+        })
     }
 
     /// Continue a validated exhausted batch without restarting the persistent worker.
@@ -997,6 +1072,7 @@ impl<E: PowEngine> NodeRuntime<E> {
                 self.mining_coordinator.cancel_active();
                 self.active_mining_transactions.clear();
                 self.last_miner_exhaustion = None;
+            self.last_miner_time_budget = None;
                 self.external_miner
                     .cancel()
                     .map_err(NodeRuntimeError::MinerProcess)?;
@@ -1019,6 +1095,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             self.mining_coordinator.cancel_active();
             self.active_mining_transactions.clear();
             self.last_miner_exhaustion = None;
+            self.last_miner_time_budget = None;
             let _ = self.external_miner.cancel();
             return Err(NodeRuntimeError::MiningCoordinator(error));
         }
@@ -1027,6 +1104,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             self.mining_coordinator.cancel_active();
             self.active_mining_transactions.clear();
             self.last_miner_exhaustion = None;
+            self.last_miner_time_budget = None;
             let _ = self.external_miner.cancel();
             return Err(NodeRuntimeError::MinerProcess(error));
         }
@@ -1089,6 +1167,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             self.mining_coordinator.cancel_active();
             self.active_mining_transactions.clear();
             self.last_miner_exhaustion = None;
+            self.last_miner_time_budget = None;
             self.external_miner_rollover = None;
             self.external_miner
                 .cancel()
@@ -1110,6 +1189,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             self.mining_coordinator.cancel_active();
             self.active_mining_transactions.clear();
             self.last_miner_exhaustion = None;
+            self.last_miner_time_budget = None;
             let _ = self.external_miner.cancel();
             return Err(NodeRuntimeError::MiningCoordinator(error));
         }
@@ -1311,6 +1391,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             let _ = self.external_miner.cancel();
             self.active_mining_transactions.clear();
             self.last_miner_exhaustion = None;
+            self.last_miner_time_budget = None;
             self.external_miner_rollover = None;
         }
         let admitted = admission_result.map_err(NodeRuntimeError::Admission)?;
