@@ -2630,13 +2630,13 @@ impl<E: PowEngine> NodeRuntime<E> {
     /// listener, peer factory, network policy, and time source). The supervisor
     /// owns cadence and invokes runtime teardown exactly once on shutdown or
     /// cycle failure. Durable storage flushing remains application-owned.
-    pub fn run_supervised<C, E>(
+    pub fn run_supervised<C, CycleError>(
         &mut self,
         supervisor: &NodeSupervisor,
         mut cycle: C,
-    ) -> (NodeSupervisorReport<E>, Option<NodeShutdownReport>)
+    ) -> (NodeSupervisorReport<CycleError>, Option<NodeShutdownReport>)
     where
-        C: FnMut(&mut Self) -> Result<(), E>,
+        C: FnMut(&mut Self) -> Result<(), CycleError>,
     {
         let mut shutdown_report = None;
         let report = supervisor.run_with_action(|action| match action {
@@ -2656,11 +2656,11 @@ impl<E: PowEngine> NodeRuntime<E> {
     /// supported termination signals use the same exactly-once teardown path as an
     /// explicit `ShutdownHandle` request. Durable chainstate flushing remains owned
     /// by the process storage layer.
-    pub fn run_supervised_with_signal_handler<C, E>(
+    pub fn run_supervised_with_signal_handler<C, CycleError>(
         &mut self,
         supervisor: &NodeSupervisor,
         cycle: C,
-    ) -> Result<(NodeSupervisorReport<E>, Option<NodeShutdownReport>), crate::node_supervisor::ShutdownSignalError>
+    ) -> Result<(NodeSupervisorReport<CycleError>, Option<NodeShutdownReport>), crate::node_supervisor::ShutdownSignalError>
     where
         C: FnMut(&mut Self) -> Result<(), E>,
     {
@@ -2716,19 +2716,19 @@ impl<E: PowEngine> NodeRuntime<E> {
     /// shutdown was requested or the bounded cycle failed. Persistence errors
     /// are reported separately from cycle errors because they use a different
     /// error type and must not be silently discarded by the supervisor.
-    pub fn run_supervised_with_address_book<C, E>(
+    pub fn run_supervised_with_address_book<C, CycleError>(
         &mut self,
         supervisor: &NodeSupervisor,
         address_book: &mut PeerAddressBook,
         address_book_path: impl AsRef<Path>,
         mut cycle: C,
     ) -> (
-        NodeSupervisorReport<E>,
+        NodeSupervisorReport<CycleError>,
         Option<NodeShutdownReport>,
         Option<std::io::Error>,
     )
     where
-        C: FnMut(&mut Self, &mut PeerAddressBook) -> Result<(), E>,
+        C: FnMut(&mut Self, &mut PeerAddressBook) -> Result<(), CycleError>,
     {
         let path = address_book_path.as_ref();
         let mut shutdown_report = None;
