@@ -122,6 +122,7 @@ mod tests {
             retarget_interval: 2_016,
             target_timespan_seconds: 120_960,
             max_timespan_factor: 4,
+            max_coinbase_transaction_bytes: 16_384,
             transaction_limits: TransactionEncodingLimits {
                 max_encoded_bytes: 10_000,
                 max_inputs: 10,
