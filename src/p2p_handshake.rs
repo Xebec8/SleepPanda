@@ -8,12 +8,13 @@
 
 use crate::p2p_message::{PeerMessage, PeerMessageKind};
 
-/// Version payload is a four-byte network identifier followed by an eight-byte nonce.
-pub const VERSION_PAYLOAD_BYTES: usize = 12;
+/// Version payload is a 16-byte network identifier followed by an eight-byte nonce.
+/// This is the profile-bound handshake format; legacy four-byte IDs are rejected.
+pub const VERSION_PAYLOAD_BYTES: usize = 24;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PeerHandshakeConfig {
-    pub network_id: [u8; 4],
+    pub network_id: [u8; 16],
     pub local_nonce: u64,
 }
 
@@ -102,11 +103,11 @@ impl PeerHandshake {
                     self.state = HandshakeState::Failed;
                     return Err(HandshakeError::InvalidVersionPayload);
                 }
-                let network_id: [u8; 4] = message.payload[0..4]
+                let network_id: [u8; 16] = message.payload[0..16]
                     .try_into()
                     .expect("validated version payload length");
                 let nonce = u64::from_le_bytes(
-                    message.payload[4..12]
+                    message.payload[16..24]
                         .try_into()
                         .expect("validated version payload length"),
                 );
@@ -168,7 +169,7 @@ impl PeerHandshake {
     }
 }
 
-pub fn encode_version_payload(network_id: [u8; 4], nonce: u64) -> Vec<u8> {
+pub fn encode_version_payload(network_id: [u8; 16], nonce: u64) -> Vec<u8> {
     let mut payload = Vec::with_capacity(VERSION_PAYLOAD_BYTES);
     payload.extend_from_slice(&network_id);
     payload.extend_from_slice(&nonce.to_le_bytes());
@@ -181,7 +182,7 @@ mod tests {
 
     fn config(nonce: u64) -> PeerHandshakeConfig {
         PeerHandshakeConfig {
-            network_id: *b"SPND",
+            network_id: *b"SleepPandaNetID",
             local_nonce: nonce,
         }
     }
@@ -189,7 +190,7 @@ mod tests {
     fn version(nonce: u64) -> PeerMessage {
         PeerMessage {
             kind: PeerMessageKind::Version,
-            payload: encode_version_payload(*b"SPND", nonce),
+            payload: encode_version_payload(*b"SleepPandaNetID", nonce),
         }
     }
 
