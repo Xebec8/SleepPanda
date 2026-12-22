@@ -137,6 +137,56 @@ pub fn validate_regtest_genesis<E: PowEngine>(
     ))
 }
 
+
+/// Errors while opening an approved Regtest chainstate with the pinned genesis validator.
+#[derive(Debug)]
+pub enum ApprovedRegtestChainstateRecoveryError {
+    Profile(crate::network_profile_limits::ApprovedProfileResourceLimitError),
+    RandomX(crate::randomx::RandomXError),
+    Recovery(
+        crate::node_chainstate::ApprovedProfileChainstateRecoveryError<
+            crate::node_chainstate::RecoveryConsensusError<
+                RegtestGenesisError<crate::randomx::RandomXError>,
+            >,
+        >,
+    ),
+}
+
+/// Recover an approved Regtest profile using its network-derived RandomX key,
+/// an empty pre-genesis UTXO set, and the exact checked-in Regtest genesis
+/// validator. This intentionally cannot be used for other networks.
+pub fn recover_approved_regtest_chainstate(
+    block_store: BlockStore,
+    journal_path: impl AsRef<std::path::Path>,
+    config: NodeChainstateConfig,
+    profile_json: &[u8],
+    adjusted_time: u64,
+) -> Result<NodeChainstate, ApprovedRegtestChainstateRecoveryError> {
+    let profile =
+        crate::network_profile_limits::approved_profile_runtime_config_from_json(profile_json)
+            .map_err(ApprovedRegtestChainstateRecoveryError::Profile)?;
+    let genesis_key: Hash256 = Sha256::digest(
+        [GENESIS_KEY_DOMAIN, profile.network_id.as_slice()].concat(),
+    )
+    .into();
+    let engine = crate::randomx::RandomXEngine::new(&genesis_key)
+        .map_err(ApprovedRegtestChainstateRecoveryError::RandomX)?;
+
+    NodeChainstate::recover_with_approved_profile_consensus(
+        block_store,
+        journal_path,
+        config,
+        profile_json,
+        &UtxoSet::new(),
+        &engine,
+        adjusted_time,
+        |id, block, transactions, staged_utxos| {
+            validate_regtest_genesis(id, block, transactions, staged_utxos, &engine)
+        },
+    )
+    .map_err(ApprovedRegtestChainstateRecoveryError::Recovery)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
