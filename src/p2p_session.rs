@@ -217,7 +217,7 @@ mod tests {
 
     fn handshake(nonce: u64) -> PeerHandshakeConfig {
         PeerHandshakeConfig {
-            network_id: *b"SPND",
+            network_id: *b"SleepPandaNetID",
             local_nonce: nonce,
         }
     }
