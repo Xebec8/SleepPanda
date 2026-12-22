@@ -111,7 +111,7 @@ The node exclusively owns the extra-nonce counter; workers receive immutable wor
 
 ### 4.2 Genesis coinbase
 
-For mainnet, testnet, and regtest, the genesis block MUST contain exactly one transaction: its coinbase. That coinbase MUST contain exactly one output with value zero and a provably unspendable locking condition. Genesis MUST contain no additional transactions and MUST create no spendable value or subsidy issuance. The first ordinary block at height 1 follows the normal 50 SPND initial subsidy schedule, subject to the cumulative issuance cap and ordinary reward validation. The exact canonical locking-script bytes and their interpretation remain a launch-gate decision to be finalized with the v1 spend-template/script rules; implementations MUST NOT infer or invent those bytes.
+For mainnet, testnet, and regtest, the genesis block MUST contain exactly one transaction: its coinbase. That coinbase MUST contain exactly one output with value zero and locking script exactly the single byte `6a` (`OP_RETURN`). Its input MUST use the reserved null outpoint, empty unlocking data, and final sequence; its transaction version MUST be 1 and lock time MUST be zero. Genesis MUST contain no additional transactions and MUST create no spendable value or subsidy issuance. The first ordinary block at height 1 follows the normal 50 SPND initial subsidy schedule, subject to the cumulative issuance cap and ordinary reward validation. This exact canonical encoding was owner-approved on 2026-12-19 and is recorded in `docs/genesis-profile-decision-record.md`; it is not an unresolved script-template choice. Independent reproduction of the serialized transaction, TxId, and per-network genesis vectors remains a verification gate.
 
 ### 4.3 Reward limit
 
