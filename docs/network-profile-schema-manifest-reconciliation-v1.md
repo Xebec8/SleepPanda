@@ -68,3 +68,21 @@ Every value needs to be checked against the normative consensus spec and source 
 ## Readiness statement
 
 The three checked-in network manifests remain drafts. This reconciliation does not change them, compute a fingerprint, establish production-loadability, implement a validator, or claim tests/benchmarks. Step 2 remains open until the profile values, schema, genesis vectors, and independent verification gates are resolved and explicitly approved.
+
+## Recommended schema v2 approval candidate
+
+The following choices are recommended as one coherent decision set for owner review. They are not approved merely by being recorded here.
+
+1. **Version boundary:** use top-level `schema_version: 2` for the expanded ten-group consensus object. Keep `profile_version: "v1"` because this describes the consensus rule set, not the serialization of the profile document. Existing schema-v1 manifests remain historical, non-loadable drafts; no implicit conversion or compatibility fallback is permitted.
+2. **Genesis context placement:** put `genesis_height`, `genesis_timestamp_unix_seconds`, and `previous_block_id` together in an ordered `consensus.genesis_context` object. The values are explicit trusted profile inputs. The serialized genesis header remains a derived known-answer vector and MUST be parsed/recomputed to prove that its height context, timestamp, and previous ID match those fields. Do not repeat these values as separately authoritative fields elsewhere in the canonical preimage.
+3. **Single target authority:** `consensus.proof_of_work.initial_target` is the sole authoritative genesis/initial target, and `network_pow_limit` is the sole authoritative maximum. Retain `genesis_header.target` in the human/machine manifest only as a derived assertion for header inspection; exclude that duplicate field from canonical preimage bytes and require exact equality with `initial_target`. This prevents two competing target authorities while preserving the approved manifest's useful vector field.
+4. **Derived genesis vectors:** retain the serialized transaction, TxId, Merkle root, serialized header, nonce, RandomX digest, and block ID as explicit expected vectors. Recompute each from its authoritative inputs and reject any mismatch. Their inclusion in the profile fingerprint commits the approved known-answer values; it does not replace independent recomputation.
+5. **Storage identity:** include a fixed `activation.storage_schema_identifier` value (proposed exact value: `spnd-chainstate-v1`) in the canonical profile preimage. Treat it as a distinct namespace from `schema_version`, `profile_version`, and the profile fingerprint. The data-directory marker must store both the profile fingerprint and this storage identifier; startup must compare both before journal replay, snapshot recovery, or mutation. No automatic migration or downgrade is allowed.
+6. **Draft-only unresolved values:** represent unresolved mainnet/testnet target and PoW-limit values, and the six benchmark-selected variable resource limits, as null only in non-loadable review artifacts. Production canonical preimages contain no nulls. Do not substitute CI-runner measurements or guessed limits.
+
+### Required approval questions
+
+Owner approval is requested for the six structural choices above, plus the complete ordered ten-group field list and each stable identifier's exact semantics. Numeric target/PoW-limit and resource-limit decisions remain separate evidence-based gates; approving the schema must not be interpreted as approving those numbers. Before implementation, publish a machine-readable schema, canonical serializer rules (including duplicate-key rejection, unsigned integer bounds, and exact key ordering), and independent canonicalization known-answer vectors.
+
+Until those approvals and independent vectors exist, do not change the checked-in genesis manifests, generate production fingerprints, implement a permissive profile loader, or enable normal daemon startup. This is an approval candidate only; it does not claim tests, benchmarks, or independent verification were run in this pass.
+
