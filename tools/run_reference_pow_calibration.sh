@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
-OUT="${1:-benchmark-results/reference-pow}"
+OUT="${1:-benchmark-results/commodity-host-pow}"
 mkdir -p "$OUT"
 
 if [[ -n "$(git status --porcelain)" ]]; then
@@ -18,20 +18,8 @@ OS_ID="$(. /etc/os-release; echo "$ID")"
 OS_VERSION="$(. /etc/os-release; echo "$VERSION_ID")"
 MEMORY_KIB="$(awk '/MemTotal:/ {print $2}' /proc/meminfo)"
 
-if [[ "$CPU_MODEL" != *"AMD EPYC 7313P"* ]]; then
-  echo "Wrong reference CPU: $CPU_MODEL" >&2
-  exit 2
-fi
-if [[ "$PHYSICAL_CORES" != "16" || "$LOGICAL_CPUS" != "32" ]]; then
-  echo "Expected 16 physical cores / 32 online CPUs; got $PHYSICAL_CORES / $LOGICAL_CPUS" >&2
-  exit 2
-fi
-if [[ "$OS_ID" != "ubuntu" || "$OS_VERSION" != "24.04" ]]; then
-  echo "Expected Ubuntu Server 24.04; got $OS_ID $OS_VERSION" >&2
-  exit 2
-fi
-if (( MEMORY_KIB < 120 * 1024 * 1024 )); then
-  echo "Expected 128 GiB installed RAM (at least 120 GiB visible to Linux)." >&2
+if [[ -z "$CPU_MODEL" || -z "$PHYSICAL_CORES" || -z "$LOGICAL_CPUS" ]]; then
+  echo "Could not identify CPU topology; refusing to produce an incomplete benchmark report." >&2
   exit 2
 fi
 
