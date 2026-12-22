@@ -11,10 +11,7 @@ fn unique_config_path() -> std::path::PathBuf {
         .duration_since(UNIX_EPOCH)
         .expect("system clock should be after Unix epoch")
         .as_nanos();
-    std::env::temp_dir().join(format!(
-        "spnd-node-cli-{}-{nonce}.conf",
-        std::process::id()
-    ))
+    std::env::temp_dir().join(format!("spnd-node-cli-{}-{nonce}.conf", std::process::id()))
 }
 
 #[test]
