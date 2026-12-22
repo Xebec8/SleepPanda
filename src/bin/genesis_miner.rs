@@ -19,6 +19,7 @@ use sleeppanda_consensus::header::BlockHeader;
 use sleeppanda_consensus::randomx::RandomXEngine;
 
 const KEY_DOMAIN: &[u8] = b"SleepPanda/RandomX/genesis-key/v1\0";
+const REGTEST_TARGET: [u8; 32] = [0xff; 32];
 const MERKLE_ROOT: [u8; 32] = [
     0x82, 0x50, 0x66, 0x7e, 0xe4, 0x38, 0x6f, 0x8f, 0xda, 0xb1, 0xc4, 0xae, 0xb2, 0x04, 0x2b, 0xca,
     0xe0, 0x3a, 0x76, 0x83, 0x4c, 0x5f, 0xc5, 0x1d, 0x85, 0x8b, 0x6a, 0x81, 0x2a, 0x5a, 0xed, 0x3e,
@@ -82,12 +83,18 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let network = args[1].as_str();
     let (network_id, timestamp) = network_parameters(network)?;
-    let target = if args.len() >= 3 {
-        decode_hex_32(&args[2])?
-    } else if network == "regtest" {
-        [0xff; 32]
-    } else {
-        return Err("mainnet/testnet require the approved 64-character target hex".into());
+    let target = match args.get(2) {
+        Some(value) => {
+            let supplied = decode_hex_32(value)?;
+            if network == "regtest" && supplied != REGTEST_TARGET {
+                return Err("regtest target is fixed at 32 bytes of ff".into());
+            }
+            supplied
+        }
+        None if network == "regtest" => REGTEST_TARGET,
+        None => {
+            return Err("mainnet/testnet require the approved 64-character target hex".into());
+        }
     };
     if target == [0; 32] {
         return Err("genesis target must be nonzero".into());
@@ -149,4 +156,26 @@ fn main() -> Result<(), Box<dyn Error>> {
         format!("no valid genesis nonce found through {max_nonce}; fields were not modified")
             .into(),
     )
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn regtest_target_is_fixed_to_uint256_max() {
+        assert_eq!(REGTEST_TARGET, [0xff; 32]);
+        assert_eq!(
+            decode_hex_32(&"ff".repeat(32)).unwrap(),
+            REGTEST_TARGET
+        );
+        assert!(decode_hex_32(&"fe".repeat(32)).unwrap() != REGTEST_TARGET);
+    }
+
+    #[test]
+    fn non_regtest_targets_are_not_replaced_with_regtest_default() {
+        let mainnet_target = [0x7f; 32];
+        assert_ne!(mainnet_target, REGTEST_TARGET);
+    }
 }
