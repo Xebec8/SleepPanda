@@ -184,6 +184,14 @@ pub enum ApprovedProfileResourceLimitError {
     MissingOrInvalidField(&'static str),
 }
 
+/// Exact genesis bytes carried from an admitted profile into runtime setup.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProfileGenesisData {
+    pub serialized_header: [u8; crate::header::BLOCK_HEADER_SIZE],
+    pub serialized_transaction: Vec<u8>,
+    pub transaction_id: [u8; 32],
+}
+
 /// Identity and resource configuration extracted from one admitted profile.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProfileDifficultyParams {
@@ -204,6 +212,7 @@ pub struct ApprovedProfileRuntimeConfig {
     pub network: String,
     pub network_id: [u8; crate::signing::NETWORK_ID_LENGTH],
     pub genesis_block_hash: [u8; 32],
+    pub genesis: ProfileGenesisData,
     pub resource_limits: ProfileResourceLimits,
     pub difficulty: ProfileDifficultyParams,
     pub timestamps: ProfileTimestampParams,
@@ -249,6 +258,24 @@ pub fn approved_profile_runtime_config_from_json(
             _ => Err(ApprovedProfileResourceLimitError::MissingOrInvalidField(key)),
         }
     }
+    fn decode_hex_bytes(
+        text: &str,
+        field: &'static str,
+    ) -> Result<Vec<u8>, ApprovedProfileResourceLimitError> {
+        if text.len() % 2 != 0 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(ApprovedProfileResourceLimitError::MissingOrInvalidField(field));
+        }
+        text.as_bytes().chunks_exact(2).map(|pair| {
+            let digit = |byte: u8| match byte {
+                b'0'..=b'9' => byte - b'0',
+                b'a'..=b'f' => byte - b'a' + 10,
+                b'A'..=b'F' => byte - b'A' + 10,
+                _ => unreachable!(),
+            };
+            Ok((digit(pair[0]) << 4) | digit(pair[1]))
+        }).collect()
+    }
+
     fn decode_hex<const N: usize>(
         text: &str,
         field: &'static str,
@@ -350,10 +377,50 @@ pub fn approved_profile_runtime_config_from_json(
         ApprovedProfileResourceLimitError::Admission(format!("invalid profile resource limits: {error:?}"))
     })?;
 
+    let serialized_header = decode_hex::<{ crate::header::BLOCK_HEADER_SIZE }>(
+        string(genesis, "serialized_header")?,
+        "genesis_header.serialized_header",
+    )?;
+    let decoded_header = crate::header::BlockHeader::deserialize(&serialized_header)
+        .map_err(|_| ApprovedProfileResourceLimitError::MissingOrInvalidField("genesis_header.serialized_header"))?;
+    if decoded_header.version != 1 || decoded_header.serialize() != serialized_header {
+        return Err(ApprovedProfileResourceLimitError::Admission(
+            "non-canonical serialized genesis header".to_owned(),
+        ));
+    }
+
+    let genesis_transaction = member(&profile, "genesis_transaction")
+        .ok_or(ApprovedProfileResourceLimitError::MissingOrInvalidField("genesis_transaction"))?;
+    let serialized_transaction = decode_hex_bytes(
+        string(genesis_transaction, "serialized_transaction_hex")?,
+        "genesis_transaction.serialized_transaction_hex",
+    )?;
+    let transaction_id = decode_hex::<32>(
+        string(genesis_transaction, "txid")?,
+        "genesis_transaction.txid",
+    )?;
+    let (_, transaction_limits) = limits.runtime_limits().map_err(|error| {
+        ApprovedProfileResourceLimitError::Admission(format!("invalid profile resource limits: {error:?}"))
+    })?;
+    let decoded_transaction = crate::transaction::Transaction::deserialize(
+        &serialized_transaction, transaction_limits,
+    ).map_err(|_| ApprovedProfileResourceLimitError::MissingOrInvalidField("genesis_transaction.serialized_transaction_hex"))?;
+    let computed_transaction_id = crate::transaction_hash::transaction_id(
+        &decoded_transaction, transaction_limits,
+    ).map_err(|_| ApprovedProfileResourceLimitError::Admission(
+        "could not calculate genesis transaction ID".to_owned(),
+    ))?;
+    if computed_transaction_id != transaction_id {
+        return Err(ApprovedProfileResourceLimitError::Admission(
+            "genesis transaction ID does not match serialized transaction".to_owned(),
+        ));
+    }
+
     Ok(ApprovedProfileRuntimeConfig {
         network,
         network_id,
         genesis_block_hash,
+        genesis: ProfileGenesisData { serialized_header, serialized_transaction, transaction_id },
         resource_limits: limits,
         difficulty,
         timestamps,
