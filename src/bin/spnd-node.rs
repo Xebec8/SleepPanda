@@ -25,7 +25,7 @@ OPTIONS:
     --max-outstanding-requests N Aggregate pending request ceiling
     --max-validation-units N Aggregate validation-work ceiling
     --max-block-storage-bytes N Aggregate block storage byte ceiling
-    --max-mining-cpu-millis N Mining CPU budget (not yet enforced)
+    --max-mining-cpu-millis N Legacy name; mining elapsed-time budget (not yet wired)
     --check-config      Validate settings and exit without opening sockets
     --check-profile PATH Admit an approved profile and report its resource ceilings
     -h, --help          Print this help
@@ -121,8 +121,8 @@ fn run() -> Result<(), String> {
         println!("  max validation units: {}", config.max_validation_units);
         println!("  max block storage bytes: {}", config.max_block_storage_bytes);
         println!(
-            "  max mining CPU millis: {} (not yet enforced)",
-            config.max_mining_cpu_millis
+            "  max mining elapsed-time budget: {:?} (not yet wired)",
+            config.mining_elapsed_budget()
         );
         println!("No sockets opened; configuration check only.");
         return Ok(());
