@@ -179,3 +179,89 @@ where
         },
     )
 }
+
+
+/// Run profile-bound connection management and bounded application I/O under
+/// the same supervisor. Each cycle accepts/dials peers first, then reads,
+/// dispatches, admits, and flushes at most `max_io_peers` sockets.
+pub fn run_supervised_peer_service<E, IN, OUT, F>(
+    runtime: &mut NodeRuntime<E>,
+    supervisor: &NodeSupervisor,
+    listener: &crate::p2p_tcp::PeerTcpListener,
+    address_book_path: impl AsRef<Path>,
+    address_book_capacity: usize,
+    base_retry_delay: Duration,
+    max_retry_delay: Duration,
+    timeout: Duration,
+    config: &NodeConfig,
+    factory: &ProfilePeerConnectionFactory,
+    poll_config: &crate::node_runtime::NodeNetworkPollConfig,
+    max_io_peers: usize,
+    mut inbound_nonce: IN,
+    mut outbound_nonce: OUT,
+    block_id: F,
+) -> std::io::Result<(
+    PeerAddressBook,
+    Vec<crate::node_runtime::PeerPollReport>,
+    NodeSupervisorReport<NodeRuntimeError>,
+    Option<NodeShutdownReport>,
+    Option<std::io::Error>,
+)>
+where
+    E: PowEngine,
+    IN: FnMut() -> u64,
+    OUT: FnMut(SocketAddr) -> u64,
+    F: Fn(&crate::block::Block) -> crate::pow::Hash256,
+{
+    let mut poll_reports = Vec::new();
+    let (address_book, supervisor_report, shutdown, persistence_error) =
+        runtime.run_supervised_with_loaded_address_book(
+            supervisor,
+            address_book_path,
+            address_book_capacity,
+            base_retry_delay,
+            max_retry_delay,
+            Instant::now(),
+            |runtime, address_book| {
+                let inbound_budget = runtime.peers().available_slots();
+                runtime.accept_inbound_batch_with_profile_factory(
+                    listener,
+                    factory,
+                    std::iter::repeat_with(&mut inbound_nonce).take(inbound_budget),
+                )?;
+
+                connect_due_outbound_addresses(
+                    runtime,
+                    address_book,
+                    Instant::now(),
+                    timeout,
+                    config,
+                    factory,
+                    &mut outbound_nonce,
+                )?;
+
+                let report = runtime.poll_peers_bounded_once(
+                    max_io_peers,
+                    poll_config.max_block_bytes,
+                    poll_config.max_block_response_bytes,
+                    poll_config.block_limits,
+                    poll_config.download_limits,
+                    poll_config.transaction_limits,
+                    poll_config.max_transaction_bytes,
+                    poll_config.max_request_entries,
+                    poll_config.max_transaction_response_bytes,
+                    poll_config.adjusted_time,
+                    &block_id,
+                );
+                poll_reports.push(report);
+                Ok(())
+            },
+        )?;
+    Ok((
+        address_book,
+        poll_reports,
+        supervisor_report,
+        shutdown,
+        persistence_error,
+    ))
+}
