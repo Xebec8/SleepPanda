@@ -166,10 +166,10 @@ mod tests {
         let index = linear();
         assert_eq!(median_time_past_with_window(&index, &[12; 32], 12, 3), Ok(1_600));
         assert_eq!(
-            validate_candidate_timestamp_with_params(&index, &[12; 32], 12, 1_361, 1_000, 3, 360),
+            validate_candidate_timestamp_with_params(&index, &[12; 32], 12, 1_961, 1_600, 3, 360),
             Err(TimestampValidationError::TooFarInFuture {
-                timestamp: 1_361,
-                maximum_allowed: 1_360,
+                timestamp: 1_961,
+                maximum_allowed: 1_960,
             })
         );
         assert_eq!(
