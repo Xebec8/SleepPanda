@@ -27,30 +27,21 @@ Do not treat these fixed format lengths as additional tunable resource limits. T
 
 ## 2. Required reference environment
 
-Use one named, reproducible, modest bare-metal reference machine for the consensus-limit qualification. Record manufacturer/model, CPU SKU and core/thread count, RAM capacity/channel/speed, storage model, OS/kernel, compiler/Rust toolchain, build flags, CPU features, power profile, and repository commit. Do not substitute CI runner characteristics or an unverified developer laptop. If mainnet and testnet use different target-calibration machines, resource-limit qualification must still explain which machine governs each limit and why.
+Use named, reproducible commodity hardware for consensus-limit qualification; do not require a server-class SKU or a machine the project owner cannot access. A developer mini PC or ordinary desktop is acceptable if its exact hardware/software topology is recorded. CI runners may provide exploratory regression data, but variable runner allocation means they are not a substitute for a named reproducible host. Record manufacturer/model, CPU SKU and core/thread count, RAM capacity/channel/speed, storage model, OS/kernel, compiler/Rust toolchain, build flags, CPU features, power profile, and repository commit. A single modest host can establish a conservative baseline; repeat on additional architectures/classes when available.
 
-## 2.1 Proposed reference-machine profile
+## 2.1 Commodity reference-machine profile
 
-The project owner has asked to proceed with a commodity CPU reference comparable to a conventional Bitcoin full node/mining server, rather than a SHA-256 ASIC. The proposed qualification profile is:
+There is no mandatory CPU SKU, RAM capacity, storage brand, or operating-system release. The default qualification target is a realistic commodity full-node machine: a modern x86-64 or ARM64 CPU, at least 4 physical cores, 16 GiB RAM, and SSD storage. These are minimum reporting/qualification assumptions, not claims that every such machine can sustain every proposed limit. A lower-spec mini PC may still be used for exploratory and regression testing; record its actual configuration and do not silently upgrade its reported capabilities.
 
-- CPU: AMD EPYC 7313P, 16 physical cores / 32 threads.
-- Memory: 128 GiB ECC DDR4-3200, preferably eight matched 16 GiB DIMMs to populate all eight memory channels.
-- Storage: 1 TB enterprise NVMe SSD; record exact manufacturer/model, firmware, and health before qualification.
-- OS: Ubuntu Server 24.04 LTS; record exact kernel release and microcode.
-- Build: record exact repository commit, RandomX v2.0.1 upstream commit, compiler/CMake versions, build type, CPU feature flags, and all benchmark command lines.
-- RandomX: full-memory mode only for the reference hashrate; no light-mode substitution or fallback.
-
-This is a hardware specification, not evidence that a matching physical host has been provisioned or measured. The benchmark report MUST include CPU topology, NUMA topology, memory-channel/population evidence where available, memory capacity, storage model, OS/kernel, and toolchain output. If the exact CPU SKU or memory configuration differs, record the deviation and obtain approval before using the result to freeze network parameters.
-
-The GitHub-hosted benchmark workflow is exploratory only: its runner is variable and MUST NOT be presented as the named reference-machine result.
-
-On the actual reference host, run the guarded local procedure from a clean checkout:
+The local script captures the detected CPU, topology, memory, storage, OS, kernel, and toolchain. It no longer refuses a host because it is not an EPYC 7313P or Ubuntu 24.04 machine. Missing or non-comparable hardware details must be disclosed in the report. Run:
 
 ```sh
 bash tools/run_reference_pow_calibration.sh
 ```
 
-It refuses a non-EPYC-7313P/16-core/32-thread or non-Ubuntu-24.04 host, captures machine/toolchain metadata, builds the full-memory RandomX worker sweep with five timed samples per worker count, cross-checks the regtest header digest through the direct upstream C API, and runs the ignored full-memory/light-mode equivalence test for that exact genesis header. It does not qualify a host whose memory population, ECC/speed, storage model/firmware, or NUMA topology differs from the approved profile; those fields must still be recorded and checked in the calibration report. It does not replace the six separate resource-limit workload measurements.
+This produces a machine-specific RandomX worker sweep and cross-checks the regtest header digest through the native C API. It does not, by itself, qualify the six consensus resource limits; those still require the separate at-limit and over-limit workload matrix below.
+
+The GitHub-hosted benchmark workflow remains exploratory because runner allocation is variable. It may catch regressions, but it must not be represented as a stable hardware baseline or used to select production consensus parameters.
 
 ## 3. Benchmark matrix
 
@@ -131,8 +122,8 @@ Commit a report containing the named machine/environment, exact repository revis
 
 ## 7. Current status
 
-A reference-machine specification has been proposed (AMD EPYC 7313P, 16 physical cores / 32 threads, 128 GiB ECC DDR4-3200, enterprise NVMe, Ubuntu Server 24.04 LTS), but no matching physical host has been provisioned or measured. The GitHub-hosted workflow is exploratory and does not qualify as that reference result.
+The former EPYC 7313P reference-machine requirement has been removed. Any named, reproducible commodity machine may be used, including a mini PC; GitHub-hosted runner results remain exploratory because runner allocation varies.
 
-No sustained RandomX throughput benchmark or worst-case consensus resource-limit benchmark has been run on the proposed reference machine. Consequently, no numeric consensus resource limit is approved. The six variable limits (block bytes, transaction bytes, transactions per block, inputs per transaction, outputs per transaction, and serialized coinbase transaction bytes) remain unresolved. The ordinary locking-script maximum is fixed at 48 bytes and the unlocking-signature maximum at 64 bytes by the v1 spend template; coinbase unlocking data is empty (0 bytes). Existing fixture values and implementation caps remain non-normative.
+No sustained RandomX throughput benchmark or worst-case consensus resource-limit benchmark has yet been accepted as calibration evidence. Consequently, no numeric consensus resource limit is approved. The six variable limits (block bytes, transaction bytes, transactions per block, inputs per transaction, outputs per transaction, and serialized coinbase transaction bytes) remain unresolved. The ordinary locking-script maximum is fixed at 48 bytes and the unlocking-signature maximum at 64 bytes by the v1 spend template; coinbase unlocking data is empty (0 bytes). Existing fixture values and implementation caps remain non-normative.
 
 The benchmark source and workflow are measurement tooling only. Their presence does not constitute benchmark evidence, and no target or resource-limit value may be inferred from CI runner measurements.
