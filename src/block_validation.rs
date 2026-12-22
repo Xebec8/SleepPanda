@@ -16,7 +16,7 @@ use crate::merkle::{transaction_merkle_root, MerkleError};
 use crate::pow::Hash256;
 use crate::pow_engine::{check_header_pow, PowEngine};
 use crate::signing::NETWORK_ID_LENGTH;
-use crate::timestamp::{validate_candidate_timestamp, TimestampValidationError};
+use crate::timestamp::TimestampValidationError;
 use crate::transaction::Transaction;
 use crate::transaction_hash::{transaction_id, TransactionEncodingLimits, TransactionHashError};
 use crate::utxo::{BlockUndo, UtxoSet};
