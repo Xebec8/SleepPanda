@@ -1075,6 +1075,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             work.pow_limit,
         ) {
             let _ = self.mining_registry.invalidate();
+            self.mining_coordinator.cancel_active();
             self.active_mining_transactions.clear();
             self.last_miner_exhaustion = None;
             let _ = self.external_miner.cancel();
