@@ -275,8 +275,9 @@ impl NodeChainstate {
         trusted_pre_genesis_utxos: &UtxoSet,
         engine: &P,
         adjusted_time: u64,
+        timestamp_params: ProfileTimestampParams,
         mut validate_genesis: G,
-    ) -> Result<Self, NodeChainstateError<RecoveryConsensusError<E>>>
+        ) -> Result<Self, NodeChainstateError<RecoveryConsensusError<E>>>
     where
         P: PowEngine,
         G: FnMut(
@@ -285,8 +286,39 @@ impl NodeChainstate {
             &[Transaction],
             &mut UtxoSet,
         ) -> Result<(IndexedBlock, BlockUndo), E>,
-    {
-        Self::recover(
+        {
+        Self::recover_with_consensus_and_timestamp_params(
+            block_store, journal_path, config, trusted_pre_genesis_utxos, engine,
+            adjusted_time,
+            ProfileTimestampParams {
+                median_time_past_window_blocks: crate::timestamp::MEDIAN_TIME_PAST_WINDOW,
+                future_time_allowance_seconds: crate::timestamp::MAX_FUTURE_BLOCK_TIME_SECONDS,
+            },
+            validate_genesis,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn recover_with_consensus_and_timestamp_params<E, P, G>(
+        block_store: BlockStore,
+        journal_path: impl AsRef<Path>,
+        config: NodeChainstateConfig,
+        trusted_pre_genesis_utxos: &UtxoSet,
+        engine: &P,
+        adjusted_time: u64,
+        timestamp_params: ProfileTimestampParams,
+        mut validate_genesis: G,
+        ) -> Result<Self, NodeChainstateError<RecoveryConsensusError<E>>>
+    where
+        P: PowEngine,
+        G: FnMut(
+            &[u8; 32],
+            &Block,
+            &[Transaction],
+            &mut UtxoSet,
+        ) -> Result<(IndexedBlock, BlockUndo), E>,
+        {
+        let mut recovered = Self::recover(
             block_store,
             journal_path,
             config,
@@ -306,8 +338,8 @@ impl NodeChainstate {
                     &config.validation,
                     adjusted_time,
                     &config.network_id,
-                crate::timestamp::MEDIAN_TIME_PAST_WINDOW,
-                crate::timestamp::MAX_FUTURE_BLOCK_TIME_SECONDS,
+                timestamp_params.median_time_past_window_blocks,
+                timestamp_params.future_time_allowance_seconds,
                 )
                 .map_err(RecoveryConsensusError::Block)?;
 
@@ -378,6 +410,10 @@ impl NodeChainstate {
                 NodeChainstateError::SideBranchStoreLock(error)
             }
         })
+        recovered.timestamp_params = timestamp_params;
+        Ok(recovered)
+    }
+
     }
 
     /// Accept and durably commit a block extending the currently active tip.
