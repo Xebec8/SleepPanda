@@ -343,11 +343,11 @@ mod tests {
         let bytes = canonical_profile_bytes_from_envelope(&profile)
             .expect("canonical projection from complete profile envelope");
         let encoded = String::from_utf8(bytes).expect("canonical UTF-8");
-        assert!(encoded.starts_with("{\\"schema_version\\":1,"));
-        assert!(!encoded.contains("\\"status\\""));
-        assert!(!encoded.contains("\\"unresolved_fields\\""));
-        assert!(!encoded.contains("\\"profile_fingerprint\\""));
-        assert!(!encoded.contains("\\"target\\":"));
+        assert!(encoded.starts_with(r#"{"schema_version":1,"#));
+        assert!(!encoded.contains(r#""status""#));
+        assert!(!encoded.contains(r#""unresolved_fields""#));
+        assert!(!encoded.contains(r#""profile_fingerprint""#));
+        assert!(!encoded.contains(r#""target":"#));
 
         let mut mismatched = profile;
         if let StrictJsonValue::Object(root) = &mut mismatched {
