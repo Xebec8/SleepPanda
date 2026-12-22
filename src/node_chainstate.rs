@@ -278,7 +278,7 @@ impl NodeChainstate {
     pub fn recover_with_approved_profile_json<E, F>(
         block_store: BlockStore,
         journal_path: impl AsRef<Path>,
-        mut config: NodeChainstateConfig,
+        config: NodeChainstateConfig,
         profile_json: &[u8],
         trusted_pre_genesis_utxos: &UtxoSet,
         validate_and_apply: F,
@@ -297,9 +297,13 @@ impl NodeChainstate {
             .map_err(|error| ApprovedProfileChainstateRecoveryError::ProfileConfig(
                 NodeChainstateProfileConfigError::Profile(error),
             ))?;
-        config
-            .apply_approved_profile_json(profile_json)
-            .map_err(ApprovedProfileChainstateRecoveryError::ProfileConfig)?;
+        let config = NodeChainstateConfig::from_approved_profile_json(
+            profile_json,
+            config.network_id,
+            config.genesis_block_hash,
+            config.block_store_recovery_limits,
+        )
+        .map_err(ApprovedProfileChainstateRecoveryError::ProfileConfig)?;
         let mut recovered = Self::recover(
             block_store,
             journal_path,
@@ -340,9 +344,13 @@ impl NodeChainstate {
         .map_err(|error| ApprovedProfileChainstateRecoveryError::ProfileConfig(
             NodeChainstateProfileConfigError::Profile(error),
         ))?;
-        config
-            .apply_approved_profile_json(profile_json)
-            .map_err(ApprovedProfileChainstateRecoveryError::ProfileConfig)?;
+        let config = NodeChainstateConfig::from_approved_profile_json(
+            profile_json,
+            config.network_id,
+            config.genesis_block_hash,
+            config.block_store_recovery_limits,
+        )
+        .map_err(ApprovedProfileChainstateRecoveryError::ProfileConfig)?;
 
         let genesis_data = profile.genesis;
         let expected_genesis_hash = profile.genesis_block_hash;
