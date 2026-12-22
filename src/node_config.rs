@@ -74,6 +74,16 @@ impl NodeConfig {
                 "--max-peers" => Some("--max-peers"),
                 "--poll-ms" => Some("--poll-ms"),
                 "--max-outbound" => Some("--max-outbound"),
+                "--max-queued-bytes" => Some("--max-queued-bytes"),
+                "--max-outstanding-requests" => Some("--max-outstanding-requests"),
+                "--max-validation-units" => Some("--max-validation-units"),
+                "--max-block-storage-bytes" => Some("--max-block-storage-bytes"),
+                "--max-mining-cpu-millis" => Some("--max-mining-cpu-millis"),
+                "--max-queued-bytes" => Some("--max-queued-bytes"),
+                "--max-outstanding-requests" => Some("--max-outstanding-requests"),
+                "--max-validation-units" => Some("--max-validation-units"),
+                "--max-block-storage-bytes" => Some("--max-block-storage-bytes"),
+                "--max-mining-cpu-millis" => Some("--max-mining-cpu-millis"),
                 _ => None,
             };
             if let Some(name) = option_name {
@@ -108,6 +118,11 @@ impl NodeConfig {
                             .map_err(|_| NodeConfigError::InvalidNumber("--poll-ms"))?,
                     );
                 }
+                "--max-queued-bytes" => config.max_queued_bytes = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-queued-bytes"))?,
+                "--max-outstanding-requests" => config.max_outstanding_requests = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-outstanding-requests"))?,
+                "--max-validation-units" => config.max_validation_units = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-validation-units"))?,
+                "--max-block-storage-bytes" => config.max_block_storage_bytes = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-block-storage-bytes"))?,
+                "--max-mining-cpu-millis" => config.max_mining_cpu_millis = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-mining-cpu-millis"))?,
                 "--max-outbound" => {
                     config.max_outbound_attempts = value
                         .parse()
@@ -147,6 +162,9 @@ impl NodeConfig {
             } else if matches!(
                 option.as_str(),
                 "--listen" | "--max-peers" | "--poll-ms" | "--max-outbound"
+                    | "--max-queued-bytes" | "--max-outstanding-requests"
+                    | "--max-validation-units" | "--max-block-storage-bytes"
+                    | "--max-mining-cpu-millis"
             ) {
                 operational.push(option.clone());
                 operational.push(args.next().ok_or_else(|| {
@@ -273,6 +291,11 @@ impl NodeConfig {
                             .map_err(|_| NodeConfigError::InvalidNumber("--poll-ms"))?,
                     )
                 }
+                "--max-queued-bytes" => config.max_queued_bytes = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-queued-bytes"))?,
+                "--max-outstanding-requests" => config.max_outstanding_requests = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-outstanding-requests"))?,
+                "--max-validation-units" => config.max_validation_units = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-validation-units"))?,
+                "--max-block-storage-bytes" => config.max_block_storage_bytes = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-block-storage-bytes"))?,
+                "--max-mining-cpu-millis" => config.max_mining_cpu_millis = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-mining-cpu-millis"))?,
                 "--max-outbound" => {
                     config.max_outbound_attempts = value
                         .parse()
