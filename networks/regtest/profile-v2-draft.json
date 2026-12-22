@@ -109,12 +109,12 @@
       "equal_work_tiebreak": "Equal-work tips may use deterministic local tie-break such as lexicographic ordering of raw 32-byte block IDs; this is local selection policy, not validity, and peers cannot dictate it"
     },
     "resource_limits": {
-      "max_block_bytes": null,
-      "max_transaction_bytes": null,
-      "max_transactions_per_block": null,
-      "max_inputs_per_transaction": null,
-      "max_outputs_per_transaction": null,
-      "max_coinbase_transaction_bytes": null,
+      "max_block_bytes": 1048576,
+      "max_transaction_bytes": 262144,
+      "max_transactions_per_block": 1000,
+      "max_inputs_per_transaction": 1000,
+      "max_outputs_per_transaction": 1000,
+      "max_coinbase_transaction_bytes": 16384,
       "max_locking_script_bytes": 48,
       "max_unlocking_data_bytes": 64,
       "coinbase_unlocking_data_bytes": 0
@@ -145,12 +145,6 @@
   },
   "unresolved_fields": [
     "canonical_schema_v2_mapping_and_field_order",
-    "consensus.resource_limits.max_block_bytes",
-    "consensus.resource_limits.max_coinbase_transaction_bytes",
-    "consensus.resource_limits.max_inputs_per_transaction",
-    "consensus.resource_limits.max_outputs_per_transaction",
-    "consensus.resource_limits.max_transaction_bytes",
-    "consensus.resource_limits.max_transactions_per_block",
     "profile_fingerprint"
   ]
 }
