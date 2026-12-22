@@ -733,6 +733,18 @@ impl<E: PowEngine> NodeRuntime<E> {
         }
     }
 
+    /// Scan one in-process mining batch using the node's configured elapsed-time
+    /// ceiling. This is wall-clock time between hashes, not thread CPU accounting.
+    /// External worker processes require a separate OS-level budget integration.
+    pub fn scan_mining_job_batch_with_config(
+        &self,
+        job: &MiningJob,
+        max_attempts: u64,
+        config: &crate::node_config::NodeConfig,
+    ) -> Result<crate::miner::MiningBatchOutcome, E::Error> {
+        job.scan_batch_with_node_config(&self.engine, max_attempts, config)
+    }
+
     /// Build consensus-derived work from the active chain and mempool, then
     /// publish it to the candidate validator and local nonce-scanning coordinator.
     /// The payout script and resource/time budgets are node policy inputs.
