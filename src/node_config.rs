@@ -450,7 +450,7 @@ mod tests {
     #[test]
     fn configured_peer_runtime_uses_the_full_shared_resource_budget() {
         let config = NodeConfig::from_config_str(
-            "max_peers=7\nmax_queued_bytes=4096\nmax_outstanding_requests=12\nmax_validation_units=24\nmax_block_storage_bytes=8192\nmax_mining_cpu_millis=500\n",
+            "max_peers=7\nmax_outbound=7\nmax_queued_bytes=4096\nmax_outstanding_requests=12\nmax_validation_units=24\nmax_block_storage_bytes=8192\nmax_mining_cpu_millis=500\n",
         ).unwrap();
         let runtime = config.build_peer_runtime(123, 1024, 512).unwrap();
         assert_eq!(runtime.peer_manager().resource_budget().limits(), config.resource_budget().limits());
@@ -459,7 +459,7 @@ mod tests {
     #[test]
     fn config_file_sets_shared_process_resource_ceilings() {
         let config = NodeConfig::from_config_str(
-            "max_peers=7\nmax_queued_bytes=4096\nmax_outstanding_requests=12\nmax_validation_units=24\nmax_block_storage_bytes=8192\nmax_mining_cpu_millis=500\n",
+            "max_peers=7\nmax_outbound=7\nmax_queued_bytes=4096\nmax_outstanding_requests=12\nmax_validation_units=24\nmax_block_storage_bytes=8192\nmax_mining_cpu_millis=500\n",
         ).unwrap();
         assert_eq!(config.resource_budget().limits(), NodeResourceLimits {
             peer_connections: 7,
