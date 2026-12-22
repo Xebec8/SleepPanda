@@ -3032,6 +3032,52 @@ impl<E: PowEngine> NodeRuntime<E> {
         report
     }
 
+    /// Attempt a bounded outbound batch using only peer identities created
+    /// by the admitted network profile. This is the preferred batch API for
+    /// executable/runtime integrations; callers supply addresses and nonces,
+    /// never handshake network IDs or peer protocol configurations.
+    pub fn connect_outbound_batch_with_profile_factory<I>(
+        &mut self,
+        candidates: I,
+        timeout: Duration,
+        config: &crate::node_config::NodeConfig,
+        factory: &crate::p2p_peer::ProfilePeerConnectionFactory,
+    ) -> Result<crate::p2p_runtime::OutboundConnectReport, NodeRuntimeError>
+    where
+        I: IntoIterator<Item = (std::net::SocketAddr, u64)>,
+    {
+        let mut connections = Vec::new();
+        for (address, local_nonce) in candidates {
+            let connection = factory
+                .create(local_nonce)
+                .map_err(NodeRuntimeError::ProfilePeerFactory)?;
+            connections.push((address, connection));
+        }
+        Ok(self.connect_outbound_batch(connections, timeout, config))
+    }
+
+    /// Accept a bounded inbound batch with the network identity admitted by
+    /// the profile factory. Each socket receives a fresh caller-supplied nonce;
+    /// callers cannot inject a peer connection configured for another network.
+    pub fn accept_inbound_batch_with_profile_factory<I>(
+        &mut self,
+        listener: &crate::p2p_tcp::PeerTcpListener,
+        factory: &crate::p2p_peer::ProfilePeerConnectionFactory,
+        local_nonces: I,
+    ) -> Result<crate::p2p_runtime::InboundAcceptReport, NodeRuntimeError>
+    where
+        I: IntoIterator<Item = u64>,
+    {
+        let mut connections = Vec::new();
+        for local_nonce in local_nonces {
+            let connection = factory
+                .create(local_nonce)
+                .map_err(NodeRuntimeError::ProfilePeerFactory)?;
+            connections.push(connection);
+        }
+        Ok(self.accept_inbound_batch(listener, connections))
+    }
+
     /// Attempt one configured batch of outbound peers.
     ///
     /// The operational configuration supplies the per-batch dial budget;
