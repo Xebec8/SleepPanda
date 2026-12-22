@@ -92,6 +92,27 @@ pub fn validate_and_connect_block<E: PowEngine>(
     adjusted_time: u64,
     network_id: &[u8; NETWORK_ID_LENGTH],
 ) -> Result<ConnectedBlock, BlockValidationError> {
+    validate_and_connect_block_with_timestamp_params(
+        engine, index, utxos, header, transactions, params, adjusted_time,
+        network_id, crate::timestamp::MEDIAN_TIME_PAST_WINDOW,
+        crate::timestamp::MAX_FUTURE_BLOCK_TIME_SECONDS,
+    )
+}
+
+/// Validate and connect using explicit network-profile timestamp parameters.
+#[allow(clippy::too_many_arguments)]
+pub fn validate_and_connect_block_with_timestamp_params<E: PowEngine>(
+    engine: &E,
+    index: &BranchBlockIndex,
+    utxos: &mut UtxoSet,
+    header: &BlockHeader,
+    transactions: &[Transaction],
+    params: &BlockValidationParams,
+    adjusted_time: u64,
+    network_id: &[u8; NETWORK_ID_LENGTH],
+    median_time_past_window_blocks: u64,
+    future_time_allowance_seconds: u64,
+) -> Result<ConnectedBlock, BlockValidationError> {
     if header.version != 1 {
         return Err(BlockValidationError::UnsupportedHeaderVersion(
             header.version,
@@ -126,12 +147,14 @@ pub fn validate_and_connect_block<E: PowEngine>(
         .ok_or(BlockValidationError::CandidateHeightOverflow)?;
     let subsidy_issued_before_block = parent.cumulative_subsidy_issued;
 
-    validate_candidate_timestamp(
+    crate::timestamp::validate_candidate_timestamp_with_params(
         index,
         &header.previous_block_hash,
         height,
         header.timestamp,
         adjusted_time,
+        median_time_past_window_blocks,
+        future_time_allowance_seconds,
     )
     .map_err(BlockValidationError::Timestamp)?;
 
