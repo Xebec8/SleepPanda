@@ -168,6 +168,11 @@ impl MiningJob {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MiningCoordinatorError {
+    GenerationExhausted,
+}
+
 #[derive(Default)]
 struct CoordinatorState {
     generation: u64,
@@ -184,28 +189,37 @@ pub struct MiningJobCoordinator {
 
 impl MiningJobCoordinator {
     /// Publish new work and cancel any previously issued job.
-    pub fn start_job(&self, key: Vec<u8>, template: BlockHeader, pow_limit: Hash256) -> MiningJob {
+    pub fn start_job(
+        &self,
+        key: Vec<u8>,
+        template: BlockHeader,
+        pow_limit: Hash256,
+    ) -> Result<MiningJob, MiningCoordinatorError> {
         let mut state = self
             .state
             .lock()
             .expect("mining coordinator mutex poisoned");
+        let generation = state
+            .generation
+            .checked_add(1)
+            .ok_or(MiningCoordinatorError::GenerationExhausted)?;
         if let Some(previous) = state.active_cancel.take() {
             previous.store(true, Ordering::Release);
         }
 
-        state.generation = state.generation.wrapping_add(1);
+        state.generation = generation;
         let cancel = Arc::new(AtomicBool::new(false));
         state.active_cancel = Some(cancel.clone());
 
         let next_nonce = template.nonce;
-        MiningJob {
+        Ok(MiningJob {
             generation: state.generation,
             key: Arc::from(key),
             template,
             pow_limit,
             cancel,
             next_nonce: Arc::new(Mutex::new(Some(next_nonce))),
-        }
+        })
     }
 
     /// Cancel active work, for example during miner shutdown.
@@ -377,8 +391,8 @@ mod tests {
     #[test]
     fn replacing_job_cancels_previous_snapshot() {
         let coordinator = MiningJobCoordinator::default();
-        let first = coordinator.start_job(b"key-a".to_vec(), template(0, [1; 32]), [0xff; 32]);
-        let second = coordinator.start_job(b"key-b".to_vec(), template(0, [1; 32]), [0xff; 32]);
+        let first = coordinator.start_job(b"key-a".to_vec(), template(0, [1; 32]), [0xff; 32]).unwrap();
+        let second = coordinator.start_job(b"key-b".to_vec(), template(0, [1; 32]), [0xff; 32]).unwrap();
 
         assert!(first.is_cancelled());
         assert!(!second.is_cancelled());
@@ -400,7 +414,7 @@ mod tests {
     #[test]
     fn successive_batches_scan_disjoint_nonce_ranges() {
         let coordinator = MiningJobCoordinator::default();
-        let job = coordinator.start_job(b"key".to_vec(), template(7, [1; 32]), [0xff; 32]);
+        let job = coordinator.start_job(b"key".to_vec(), template(7, [1; 32]), [0xff; 32]).unwrap();
         let engine = RecordingEngine(std::sync::Mutex::new(Vec::new()));
         let first = job.scan_batch(&engine, 2).unwrap();
         let second = job.scan_batch(&engine, 2).unwrap();
@@ -438,7 +452,7 @@ mod tests {
     #[test]
     fn shutdown_cancels_active_job() {
         let coordinator = MiningJobCoordinator::default();
-        let job = coordinator.start_job(b"key".to_vec(), template(0, [1; 32]), [0xff; 32]);
+        let job = coordinator.start_job(b"key".to_vec(), template(0, [1; 32]), [0xff; 32]).unwrap();
         coordinator.cancel_active();
         assert!(job.is_cancelled());
     }
