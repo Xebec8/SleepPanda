@@ -344,7 +344,7 @@ impl NodeChainstate {
         trusted_pre_genesis_utxos: &UtxoSet,
         engine: &P,
         adjusted_time: u64,
-        validate_genesis: G,
+        mut validate_genesis: G,
     ) -> Result<Self, NodeChainstateError<RecoveryConsensusError<E>>>
     where
         P: PowEngine,
