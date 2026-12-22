@@ -20,7 +20,7 @@ use crate::block_recovery::{
 };
 use crate::block_store::{BlockStore, BlockStoreRecoveryLimits};
 use crate::block_validation::{
-    validate_and_connect_block, validate_store_and_commit_block_with_storage_limit, validate_store_and_commit_block_with_timestamp_params, BlockValidationError,
+    validate_and_connect_block, validate_store_and_commit_block_with_timestamp_params, BlockValidationError,
     BlockValidationParams, ConnectedBlock,
 };
 use crate::header::BlockHeader;
@@ -167,6 +167,7 @@ pub struct NodeChainstate {
     active_tip: IndexedBlock,
     utxos: UtxoSet,
     tip_undo: BlockUndo,
+    timestamp_params: ProfileTimestampParams,
 }
 
 impl NodeChainstate {
@@ -213,6 +214,10 @@ impl NodeChainstate {
             active_tip: recovered.active_tip,
             utxos: recovered.utxos,
             tip_undo: recovered.tip_undo,
+            timestamp_params: ProfileTimestampParams {
+                median_time_past_window_blocks: crate::timestamp::MEDIAN_TIME_PAST_WINDOW,
+                future_time_allowance_seconds: crate::timestamp::MAX_FUTURE_BLOCK_TIME_SECONDS,
+            },
         })
     }
 
