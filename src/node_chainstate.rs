@@ -155,6 +155,7 @@ pub enum ReorganizationBlockError {
 #[derive(Debug)]
 pub enum RecoveryConsensusError<E> {
     Genesis(E),
+    ProfileGenesisMismatch,
     Block(BlockValidationError),
 }
 
@@ -272,7 +273,7 @@ impl NodeChainstate {
         trusted_pre_genesis_utxos: &UtxoSet,
         engine: &P,
         adjusted_time: u64,
-        validate_genesis: G,
+        mut validate_genesis: G,
     ) -> Result<Self, ApprovedProfileChainstateRecoveryError<RecoveryConsensusError<E>>>
     where
         P: PowEngine,
@@ -293,6 +294,10 @@ impl NodeChainstate {
             .apply_approved_profile_json(profile_json)
             .map_err(ApprovedProfileChainstateRecoveryError::ProfileConfig)?;
 
+        let genesis_data = profile.genesis;
+        let expected_genesis_hash = profile.genesis_block_hash;
+        let transaction_limits = config.validation.transaction_limits;
+
         Self::recover_with_consensus_and_timestamp_params(
             block_store,
             journal_path,
@@ -301,7 +306,26 @@ impl NodeChainstate {
             engine,
             adjusted_time,
             profile.timestamps,
-            validate_genesis,
+            move |block_id, block, transactions, staged_utxos| {
+                if *block_id != expected_genesis_hash
+                    || block.header.serialize() != genesis_data.serialized_header
+                    || transactions.len() != 1
+                {
+                    return Err(RecoveryConsensusError::ProfileGenesisMismatch);
+                }
+                let transaction = &transactions[0];
+                let serialized = transaction.serialize()
+                    .map_err(|_| RecoveryConsensusError::ProfileGenesisMismatch)?;
+                let txid = crate::transaction_hash::transaction_id(transaction, transaction_limits)
+                    .map_err(|_| RecoveryConsensusError::ProfileGenesisMismatch)?;
+                if serialized != genesis_data.serialized_transaction
+                    || txid != genesis_data.transaction_id
+                {
+                    return Err(RecoveryConsensusError::ProfileGenesisMismatch);
+                }
+                validate_genesis(block_id, block, transactions, staged_utxos)
+                    .map_err(RecoveryConsensusError::Genesis)
+            },
         )
         .map_err(ApprovedProfileChainstateRecoveryError::Recovery)
     }
