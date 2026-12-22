@@ -47,6 +47,34 @@ class CanonicalNetworkProfileTests(unittest.TestCase):
             "9783beb207187e85f2c8f6962a0f86d1626d7280954989a6588b2b7d9f81b2e9",
         )
 
+    def test_approved_profile_requires_matching_fingerprint(self):
+        import hashlib
+        self.profile["status"] = "approved"
+        self.profile["unresolved_fields"] = []
+        self.profile["profile_fingerprint"] = hashlib.sha256(
+            DOMAIN + canonical_bytes(self.profile)
+        ).hexdigest()
+        validate_profile(self.profile, False)
+
+        self.profile["profile_fingerprint"] = "00" * 32
+        with self.assertRaisesRegex(ValueError, "does not match canonical profile bytes"):
+            validate_profile(self.profile, False)
+
+    def test_approved_profile_rejects_unresolved_fields(self):
+        import hashlib
+        self.profile["status"] = "approved"
+        self.profile["profile_fingerprint"] = hashlib.sha256(
+            DOMAIN + canonical_bytes(self.profile)
+        ).hexdigest()
+        with self.assertRaisesRegex(ValueError, "cannot contain unresolved fields"):
+            validate_profile(self.profile, False)
+
+    def test_approved_profile_requires_fingerprint(self):
+        self.profile["status"] = "approved"
+        self.profile["unresolved_fields"] = []
+        with self.assertRaisesRegex(ValueError, "requires a 32-byte lowercase profile_fingerprint"):
+            validate_profile(self.profile, False)
+
     def test_network_specific_target_policy_is_frozen(self):
         self.profile["consensus"]["proof_of_work"]["target_policy"] = "benchmark-60s-v1"
         with self.assertRaisesRegex(ValueError, "regtest target_policy"):
