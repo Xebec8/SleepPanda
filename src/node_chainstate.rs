@@ -329,7 +329,7 @@ impl NodeChainstate {
 
                 // Bind genesis proof-of-work to the admitted profile rather than
                 // relying solely on a network-specific callback to check it.
-                const GENESIS_KEY_DOMAIN: &[u8] = b"SleepPanda/RandomX/genesis-key/v1\\0";
+                const GENESIS_KEY_DOMAIN: &[u8] = b"SleepPanda/RandomX/genesis-key/v1\0";
                 let genesis_key: crate::pow::Hash256 = <sha2::Sha256 as sha2::Digest>::digest(
                     [GENESIS_KEY_DOMAIN, profile_network_id.as_slice()].concat(),
                 ).into();
