@@ -557,6 +557,35 @@ mod tests {
     }
 
     #[test]
+    fn profile_schema_admission_rejects_invalid_network_and_resource_limit_types() {
+        use super::{parse_strict_profile_json, validate_profile_schema_types, StrictJsonValue};
+        let input = include_bytes!("../networks/regtest/profile-v2-draft.json");
+        let mut profile = parse_strict_profile_json(input).expect("strict draft JSON");
+        if let StrictJsonValue::Object(root) = &mut profile {
+            let network = root.iter_mut().find(|(key, _)| key == "network").expect("network");
+            network.1 = StrictJsonValue::String("private".into());
+        }
+        assert!(validate_profile_schema_types(&profile)
+            .expect_err("unknown network must fail")
+            .contains("network must be"));
+
+        let mut profile = parse_strict_profile_json(input).expect("strict draft JSON");
+        if let StrictJsonValue::Object(root) = &mut profile {
+            let consensus = root.iter_mut().find(|(key, _)| key == "consensus").expect("consensus");
+            if let StrictJsonValue::Object(fields) = &mut consensus.1 {
+                let limits = fields.iter_mut().find(|(key, _)| key == "resource_limits").expect("resource limits");
+                if let StrictJsonValue::Object(entries) = &mut limits.1 {
+                    let block = entries.iter_mut().find(|(key, _)| key == "max_block_bytes").expect("block limit");
+                    block.1 = StrictJsonValue::String("1048576".into());
+                }
+            }
+        }
+        assert!(validate_profile_schema_types(&profile)
+            .expect_err("resource limit strings must fail")
+            .contains("max_block_bytes must be a positive unsigned integer"));
+    }
+
+    #[test]
     fn approved_profile_gate_rejects_draft_and_requires_empty_unresolved_fields() {
         use super::{parse_strict_profile_json, validate_approved_profile_fingerprint};
         let input = include_bytes!("../networks/regtest/profile-v2-draft.json");
