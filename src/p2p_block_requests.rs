@@ -22,6 +22,22 @@ struct PendingRequest {
     requested_at: Instant,
 }
 
+/// Temporary process-wide request-capacity reservation. Dropping an
+/// uncommitted reservation returns its budget unit.
+pub struct PendingBlockRequestReservation {
+    budget: Option<NodeResourceBudget>,
+}
+
+impl Drop for PendingBlockRequestReservation {
+    fn drop(&mut self) {
+        if let Some(mut budget) = self.budget.take() {
+            budget
+                .release(NodeResource::OutstandingRequests, 1)
+                .expect("uncommitted block request reservation must be held");
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct PendingBlockRequests {
     capacity: usize,
@@ -55,14 +71,34 @@ impl PendingBlockRequests {
         }
     }
 
-    /// Record one request after its message has been accepted by the write queue.
-    pub fn record_queued(&mut self, peer_id: u64, block_ids: &[[u8; 32]], now: Instant) -> bool {
+    /// Reserve request capacity before queueing the corresponding network message.
+    /// If queueing fails, dropping the returned token releases the shared budget.
+    pub fn reserve_request(&mut self, peer_id: u64) -> Option<PendingBlockRequestReservation> {
+        if !self.can_record(peer_id) {
+            return None;
+        }
+        let budget = self.resource_budget.clone();
+        if let Some(shared) = budget.as_ref() {
+            let mut shared = shared.clone();
+            if shared.reserve(NodeResource::OutstandingRequests, 1).is_err() {
+                return None;
+            }
+        }
+        Some(PendingBlockRequestReservation { budget })
+    }
+
+    /// Commit a prior reservation after the message has been accepted by the write queue.
+    pub fn record_queued_reserved(
+        &mut self,
+        peer_id: u64,
+        block_ids: &[[u8; 32]],
+        now: Instant,
+        mut reservation: PendingBlockRequestReservation,
+    ) -> bool {
         if block_ids.is_empty()
             || self.capacity == 0
             || self.requests.len() >= self.capacity
             || self.requests.contains_key(&peer_id)
-            || self.resource_budget.as_ref().map_or(false, |budget|
-                budget.available(NodeResource::OutstandingRequests) == 0)
         {
             return false;
         }
@@ -75,12 +111,6 @@ impl PendingBlockRequests {
             unique.push(*id);
         }
 
-        if let Some(budget) = self.resource_budget.as_mut() {
-            if budget.reserve(NodeResource::OutstandingRequests, 1).is_err() {
-                return false;
-            }
-        }
-
         self.requests.insert(
             peer_id,
             PendingRequest {
@@ -88,7 +118,17 @@ impl PendingBlockRequests {
                 requested_at: now,
             },
         );
+        // Ownership of the budget unit transfers to the tracked request.
+        reservation.budget.take();
         true
+    }
+
+    /// Record one request after its message has been accepted by the write queue.
+    pub fn record_queued(&mut self, peer_id: u64, block_ids: &[[u8; 32]], now: Instant) -> bool {
+        let Some(reservation) = self.reserve_request(peer_id) else {
+            return false;
+        };
+        self.record_queued_reserved(peer_id, block_ids, now, reservation)
     }
 
     pub fn can_record(&self, peer_id: u64) -> bool {
