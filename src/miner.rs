@@ -437,8 +437,8 @@ mod tests {
     #[test]
     fn cancelled_job_does_not_hash_or_return_a_solution() {
         let coordinator = MiningJobCoordinator::default();
-        let first = coordinator.start_job(b"key-a".to_vec(), template(0, [0xff; 32]), [0xff; 32]);
-        let _second = coordinator.start_job(b"key-b".to_vec(), template(0, [0xff; 32]), [0xff; 32]);
+        let first = coordinator.start_job(b"key-a".to_vec(), template(0, [0xff; 32]), [0xff; 32]).unwrap();
+        let _second = coordinator.start_job(b"key-b".to_vec(), template(0, [0xff; 32]), [0xff; 32]).unwrap();
 
         let outcome = first.scan_batch(&ConstantDigest([0; 32]), 100).unwrap();
         assert_eq!(
@@ -457,10 +457,10 @@ mod tests {
             .unwrap();
         coordinator.state.lock().unwrap().generation = u64::MAX;
 
-        assert_eq!(
+        assert!(matches!(
             coordinator.start_job(b"next".to_vec(), template(0, [1; 32]), [0xff; 32]),
             Err(MiningCoordinatorError::GenerationExhausted)
-        );
+        ));
         assert!(!active.is_cancelled());
     }
 
