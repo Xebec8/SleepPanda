@@ -330,6 +330,28 @@ impl NodeConfig {
         crate::p2p_tcp::PeerTcpListener::bind(self.listen_addr, true)
     }
 
+    /// Construct the peer runtime with this configuration's shared resource ledger.
+    /// NodeRuntime derives its request trackers from the same ledger automatically.
+    pub fn build_peer_runtime(
+        &self,
+        local_nonce: u64,
+        read_buffer_bytes: usize,
+        write_chunk_bytes: usize,
+    ) -> Result<crate::p2p_runtime::PeerTcpRuntime, crate::p2p_runtime::PeerRuntimeError> {
+        self.validate().map_err(|error| {
+            crate::p2p_runtime::PeerRuntimeError::Tcp(crate::p2p_tcp::PeerTcpError::Io(
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("{error:?}")),
+            ))
+        })?;
+        crate::p2p_runtime::PeerTcpRuntime::new_with_resource_budget(
+            local_nonce,
+            self.max_peers,
+            read_buffer_bytes,
+            write_chunk_bytes,
+            self.resource_budget(),
+        )
+    }
+
     /// Build the shared process-wide ledger from configured aggregate ceilings.
     /// max_peers supplies the peer-connection ceiling.
     pub fn resource_budget(&self) -> NodeResourceBudget {
@@ -363,6 +385,15 @@ impl NodeConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn configured_peer_runtime_uses_the_full_shared_resource_budget() {
+        let config = NodeConfig::from_config_str(
+            "max_peers=7\nmax_queued_bytes=4096\nmax_outstanding_requests=12\nmax_validation_units=24\nmax_block_storage_bytes=8192\nmax_mining_cpu_millis=500\n",
+        ).unwrap();
+        let runtime = config.build_peer_runtime(123, 1024, 512).unwrap();
+        assert_eq!(runtime.peer_manager().resource_budget().limits(), config.resource_budget().limits());
+    }
 
     #[test]
     fn config_file_sets_shared_process_resource_ceilings() {
