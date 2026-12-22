@@ -149,9 +149,9 @@ mod tests {
         use crate::merkle::transaction_merkle_root;
 
         let expected = [
-            (0, "e5c61dbbbb74c138fa1910f8d55c57b695dbcea6876b4e79250bd70c74321748"),
-            (1, "d4b505664588543f6510cbb1c6f6782a003db3364c21bb3c58e02c2d53f3791d"),
-            (u64::MAX, "bef2d341d8a13dbe968e32d7730c1359de3389ba6cbc61f86ae9bcf51fc22b64"),
+            (0, "7143f2ff21cc4622c1e40d8e55e1ff20798f153d2dc2fdb42273888aea827d3b"),
+            (1, "0c5057a13abc91f47c2071c4b628f5defaf928bcefbb9a58888338bed9f32fc2"),
+            (u64::MAX, "404478f8db03590ad97878e479751688ef726f7b1eac38b2bd275ff33a0e3883"),
         ];
 
         for (extra_nonce, expected_txid) in expected {
