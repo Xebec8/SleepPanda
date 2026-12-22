@@ -54,11 +54,28 @@ impl MinerProcessSupervisor {
         work_frame: &[u8],
         full_memory: bool,
     ) -> io::Result<()> {
+        self.start_with_cpu_budget(executable, work_frame, full_memory, None)
+    }
+
+    /// Start a one-shot worker with an optional process CPU-time budget.
+    pub fn start_with_cpu_budget(
+        &mut self,
+        executable: &Path,
+        work_frame: &[u8],
+        full_memory: bool,
+        cpu_budget: Option<std::time::Duration>,
+    ) -> io::Result<()> {
         self.cancel()?;
 
         let mut command = Command::new(executable);
         if full_memory {
             command.arg("--fast");
+        }
+        if let Some(budget) = cpu_budget {
+            let millis = u64::try_from(budget.as_millis()).map_err(|_| {
+                io::Error::new(io::ErrorKind::InvalidInput, "CPU-time budget is too large")
+            })?;
+            command.arg("--max-cpu-ms").arg(millis.to_string());
         }
         let mut child = command
             .stdin(Stdio::piped())
