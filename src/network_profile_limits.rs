@@ -186,11 +186,20 @@ pub enum ApprovedProfileResourceLimitError {
 
 /// Identity and resource configuration extracted from one admitted profile.
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProfileDifficultyParams {
+    pub network_pow_limit: crate::pow::Hash256,
+    pub retarget_interval: u64,
+    pub target_timespan_seconds: u64,
+    pub max_timespan_factor: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApprovedProfileRuntimeConfig {
     pub network: String,
     pub network_id: [u8; crate::signing::NETWORK_ID_LENGTH],
     pub genesis_block_hash: [u8; 32],
     pub resource_limits: ProfileResourceLimits,
+    pub difficulty: ProfileDifficultyParams,
 }
 
 /// Parse and admit the complete envelope before extracting any runtime input.
@@ -265,6 +274,45 @@ pub fn approved_profile_runtime_config_from_json(
 
     let consensus = member(&profile, "consensus")
         .ok_or(ApprovedProfileResourceLimitError::MissingOrInvalidField("consensus"))?;
+    let proof_of_work = member(consensus, "proof_of_work")
+        .ok_or(ApprovedProfileResourceLimitError::MissingOrInvalidField("consensus.proof_of_work"))?;
+    let difficulty_profile = member(consensus, "difficulty")
+        .ok_or(ApprovedProfileResourceLimitError::MissingOrInvalidField("consensus.difficulty"))?;
+    let difficulty = ProfileDifficultyParams {
+        network_pow_limit: decode_hex::<32>(
+            string(proof_of_work, "network_pow_limit")?,
+            "consensus.proof_of_work.network_pow_limit",
+        )?,
+        retarget_interval: read_u64(difficulty_profile, "retarget_interval_blocks")?,
+        target_timespan_seconds: read_u64(difficulty_profile, "target_timespan_seconds")?,
+        max_timespan_factor: {
+            let min = read_u64(difficulty_profile, "clamp_min_seconds")?;
+            let max = read_u64(difficulty_profile, "clamp_max_seconds")?;
+            let interval = read_u64(difficulty_profile, "retarget_interval_blocks")?;
+            let spacing = read_u64(difficulty_profile, "target_spacing_seconds")?;
+            let first = read_u64(difficulty_profile, "first_retarget_height")?;
+            let timespan = read_u64(difficulty_profile, "target_timespan_seconds")?;
+            if interval == 0 || spacing.checked_mul(interval) != Some(timespan)
+                || first != interval || timespan == 0 || min == 0 || max == 0
+                || timespan % min != 0 || max % timespan != 0
+                || timespan / min != max / timespan
+            {
+                return Err(ApprovedProfileResourceLimitError::Admission(
+                    "inconsistent profile difficulty schedule".to_owned(),
+                ));
+            }
+            max / timespan
+        },
+    };
+    if difficulty.retarget_interval == 0 || difficulty.target_timespan_seconds == 0
+        || difficulty.max_timespan_factor == 0
+        || difficulty.network_pow_limit.iter().all(|byte| *byte == 0)
+    {
+        return Err(ApprovedProfileResourceLimitError::Admission(
+            "invalid profile difficulty parameters".to_owned(),
+        ));
+    }
+
     let resource_limits = member(consensus, "resource_limits")
         .ok_or(ApprovedProfileResourceLimitError::MissingOrInvalidField("consensus.resource_limits"))?;
     let limits = ProfileResourceLimits {
@@ -286,6 +334,7 @@ pub fn approved_profile_runtime_config_from_json(
         network_id,
         genesis_block_hash,
         resource_limits: limits,
+        difficulty,
     })
 }
 
