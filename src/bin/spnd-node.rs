@@ -37,8 +37,9 @@ OPTIONS:
     -h, --help          Print this help
     --version           Print version
 
-Normal daemon startup is intentionally disabled until a reviewed network
-profile and safe chainstate recovery lifecycle are available.";
+Normal daemon startup is intentionally disabled: no launchable approved
+network profile exists. Profile-bound recovery currently supports approved
+Regtest only; the checked-in Regtest profile is still a draft and is rejected.";
 
 fn run() -> Result<(), String> {
     let mut check_config = false;
@@ -180,7 +181,7 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
 
-    Err("startup refused: no reviewed network profile and profile-bound chainstate recovery implementation is available. Use --check-config to validate operational settings or --check-profile PATH to validate an approved profile without starting a network process.".into())
+    Err("startup refused: no launchable approved network profile is available. Profile-bound recovery currently supports approved Regtest only, and the checked-in Regtest profile is still a draft that is intentionally rejected. Normal daemon startup remains disabled. Use --check-config to validate operational settings or --check-profile PATH to validate an approved profile without starting a network process.".into())
 }
 
 fn decode_hex_array<const N: usize>(input: &str) -> Result<[u8; N], String> {
