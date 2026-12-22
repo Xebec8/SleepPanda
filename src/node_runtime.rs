@@ -805,6 +805,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         };
         self.active_mining_transactions = transactions;
         self.last_miner_exhaustion = None;
+        self.last_miner_time_budget = None;
         self.external_miner_rollover = None;
         Ok(job)
     }
@@ -1241,6 +1242,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         .map_err(NodeRuntimeError::Mining)?;
         self.active_mining_transactions.clear();
         self.last_miner_exhaustion = None;
+        self.last_miner_time_budget = None;
         self.external_miner_rollover = None;
         self.mining_coordinator.cancel_active();
         let _ = self.external_miner.cancel();
@@ -1287,6 +1289,7 @@ impl<E: PowEngine> NodeRuntime<E> {
                     policy.adjusted_time = policy.adjusted_time.max(adjusted_time);
                 }
                 self.last_miner_exhaustion = Some((job_id, attempts));
+                self.last_miner_time_budget = None;
                 Ok(None)
             }
             crate::work_protocol::WorkerResult::TimeBudgetReached { job_id, attempts } => {
