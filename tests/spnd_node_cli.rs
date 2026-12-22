@@ -88,7 +88,7 @@ fn check_config_reports_all_resource_ceilings_and_cli_overrides() {
     assert!(stdout.contains("max outstanding requests: 20"));
     assert!(stdout.contains("max validation units: 30"));
     assert!(stdout.contains("max block storage bytes: 4000"));
-    assert!(stdout.contains("max mining CPU millis: 500 (not yet enforced)"));
+    assert!(stdout.contains("max mining elapsed-time budget: Some(500ms) (not yet wired)"));
 }
 
 #[test]
