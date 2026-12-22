@@ -79,11 +79,6 @@ impl NodeConfig {
                 "--max-validation-units" => Some("--max-validation-units"),
                 "--max-block-storage-bytes" => Some("--max-block-storage-bytes"),
                 "--max-mining-cpu-millis" => Some("--max-mining-cpu-millis"),
-                "--max-queued-bytes" => Some("--max-queued-bytes"),
-                "--max-outstanding-requests" => Some("--max-outstanding-requests"),
-                "--max-validation-units" => Some("--max-validation-units"),
-                "--max-block-storage-bytes" => Some("--max-block-storage-bytes"),
-                "--max-mining-cpu-millis" => Some("--max-mining-cpu-millis"),
                 _ => None,
             };
             if let Some(name) = option_name {
@@ -97,6 +92,11 @@ impl NodeConfig {
                 "--max-peers" => NodeConfigError::MissingArgumentValue("--max-peers"),
                 "--poll-ms" => NodeConfigError::MissingArgumentValue("--poll-ms"),
                 "--max-outbound" => NodeConfigError::MissingArgumentValue("--max-outbound"),
+                "--max-queued-bytes" => NodeConfigError::MissingArgumentValue("--max-queued-bytes"),
+                "--max-outstanding-requests" => NodeConfigError::MissingArgumentValue("--max-outstanding-requests"),
+                "--max-validation-units" => NodeConfigError::MissingArgumentValue("--max-validation-units"),
+                "--max-block-storage-bytes" => NodeConfigError::MissingArgumentValue("--max-block-storage-bytes"),
+                "--max-mining-cpu-millis" => NodeConfigError::MissingArgumentValue("--max-mining-cpu-millis"),
                 _ => NodeConfigError::UnknownArgument(option.clone()),
             })?;
 
@@ -172,6 +172,12 @@ impl NodeConfig {
                         "--listen" => "--listen",
                         "--max-peers" => "--max-peers",
                         "--poll-ms" => "--poll-ms",
+                        
+                        "--max-queued-bytes" => "--max-queued-bytes",
+                        "--max-outstanding-requests" => "--max-outstanding-requests",
+                        "--max-validation-units" => "--max-validation-units",
+                        "--max-block-storage-bytes" => "--max-block-storage-bytes",
+                        "--max-mining-cpu-millis" => "--max-mining-cpu-millis",
                         _ => "--max-outbound",
                     })
                 })?);
@@ -258,6 +264,11 @@ impl NodeConfig {
                 "--max-peers" => Some("--max-peers"),
                 "--poll-ms" => Some("--poll-ms"),
                 "--max-outbound" => Some("--max-outbound"),
+                "--max-queued-bytes" => Some("--max-queued-bytes"),
+                "--max-outstanding-requests" => Some("--max-outstanding-requests"),
+                "--max-validation-units" => Some("--max-validation-units"),
+                "--max-block-storage-bytes" => Some("--max-block-storage-bytes"),
+                "--max-mining-cpu-millis" => Some("--max-mining-cpu-millis"),
                 _ => None,
             };
             if let Some(name) = option_name {
