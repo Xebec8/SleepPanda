@@ -118,7 +118,7 @@ impl MinerProcessSupervisor {
         self.start_persistent_with_elapsed_budget(executable, work_frame, full_memory, None)
     }
 
-    /// Start a persistent worker with an optional wall-clock batch budget.
+    /// Start a persistent worker with an optional process CPU-time batch budget.
     pub fn start_persistent_with_elapsed_budget(
         &mut self,
         executable: &Path,
@@ -135,12 +135,12 @@ impl MinerProcessSupervisor {
         }
         if let Some(budget) = elapsed_budget {
             let millis = u64::try_from(budget.as_millis()).map_err(|_| {
-                io::Error::new(io::ErrorKind::InvalidInput, "elapsed-time budget is too large")
+                io::Error::new(io::ErrorKind::InvalidInput, "CPU-time budget is too large")
             })?;
             if millis == 0 {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, "elapsed-time budget must be at least one millisecond"));
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "CPU-time budget must be at least one millisecond"));
             }
-            command.arg("--max-elapsed-ms").arg(millis.to_string());
+            command.arg("--max-cpu-ms").arg(millis.to_string());
         }
         let mut child = command
             .stdin(Stdio::piped())
