@@ -1,6 +1,6 @@
 # Network profile schema v1: canonical field order
 
-**Status: schema proposal; not owner-approved, not implemented, and not a production loader contract.**
+**Status: owner-approved canonical profile structure and identifier contract (2026-12-22); serializer, strict validator, and runtime loader are not yet implemented.**
 
 This document makes the current three draft manifests' field order and types explicit so the fingerprint proposal can be reviewed without guessing. The fingerprint proposal remains in `network-profile-fingerprint-proposal.md`.
 
@@ -130,9 +130,9 @@ A revised schema should define nested ordered objects for these rule groups, the
 
 The section-by-section crosswalk is maintained in `network-profile-consensus-coverage-v1.md`. The crosswalk is a review aid and does not approve the expanded schema.
 
-## Expanded ordered consensus object (proposal v2)
+## Expanded ordered consensus object (approved profile schema v2)
 
-**Draft only:** the following ordered shape is a concrete schema proposal, not owner-approved or implemented. Nested objects emit compactly in exactly the listed order. Types are unsigned integers unless specified. Draft files may retain nulls for unresolved numeric values; production profiles may not.
+**Approved structure and identifiers (2026-12-22).** The ten consensus groups and the field names/order below are the canonical profile schema v2 contract. Nested objects emit compactly in exactly the listed order. Types are unsigned integers unless specified. Draft files may retain nulls for unresolved numeric values; production canonical profiles may not.
 
 ### consensus (expanded order)
 
@@ -235,3 +235,76 @@ This ordered shape makes proposed field names and identifiers concrete for revie
 
 
 The manifest-by-manifest reconciliation is documented in `network-profile-schema-manifest-reconciliation-v1.md`; it records field mappings, absent consensus groups, and unresolved canonical preimage choices. This is review material, not approval.
+
+
+## Approved canonical envelope and preimage contract
+
+The owner approved the expanded ten-group schema and its identifier mappings on 2026-12-22, resolving the prior structure/identifier review gate. The canonical profile object has exactly this top-level order:
+
+1. `schema_version`: integer 1 (manifest serialization format).
+2. `consensus_profile_schema_version`: integer 2 (consensus-profile field schema).
+3. `profile_version`: string `v1` (consensus ruleset).
+4. `network`: one of `mainnet`, `testnet`, `regtest`.
+5. `network_identity`: `signing_network_id`, then `p2p_magic`.
+6. `consensus`: `genesis_context`, `header`, `proof_of_work`, `difficulty`, `timestamps`, `transactions`, `coinbase`, `issuance`, `fork_choice`, `resource_limits`, `activation`, in that order.
+7. `genesis_transaction`: `count`, `version`, `serialized_transaction_hex`, `txid`, `structure`.
+8. `genesis_header`: `serialized_header`, `merkle_root`, `nonce`, `randomx_digest`, `block_id`.
+
+The following are source-manifest metadata and are excluded from canonical bytes: `status`, `unresolved_fields`, and `profile_fingerprint`. The derived assertion `genesis_header.target` is also excluded; it MUST equal the authoritative `consensus.proof_of_work.initial_target`. Genesis context fields are authoritative only in `consensus.genesis_context`; their serialized-header copies are derived and MUST be checked for equality. No other unknown or omitted field is accepted.
+
+The fingerprint preimage is the compact UTF-8 JSON encoding of the ordered canonical object above, with no BOM, whitespace, or trailing newline. Integers are unsigned decimal with no leading zero except zero. Hex is lowercase and exact-width where specified. Duplicate keys, unknown keys, missing keys, nulls, floats, and noncanonical encodings are rejected. The fingerprint is `SHA256(ASCII("SleepPanda/NetworkProfile/v1") || 0x00 || canonical_profile_bytes)`, rendered as 64 lowercase hex characters. It is an identity checksum, not a signature.
+
+### Frozen identifier semantics
+
+The identifiers in the expanded schema are normative names, not descriptive labels. Their meanings are fixed as follows:
+
+- `header-fields-v1-le-target-be`: version u32 LE, previous block ID 32 raw bytes, Merkle root 32 raw bytes, timestamp u64 LE, target 32-byte unsigned BE, nonce u64 LE; exactly 116 bytes.
+- `randomx-header-digest-v1`: the RandomX digest of the exact serialized header is the block ID, with digest bytes retained in natural order.
+- `unsigned-big-endian-v1`: compare digest and target as unsigned 256-bit big-endian integers.
+- `canonical-116-byte-header-v1`: the exact 116 serialized header bytes are the RandomX input.
+- `sha256-network-signing-id-v1`: SHA-256 of ASCII `SleepPanda/RandomX/genesis-key/v1`, NUL, and the raw 16-byte signing network ID; use all 32 digest bytes as the genesis key.
+- `scheduled-ancestor-block-id-v1`: ordinary RandomX key is the raw 32-byte scheduled ancestor block ID on the candidate's exact parent branch, without hashing or transformation.
+- `candidate-parent-branch-v1`: ancestry and all branch-dependent samples are taken only from the candidate's exact parent branch.
+- `genesis-derived-key-v1`: before ordinary key-schedule activation, use the network-specific genesis key.
+- `light-full-byte-identical-v1`: permitted RandomX light/full modes MUST produce identical 32-byte digests for identical key/input.
+- `validation-error-no-fallback-v1`: RandomX initialization/execution failure is an error; no alternate algorithm or fallback is permitted.
+- `digest-le-target-unsigned-be-v1`: proof of work succeeds only when the unsigned big-endian digest is less than or equal to the unsigned big-endian target.
+- `ascending-u64-first-match-no-wrap-v1`: genesis nonce search starts at zero, tests ascending u64 values, selects the first match, and never wraps.
+- `candidate-height-minus-one-v1` and `boundary-minus-interval-v1`: retarget samples parent height H-1 and ancestor height H-2016 for candidate height H divisible by 2016.
+- `integer-floor-multiply-divide-v1`: retarget is floor(previous_target × clamped_elapsed / 120960), then capped at the network PoW limit.
+- `reject-v1`: a zero calculated target is invalid; reject it.
+- `no-early-retarget-v1`: retain prior target before the first boundary at height 2016.
+- `reject-missing-ancestor-v1`: reject a retarget when required sampled ancestry is unavailable.
+- `adjacent-nondecreasing-v1`: every adjacent timestamp in the sampled retarget span must be nondecreasing.
+- `candidate-strictly-greater-v1`: candidate timestamp must be strictly greater than median time past.
+- `txid-domain-v1`, `authid-domain-v1`, and `pubkeyhash-domain-v1`: respectively use the exact NUL-terminated domains `SleepPanda/TxId/v1`, `SleepPanda/AuthId/v1`, and `SleepPanda/PubKeyHash/v1` with the input bytes defined in §3.1 of `consensus-v1-spec.md`.
+- `merkle-node-domain-odd-duplicate-single-leaf-v1`: raw TxId leaves in block order; domain-separated Merkle parent hash; duplicate an odd final node; a one-leaf root is that leaf.
+- `coinbase-only-v1`: the all-zero TxId / output-index ffffffff outpoint is reserved exclusively for coinbase.
+- `earlier-transaction-outputs-only-v1`: ordinary transactions may spend only earlier ordinary transactions in the same block, never later transactions or the current coinbase.
+- `reject-v1` (duplicate-input rule): duplicate inputs and double spends are invalid.
+- `single-ed25519-v1`: exactly the 48-byte v1 Ed25519 locking template and one canonical 64-byte Ed25519 signature; no script VM or alternate template.
+- `network-bound-sighash-all-v1`: the exact v1 signature message in §14 of `consensus-v1-spec.md`, bound to local network ID, referenced UTXO, and SIGHASH_ALL byte 0x01.
+- `fail-closed-v1`: unsupported script or encoding is invalid; no fallback.
+- `empty-v1`: coinbase unlocking data has zero bytes.
+- `op-return-spnd-cbextra-v1-u64le`: 26-byte output script 6a18 || ASCII `SPND/CBExtra/v1` || NUL || u64 extra nonce LE, at output index 1 with value zero.
+- `commitment-output-unspendable-excluded-v1`: extra-nonce commitment output is unspendable and excluded from UTXO and spendable reward accounting.
+- `checked-u64-after-header-nonce-exhaustion-retire-job-v1`: after header nonce exhaustion, checked-increment the node-owned u64 extra nonce, retire old work, rebuild coinbase/TxId/Merkle/header, publish a higher job ID, and never wrap.
+- `single-zero-value-op-return-output-v1`: genesis coinbase is the sole transaction and has one zero-value OP_RETURN output, with the approved exact genesis input/serialization.
+- `remaining-cap-exact-v1`: truncate the final subsidy to the exact remaining lifetime issuance cap and issue no subsidy thereafter.
+- `zero-v1`: genesis creates no spendable value and contributes zero subsidy issuance.
+- `transferred-value-not-new-issuance-v1`: fees are input value minus output value and do not increase cumulative subsidy issuance.
+- `subsidy-plus-valid-fees-v1`: coinbase spendable outputs cannot exceed branch-derived subsidy plus fees from valid ordinary transactions.
+- `target-derived-integer-work-v1`: per-block work is exactly floor(2^256 / (T+1)) for unsigned big-endian target T.
+- `checked-exact-sum-no-wrap-v1`: cumulative work is the exact sum; overflow must be represented safely and may not wrap or saturate.
+- `contextual-validity-required-v1`: only fully contextually validated blocks contribute work or enter fork choice.
+- `local-policy-non-consensus-v1`: equal-work tie-break is local selection policy, not shared validity or fingerprinted consensus semantics.
+- `genesis-v1`: v1 consensus applies from trusted genesis.
+- `network-specific-fixed-height-reviewed-v1`: future deployments require a separately reviewed network-specific fixed-height activation specification.
+- `reject-v1` (unknown versions): unknown consensus/protocol versions fail closed.
+- `local-consensus-only-v1`: peers and miner clients cannot select or override locally configured consensus rules.
+- `profile-fingerprint-and-schema-refusal-no-v1-migration`: persistent chainstate must match both profile fingerprint and the separately committed storage schema identifier; mismatch fails before replay/mutation, with no automatic migration/downgrade.
+- `spnd-chainstate-v1`: the fixed storage schema identifier.
+
+Where an identifier name is reused in separate fields (for example `reject-v1`), its meaning is field-scoped exactly as defined above. The six variable resource limits remain profile values: Regtest may use the explicitly provisional ceilings already recorded in its draft; mainnet/testnet remain unresolved. None of these provisional values constitutes benchmark evidence or authorizes production loading.
+
+This approval freezes profile structure and identifier semantics only. It does not approve production resource limits, mainnet/testnet targets or PoW limits, unresolved genesis vectors, production-loadability, or normal daemon startup. The strict serializer, validator, known-answer vectors, and independent verification remain implementation gates.
