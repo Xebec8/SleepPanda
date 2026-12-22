@@ -38,7 +38,7 @@ fn encode(value: &StrictJsonValue, path: &mut Vec<&'static str>, out: &mut Strin
             for (key, _) in items { if !order.contains(&key.as_str()) { return Err(format!("unknown canonical field {key}")); } }
             out.push('{');
             for (i, key) in order.iter().enumerate() {
-                let child = items.iter().find(|(k,_)| k == key).map(|(_,v)| v).ok_or_else(|| format!("missing canonical field {key}"))?;
+                let child = items.iter().find(|(k,_)| k.as_str() == *key).map(|(_,v)| v).ok_or_else(|| format!("missing canonical field {key}"))?;
                 if i > 0 { out.push(','); }
                 out.push_str(&serde_json::to_string(key).map_err(|e| e.to_string())?);
                 out.push(':'); path.push(key); encode(child, path, out)?; path.pop();
