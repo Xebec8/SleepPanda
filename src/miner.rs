@@ -10,6 +10,7 @@ use crate::pow_engine::{check_header_pow, PowEngine};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use cpu_time::ThreadTime;
 
 /// A header whose proof of work meets its embedded target.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +34,8 @@ pub enum MiningBatchOutcome {
     Cancelled { hashes_attempted: u64 },
     /// The elapsed-time budget was reached before the next hash.
     TimeBudgetReached { hashes_attempted: u64 },
+    /// The operating system CPU-time clock could not be read.
+    CpuTimeUnavailable { hashes_attempted: u64 },
 }
 
 /// Scan at most `max_attempts` consecutive nonces, beginning at the header's
@@ -53,7 +56,8 @@ pub fn mine_nonce_range<E: PowEngine>(
         MiningBatchOutcome::Found(mined) => Ok(Some(mined)),
         MiningBatchOutcome::Exhausted { .. }
         | MiningBatchOutcome::Cancelled { .. }
-        | MiningBatchOutcome::TimeBudgetReached { .. } => Ok(None),
+        | MiningBatchOutcome::TimeBudgetReached { .. }
+        | MiningBatchOutcome::CpuTimeUnavailable { .. } => Ok(None),
     }
 }
 
@@ -259,11 +263,60 @@ impl MiningJob {
         Ok(MiningBatchOutcome::Exhausted { hashes_attempted })
     }
 
-    /// Scan using the node's configured mining elapsed-time budget.
+    /// Scan one batch bounded by this mining thread's consumed CPU time.
     ///
-    /// This is the configuration-aware worker entry point. The config's
-    /// unlimited default retains count-bounded scanning; finite values are
-    /// enforced as elapsed wall-clock time between hashes, not thread CPU time.
+    /// The timer is thread-local: peer I/O and other node work do not consume
+    /// the miner's budget. Clock failures stop the batch explicitly.
+    pub fn scan_batch_with_cpu_budget<E: PowEngine>(
+        &self,
+        engine: &E,
+        max_attempts: u64,
+        cpu_budget: Duration,
+    ) -> Result<MiningBatchOutcome, E::Error> {
+        let started = match ThreadTime::try_now() {
+            Ok(time) => time,
+            Err(_) => return Ok(MiningBatchOutcome::CpuTimeUnavailable { hashes_attempted: 0 }),
+        };
+        let mut next_nonce = self.next_nonce.lock().expect("mining nonce cursor mutex poisoned");
+        let Some(mut nonce) = *next_nonce else {
+            return Ok(MiningBatchOutcome::Exhausted { hashes_attempted: 0 });
+        };
+        let mut hashes_attempted = 0;
+        for _ in 0..max_attempts {
+            if self.cancel.load(Ordering::Acquire) {
+                return Ok(MiningBatchOutcome::Cancelled { hashes_attempted });
+            }
+            match started.try_elapsed() {
+                Ok(elapsed) if elapsed >= cpu_budget => {
+                    return Ok(MiningBatchOutcome::TimeBudgetReached { hashes_attempted });
+                }
+                Ok(_) => {}
+                Err(_) => return Ok(MiningBatchOutcome::CpuTimeUnavailable { hashes_attempted }),
+            }
+            let mut candidate = self.template.clone();
+            candidate.nonce = nonce;
+            let check = check_header_pow(engine, &self.key, &candidate, &self.pow_limit)?;
+            hashes_attempted += 1;
+            match nonce.checked_add(1) {
+                Some(next) => { nonce = next; *next_nonce = Some(next); }
+                None => *next_nonce = None,
+            }
+            if check.meets_target {
+                return Ok(MiningBatchOutcome::Found(MinedHeader {
+                    header: candidate, digest: check.digest, hashes_attempted,
+                }));
+            }
+            if next_nonce.is_none() {
+                return Ok(MiningBatchOutcome::Exhausted { hashes_attempted });
+            }
+        }
+        Ok(MiningBatchOutcome::Exhausted { hashes_attempted })
+    }
+
+    /// Scan using the node's configured mining CPU-time budget.
+    ///
+    /// The unlimited default retains count-bounded scanning. Finite values
+    /// measure CPU consumed by this thread, not elapsed wall-clock time.
     pub fn scan_batch_with_node_config<E: PowEngine>(
         &self,
         engine: &E,
@@ -271,9 +324,7 @@ impl MiningJob {
         config: &crate::node_config::NodeConfig,
     ) -> Result<MiningBatchOutcome, E::Error> {
         match config.mining_elapsed_budget() {
-            Some(budget) => {
-                self.scan_batch_with_elapsed_budget(engine, max_attempts, budget)
-            }
+            Some(budget) => self.scan_batch_with_cpu_budget(engine, max_attempts, budget),
             None => self.scan_batch(engine, max_attempts),
         }
     }
