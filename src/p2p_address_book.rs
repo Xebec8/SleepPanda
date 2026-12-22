@@ -128,6 +128,34 @@ impl PeerAddressBook {
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{error:?}")))
     }
 
+    /// Load the persisted snapshot, or initialize an empty book if it is absent.
+    ///
+    /// Corrupt, oversized, or otherwise unreadable existing snapshots are errors:
+    /// only NotFound is treated as a first-run condition.
+    pub fn load_or_create_from_path(
+        path: impl AsRef<std::path::Path>,
+        capacity: usize,
+        base_retry_delay: Duration,
+        max_retry_delay: Duration,
+        now: Instant,
+    ) -> std::io::Result<Self> {
+        match Self::load_from_path(
+            path,
+            capacity,
+            base_retry_delay,
+            max_retry_delay,
+            now,
+        ) {
+            Ok(book) => Ok(book),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                Self::new(capacity, base_retry_delay, max_retry_delay).map_err(|error| {
+                    std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("{error:?}"))
+                })
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     /// Atomically publish the canonical address snapshot to a file.
     ///
     /// The temporary file is created beside the destination, flushed to disk,
@@ -337,6 +365,32 @@ mod tests {
         assert_eq!(
             PeerAddressBook::load_from_path(&path, 2, Duration::from_secs(1), Duration::from_secs(8), now)
                 .unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn load_or_create_only_treats_missing_file_as_first_run() {
+        let path = std::env::temp_dir().join(format!(
+            "sleep-panda-address-book-first-run-{}-{}.txt",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let now = Instant::now();
+        let empty = PeerAddressBook::load_or_create_from_path(
+            &path, 3, Duration::from_secs(1), Duration::from_secs(8), now,
+        ).unwrap();
+        assert!(empty.is_empty());
+
+        std::fs::write(&path, "invalid snapshot").unwrap();
+        assert_eq!(
+            PeerAddressBook::load_or_create_from_path(
+                &path, 3, Duration::from_secs(1), Duration::from_secs(8), now,
+            ).unwrap_err().kind(),
             std::io::ErrorKind::InvalidData
         );
         std::fs::remove_file(path).unwrap();
