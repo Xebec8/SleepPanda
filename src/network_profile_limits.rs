@@ -451,6 +451,51 @@ mod approved_profile_loading_tests {
     }
 
     #[test]
+    fn complete_runtime_loader_extracts_only_a_fingerprint_admitted_profile() {
+        use super::approved_profile_runtime_config_from_json;
+        use crate::network_profile_json::{
+            canonical_profile_bytes_from_envelope, canonical_profile_json_bytes,
+            parse_strict_profile_json, profile_fingerprint, StrictJsonValue,
+        };
+
+        // Build an in-memory admission fixture from the draft's already-pinned
+        // vectors. This does not approve or modify any checked-in network profile.
+        let draft = include_bytes!("../networks/regtest/profile-v2-draft.json");
+        let mut profile = parse_strict_profile_json(draft).unwrap();
+        if let StrictJsonValue::Object(root) = &mut profile {
+            let status = root.iter_mut().find(|(key, _)| key == "status").unwrap();
+            status.1 = StrictJsonValue::String("approved".into());
+            let unresolved = root.iter_mut().find(|(key, _)| key == "unresolved_fields").unwrap();
+            unresolved.1 = StrictJsonValue::Array(Vec::new());
+        } else {
+            panic!("profile root must be an object");
+        }
+
+        let canonical = canonical_profile_bytes_from_envelope(&profile).unwrap();
+        let fingerprint = profile_fingerprint(&canonical)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        if let StrictJsonValue::Object(root) = &mut profile {
+            root.push((
+                "profile_fingerprint".into(),
+                StrictJsonValue::String(fingerprint),
+            ));
+        }
+        let admitted_json = canonical_profile_json_bytes(&profile).unwrap();
+        let runtime = approved_profile_runtime_config_from_json(&admitted_json).unwrap();
+
+        assert_eq!(runtime.network, "regtest");
+        assert_eq!(runtime.network_id, [0xc0, 0x35, 0x07, 0xae, 0xfe, 0xa2, 0x29, 0xae,
+            0x79, 0x18, 0x48, 0x03, 0xd2, 0x4a, 0xd8, 0xfa]);
+        assert_eq!(runtime.genesis.serialized_header.len(), crate::header::BLOCK_HEADER_SIZE);
+        assert_eq!(runtime.genesis.serialized_transaction.len(), 73);
+        assert_eq!(runtime.difficulty.retarget_interval, 2016);
+        assert_eq!(runtime.timestamps.median_time_past_window_blocks, 11);
+        assert_eq!(runtime.resource_limits.max_block_bytes, 1_048_576);
+    }
+
+    #[test]
     fn malformed_profile_json_is_rejected_before_resource_extraction() {
         assert!(matches!(
             resource_limits_from_approved_profile_json(br#"{""#),
