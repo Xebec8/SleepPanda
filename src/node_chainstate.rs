@@ -298,7 +298,7 @@ impl NodeChainstate {
         let expected_genesis_hash = profile.genesis_block_hash;
         let transaction_limits = config.validation.transaction_limits;
 
-        Self::recover_with_consensus_and_timestamp_params(
+        Self::recover_with_consensus_and_timestamp_params::<E, P, _>(
             block_store,
             journal_path,
             config,
