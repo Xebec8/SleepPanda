@@ -678,6 +678,8 @@ fn build_external_miner_rollover_work(
 /// parameters, storage paths, or a process/event-loop policy.
 pub struct NodeRuntime<E: PowEngine> {
     engine: E,
+    // When present, this lock is held for the complete runtime lifetime.
+    _data_dir_lock: Option<crate::node_data_dir::NodeDataDirLock>,
     chainstate: NodeChainstate,
     mempool: Mempool,
     peers: PeerTcpRuntime,
@@ -712,9 +714,28 @@ impl<E: PowEngine> NodeRuntime<E> {
         mempool: Mempool,
         peers: PeerTcpRuntime,
     ) -> Self {
+    /// Construct a runtime from successfully recovered, exclusively locked state.
+    ///
+    /// The data-directory lock moves into the runtime and remains held until
+    /// the runtime is dropped. This prevents a second process from opening the
+    /// same chainstate while network or mining services still use it.
+    pub fn new_with_locked_chainstate(
+        engine: E,
+        recovered: crate::genesis_validation::LockedApprovedRegtestChainstate,
+        mempool: Mempool,
+        peers: PeerTcpRuntime,
+    ) -> Self {
+        let (data_dir_lock, chainstate) = recovered.into_parts();
+        let mut runtime = Self::new(engine, chainstate, mempool, peers);
+        runtime._data_dir_lock = Some(data_dir_lock);
+        runtime
+    }
+
+
         let resource_budget = peers.peer_manager().resource_budget();
         Self {
             engine,
+            _data_dir_lock: None,
             chainstate,
             mempool,
             peers,
