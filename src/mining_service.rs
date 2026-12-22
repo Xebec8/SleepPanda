@@ -118,6 +118,11 @@ impl MiningWorkSequence {
         if exhausted_job_id != self.job_id {
             return Err(MiningServiceError::WorkSequenceMismatch);
         }
+        // Reject stale or incomplete reports before doing template assembly.
+        // The registry rechecks under lock when the replacement is committed.
+        registry
+            .validate_exhausted(exhausted_job_id, attempts)
+            .map_err(MiningServiceError::Registry)?;
         let next = self.next()?;
         let (work, transactions) = build_active_mempool_work_with_extra_nonce(
             chainstate,
