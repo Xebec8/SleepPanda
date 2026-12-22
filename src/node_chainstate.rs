@@ -1099,6 +1099,64 @@ mod tests {
     }
 
     #[test]
+    fn approved_profile_recovery_rejects_configured_genesis_mismatch_before_validation() {
+        use crate::network_profile_json::{
+            canonical_profile_bytes_from_envelope, canonical_profile_json_bytes,
+            parse_strict_profile_json, profile_fingerprint, StrictJsonValue,
+        };
+
+        // Construct an in-memory admitted envelope from pinned Regtest vectors;
+        // the checked-in profile remains a draft.
+        let draft = include_bytes!("../networks/regtest/profile-v2-draft.json");
+        let mut profile = parse_strict_profile_json(draft).unwrap();
+        if let StrictJsonValue::Object(root) = &mut profile {
+            root.iter_mut().find(|(key, _)| key == "status").unwrap().1 =
+                StrictJsonValue::String("approved".into());
+            root.iter_mut().find(|(key, _)| key == "unresolved_fields").unwrap().1 =
+                StrictJsonValue::Array(Vec::new());
+        } else {
+            panic!("profile root must be an object");
+        }
+        let canonical = canonical_profile_bytes_from_envelope(&profile).unwrap();
+        let fingerprint = profile_fingerprint(&canonical)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        if let StrictJsonValue::Object(root) = &mut profile {
+            root.push(("profile_fingerprint".into(), StrictJsonValue::String(fingerprint)));
+        }
+        let admitted_json = canonical_profile_json_bytes(&profile).unwrap();
+
+        let root = root();
+        let store = BlockStore::open(root.join("blocks")).unwrap();
+        let mut node_config = config([0; 32]);
+        node_config.network_id = [
+            0xc0, 0x35, 0x07, 0xae, 0xfe, 0xa2, 0x29, 0xae,
+            0x79, 0x18, 0x48, 0x03, 0xd2, 0x4a, 0xd8, 0xfa,
+        ];
+        let result = NodeChainstate::recover_with_approved_profile_consensus(
+            store,
+            root.join("chainstate.wal"),
+            node_config,
+            &admitted_json,
+            &UtxoSet::new(),
+            &AcceptAll,
+            1_700_000_100,
+            |_, _, _, _| -> Result<(IndexedBlock, BlockUndo), &'static str> {
+                panic!("genesis validator must not run when configured genesis differs")
+            },
+        );
+
+        assert!(matches!(
+            result,
+            Err(ApprovedProfileChainstateRecoveryError::ProfileConfig(
+                NodeChainstateProfileConfigError::GenesisBlockHashMismatch
+            ))
+        ));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn invalid_profile_limits_leave_chainstate_config_unchanged() {
         let mut node_config = config([7; 32]);
         let original = node_config;
