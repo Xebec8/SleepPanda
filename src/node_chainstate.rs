@@ -24,6 +24,7 @@ use crate::block_validation::{
     BlockValidationParams, ConnectedBlock,
 };
 use crate::header::BlockHeader;
+use crate::network_profile_limits::{ProfileResourceLimitError, ProfileResourceLimits};
 use crate::pow_engine::PowEngine;
 use crate::reorganization::{
     plan_reorganization, select_and_plan_reorganization, select_best_indexed_tip,
@@ -48,6 +49,26 @@ pub struct NodeChainstateConfig {
     pub block_limits: BlockEncodingLimits,
     /// Aggregate block count and encoded-byte budgets during startup replay.
     pub block_store_recovery_limits: BlockStoreRecoveryLimits,
+}
+
+impl NodeChainstateConfig {
+    /// Apply resource ceilings from a separately validated network profile.
+    ///
+    /// This updates both block-envelope limits and transaction/coinbase
+    /// validation limits as one operation. The caller remains responsible for
+    /// rejecting draft or unresolved profiles before supplying these values.
+    pub fn apply_profile_resource_limits(
+        &mut self,
+        limits: ProfileResourceLimits,
+    ) -> Result<(), ProfileResourceLimitError> {
+        let (block_limits, _) = limits.runtime_limits()?;
+        let mut validation = self.validation;
+        limits.apply_to_validation_params(&mut validation)?;
+
+        self.block_limits = block_limits;
+        self.validation = validation;
+        Ok(())
+    }
 }
 
 /// Errors while recovering or advancing node-owned chainstate.
