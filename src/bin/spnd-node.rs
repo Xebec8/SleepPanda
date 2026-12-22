@@ -1,7 +1,7 @@
 //! Process entry point for the SleepPanda node.
 //!
-//! The executable deliberately fails closed for normal startup until a reviewed
-//! network profile and profile-bound chainstate lifecycle are implemented.
+//! Normal startup remains disabled until a reviewed network profile and
+//! profile-bound chainstate recovery lifecycle are implemented.
 
 use std::process::ExitCode;
 
@@ -51,25 +51,7 @@ fn run() -> Result<(), String> {
                 return Ok(());
             }
             "--check-config" => {
-                if let Some(path) = profile_path {
-        let profile_json = std::fs::read(&path)
-            .map_err(|error| format!("cannot read network profile {path:?}: {error}"))?;
-        let limits = sleeppanda_consensus::network_profile_limits::resource_limits_from_approved_profile_json(&profile_json)
-            .map_err(|error| format!("network profile rejected: {error:?}"))?;
-        println!("Approved network profile admitted.");
-        println!("  max block bytes: {}", limits.max_block_bytes);
-        println!("  max transaction bytes: {}", limits.max_transaction_bytes);
-        println!("  max transactions per block: {}", limits.max_transactions_per_block);
-        println!("  max inputs per transaction: {}", limits.max_inputs_per_transaction);
-        println!("  max outputs per transaction: {}", limits.max_outputs_per_transaction);
-        println!("  max coinbase transaction bytes: {}", limits.max_coinbase_transaction_bytes);
-        println!("  max locking script bytes: {}", limits.max_locking_script_bytes);
-        println!("  max unlocking data bytes: {}", limits.max_unlocking_data_bytes);
-        println!("No sockets opened; profile admission check only.");
-        return Ok(());
-    }
-
-    if check_config {
+                if check_config {
                     return Err("duplicate option: --check-config".into());
                 }
                 check_config = true;
@@ -91,6 +73,43 @@ fn run() -> Result<(), String> {
     let config = NodeConfig::from_process_args(config_args)
         .map_err(|error| format_config_error(&error))?;
 
+    if let Some(path) = profile_path {
+        let profile_json = std::fs::read(&path)
+            .map_err(|error| format!("cannot read network profile {path:?}: {error}"))?;
+        let limits =
+            sleeppanda_consensus::network_profile_limits::resource_limits_from_approved_profile_json(
+                &profile_json,
+            )
+            .map_err(|error| format!("network profile rejected: {error:?}"))?;
+
+        println!("Approved network profile admitted.");
+        println!("  max block bytes: {}", limits.max_block_bytes);
+        println!("  max transaction bytes: {}", limits.max_transaction_bytes);
+        println!(
+            "  max transactions per block: {}",
+            limits.max_transactions_per_block
+        );
+        println!(
+            "  max inputs per transaction: {}",
+            limits.max_inputs_per_transaction
+        );
+        println!(
+            "  max outputs per transaction: {}",
+            limits.max_outputs_per_transaction
+        );
+        println!(
+            "  max coinbase transaction bytes: {}",
+            limits.max_coinbase_transaction_bytes
+        );
+        println!("  max locking script bytes: {}", limits.max_locking_script_bytes);
+        println!("  max unlocking data bytes: {}", limits.max_unlocking_data_bytes);
+        println!("No sockets opened; profile admission check only.");
+
+        if !check_config {
+            return Ok(());
+        }
+    }
+
     if check_config {
         println!("Configuration valid.");
         println!("  listen: {}", config.listen_addr);
@@ -101,12 +120,15 @@ fn run() -> Result<(), String> {
         println!("  max outstanding requests: {}", config.max_outstanding_requests);
         println!("  max validation units: {}", config.max_validation_units);
         println!("  max block storage bytes: {}", config.max_block_storage_bytes);
-        println!("  max mining CPU millis: {} (not yet enforced)", config.max_mining_cpu_millis);
+        println!(
+            "  max mining CPU millis: {} (not yet enforced)",
+            config.max_mining_cpu_millis
+        );
         println!("No sockets opened; configuration check only.");
         return Ok(());
     }
 
-    Err("startup refused: no reviewed network profile and profile-bound chainstate recovery implementation is available. Use --check-config to validate operational settings without starting a network process.".into())
+    Err("startup refused: no reviewed network profile and profile-bound chainstate recovery implementation is available. Use --check-config to validate operational settings or --check-profile PATH to validate an approved profile without starting a network process.".into())
 }
 
 fn format_config_error(error: &NodeConfigError) -> String {
