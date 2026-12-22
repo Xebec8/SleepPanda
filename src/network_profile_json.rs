@@ -200,6 +200,84 @@ pub fn validate_profile_field_order(value: &StrictJsonValue) -> Result<(), Strin
     Ok(())
 }
 
+/// Build the canonical projection from a complete profile envelope.
+///
+/// Envelope metadata and the derived genesis-header target are excluded.
+/// The target remains an assertion and must equal the authoritative PoW target.
+pub fn canonical_profile_projection(value: &StrictJsonValue) -> Result<StrictJsonValue, String> {
+    fn member<'a>(value: &'a StrictJsonValue, key: &str) -> Option<&'a StrictJsonValue> {
+        match value {
+            StrictJsonValue::Object(entries) => entries.iter()
+                .find(|(candidate, _)| candidate == key)
+                .map(|(_, child)| child),
+            _ => None,
+        }
+    }
+
+    fn reject_arrays(value: &StrictJsonValue, path: &str) -> Result<(), String> {
+        match value {
+            StrictJsonValue::Array(_) => Err(format!("{path}: arrays are forbidden in canonical profile data")),
+            StrictJsonValue::Object(entries) => {
+                for (key, child) in entries {
+                    reject_arrays(child, &format!("{path}.{key}"))?;
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    validate_profile_field_order(value)?;
+    let authoritative_target = member(
+        member(value, "consensus").ok_or("profile.consensus is missing")?,
+        "proof_of_work",
+    ).and_then(|proof| member(proof, "initial_target"))
+        .ok_or("profile.consensus.proof_of_work.initial_target is missing")?;
+    let derived_target = member(
+        value,
+        "genesis_header",
+    ).and_then(|header| member(header, "target"))
+        .ok_or("profile.genesis_header.target is missing")?;
+    if derived_target != authoritative_target {
+        return Err("profile.genesis_header.target does not match consensus.proof_of_work.initial_target".into());
+    }
+
+    let entries = match value {
+        StrictJsonValue::Object(entries) => entries,
+        _ => return Err("profile root must be an object".into()),
+    };
+    let canonical_root_keys = [
+        "schema_version", "consensus_profile_schema_version", "profile_version", "network",
+        "network_identity", "consensus", "genesis_transaction", "genesis_header",
+    ];
+    let mut projected = Vec::with_capacity(canonical_root_keys.len());
+    for key in canonical_root_keys {
+        let child = entries.iter().find(|(candidate, _)| candidate == key)
+            .map(|(_, child)| child)
+            .ok_or_else(|| format!("profile root is missing {key}"))?;
+        let projected_child = if key == "genesis_header" {
+            match child {
+                StrictJsonValue::Object(fields) => StrictJsonValue::Object(
+                    fields.iter().filter(|(field, _)| field != "target")
+                        .map(|(field, child)| (field.clone(), child.clone())).collect()
+                ),
+                _ => return Err("profile.genesis_header must be an object".into()),
+            }
+        } else {
+            child.clone()
+        };
+        reject_arrays(&projected_child, key)?;
+        projected.push((key.to_owned(), projected_child));
+    }
+    Ok(StrictJsonValue::Object(projected))
+}
+
+/// Encode the canonical projection of a full profile envelope.
+pub fn canonical_profile_bytes_from_envelope(value: &StrictJsonValue) -> Result<Vec<u8>, String> {
+    let projection = canonical_profile_projection(value)?;
+    canonical_profile_json_bytes(&projection).map_err(|error| error.to_string())
+}
+
 /// Domain separator for canonical network-profile fingerprints.
 const PROFILE_FINGERPRINT_DOMAIN: &[u8] = b"SleepPanda/NetworkProfile/v1\0";
 
