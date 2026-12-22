@@ -33,9 +33,15 @@ pub struct CandidateBlock {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkerResult {
     Candidate(CandidateBlock),
-    Exhausted { job_id: u64, attempts: u64 },
+    Exhausted {
+        job_id: u64,
+        attempts: u64,
+    },
     /// The worker stopped after a partial elapsed-time-limited batch.
-    TimeBudgetReached { job_id: u64, attempts: u64 },
+    TimeBudgetReached {
+        job_id: u64,
+        attempts: u64,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -262,7 +268,10 @@ mod tests {
                 job_id: 8,
                 attempts: 1234,
             },
-            WorkerResult::TimeBudgetReached { job_id: 9, attempts: 321 },
+            WorkerResult::TimeBudgetReached {
+                job_id: 9,
+                attempts: 321,
+            },
         ];
         for outcome in outcomes {
             assert_eq!(
