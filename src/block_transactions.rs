@@ -19,6 +19,7 @@ pub enum BlockTransactionError {
     CoinbaseInputCount,
     InvalidCoinbaseOutpoint,
     CoinbaseHasNoOutputs,
+    InvalidCoinbaseExtraNonceCommitment,
     UnsupportedTransactionVersion {
         transaction_index: usize,
         version: u32,
