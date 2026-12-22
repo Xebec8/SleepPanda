@@ -207,6 +207,7 @@ mod relay_cache_tests {
 #[derive(Debug)]
 pub enum NodeRuntimeError {
     Peer(PeerRuntimeError),
+    ProfilePeerFactory(crate::p2p_peer::ProfilePeerConnectionFactoryError),
     ResourceBudget(NodeResourceBudgetError),
     UnknownPeer,
     PeerNotEstablished,
@@ -2955,6 +2956,21 @@ impl<E: PowEngine> NodeRuntime<E> {
             .map_err(NodeRuntimeError::Peer)
     }
 
+    /// Accept one inbound socket using the identity admitted by the trusted
+    /// network profile. Callers provide only the process nonce; they cannot
+    /// substitute a different network ID or handshake configuration.
+    pub fn accept_peer_once_with_profile_factory(
+        &mut self,
+        listener: &crate::p2p_tcp::PeerTcpListener,
+        factory: &crate::p2p_peer::ProfilePeerConnectionFactory,
+        local_nonce: u64,
+    ) -> Result<Option<u64>, NodeRuntimeError> {
+        let connection = factory
+            .create(local_nonce)
+            .map_err(NodeRuntimeError::ProfilePeerFactory)?;
+        self.accept_peer_once(listener, connection)
+    }
+
     /// Accept a bounded batch of inbound TCP peers through the node-owned
     /// peer runtime. The caller supplies protocol state configured for this
     /// node's network identity and handshake policy.
@@ -3032,6 +3048,21 @@ impl<E: PowEngine> NodeRuntime<E> {
     {
         self.peers
             .connect_outbound_batch(candidates, timeout, config.max_outbound_attempts)
+    }
+
+    /// Establish an outbound peer using the network identity admitted by the
+    /// trusted profile. This mirrors the profile-bound inbound path.
+    pub fn connect_peer_with_profile_factory(
+        &mut self,
+        address: std::net::SocketAddr,
+        timeout: Duration,
+        factory: &crate::p2p_peer::ProfilePeerConnectionFactory,
+        local_nonce: u64,
+    ) -> Result<u64, NodeRuntimeError> {
+        let connection = factory
+            .create(local_nonce)
+            .map_err(NodeRuntimeError::ProfilePeerFactory)?;
+        self.connect_peer(address, timeout, connection)
     }
 
     /// Establish and register one outbound TCP peer with a bounded connect timeout.
