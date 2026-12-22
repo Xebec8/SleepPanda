@@ -415,6 +415,111 @@ pub fn validate_profile_schema_types(value: &StrictJsonValue) -> Result<(), Stri
     Ok(())
 }
 
+/// Check that the declared genesis transaction and serialized header agree with
+/// the profile's authoritative fields. This is structural consistency, not a
+/// recomputation of the transaction hash, Merkle root, or RandomX digest.
+pub fn validate_genesis_vector_consistency(value: &StrictJsonValue) -> Result<(), String> {
+    fn get<'a>(value: &'a StrictJsonValue, path: &[&str]) -> Option<&'a StrictJsonValue> {
+        let mut current = value;
+        for part in path {
+            current = match current {
+                StrictJsonValue::Object(entries) => entries.iter().find(|(key, _)| key == part).map(|(_, child)| child)?,
+                _ => return None,
+            };
+        }
+        Some(current)
+    }
+    fn string<'a>(value: &'a StrictJsonValue, path: &[&str], label: &str) -> Result<&'a str, String> {
+        match get(value, path) {
+            Some(StrictJsonValue::String(s)) => Ok(s),
+            _ => Err(format!("{label} must be a string")),
+        }
+    }
+    fn number(value: &StrictJsonValue, path: &[&str], label: &str) -> Result<u64, String> {
+        match get(value, path) {
+            Some(StrictJsonValue::U64(n)) => Ok(*n),
+            _ => Err(format!("{label} must be an unsigned integer")),
+        }
+    }
+    fn decode_hex(input: &str, label: &str) -> Result<Vec<u8>, String> {
+        if input.len() % 2 != 0 || !input.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+            return Err(format!("{label} must be even-length lowercase hexadecimal"));
+        }
+        input.as_bytes().chunks_exact(2).map(|pair| {
+            let digit = |b: u8| -> u8 {
+                if b.is_ascii_digit() { b - b'0' } else { b - b'a' + 10 }
+            };
+            Ok((digit(pair[0]) << 4) | digit(pair[1]))
+        }).collect()
+    }
+    fn le_u64(bytes: &[u8]) -> u64 {
+        u64::from_le_bytes(bytes.try_into().expect("fixed-width field"))
+    }
+
+    let tx_hex = string(value, &["genesis_transaction", "serialized_transaction_hex"], "genesis transaction bytes")?;
+    let tx = decode_hex(tx_hex, "genesis transaction bytes")?;
+    if tx.len() < 10 {
+        return Err("serialized genesis transaction is shorter than its minimum structure".into());
+    }
+    let tx_version = number(value, &["genesis_transaction", "version"], "genesis transaction version")?;
+    if le_u64(&[tx[0], tx[1], tx[2], tx[3], 0, 0, 0, 0]) != tx_version {
+        return Err("serialized genesis transaction version mismatch".into());
+    }
+    if number(value, &["genesis_transaction", "count"], "genesis transaction count")? != 1 {
+        return Err("genesis transaction count must be one".into());
+    }
+
+    let txid = string(value, &["genesis_transaction", "txid"], "genesis transaction txid")?;
+    let merkle = string(value, &["genesis_header", "merkle_root"], "genesis Merkle root")?;
+    if txid != merkle {
+        return Err("single-transaction genesis Merkle root must equal declared transaction txid".into());
+    }
+    let header_hex = string(value, &["genesis_header", "serialized_header"], "serialized genesis header")?;
+    let header = decode_hex(header_hex, "serialized genesis header")?;
+    if header.len() != 116 {
+        return Err(format!("serialized genesis header must be 116 bytes, got {}", header.len()));
+    }
+
+    let header_version = number(value, &["consensus", "header", "version"], "header version")?;
+    if le_u64(&[header[0], header[1], header[2], header[3], 0, 0, 0, 0]) != header_version {
+        return Err("serialized genesis header version mismatch".into());
+    }
+    let previous = string(value, &["consensus", "genesis_context", "previous_block_id"], "genesis previous block ID")?;
+    if header[4..36] != decode_hex(previous, "genesis previous block ID")?[..] {
+        return Err("serialized genesis header previous block ID mismatch".into());
+    }
+    if header[36..68] != decode_hex(merkle, "genesis Merkle root")?[..] {
+        return Err("serialized genesis header Merkle root mismatch".into());
+    }
+    let timestamp = number(value, &["consensus", "genesis_context", "timestamp_unix_seconds"], "genesis timestamp")?;
+    if le_u64(&header[68..76]) != timestamp {
+        return Err("serialized genesis header timestamp mismatch".into());
+    }
+    let target = string(value, &["consensus", "proof_of_work", "initial_target"], "initial PoW target")?;
+    if header[76..108] != decode_hex(target, "initial PoW target")?[..] {
+        return Err("serialized genesis header target mismatch".into());
+    }
+    let nonce = number(value, &["genesis_header", "nonce"], "genesis nonce")?;
+    if le_u64(&header[108..116]) != nonce {
+        return Err("serialized genesis header nonce mismatch".into());
+    }
+    if string(value, &["genesis_header"], "genesis header") .is_empty() {
+        return Err("unreachable empty genesis header".into());
+    }
+    let digest = string(value, &["genesis_header", "randomx_digest"], "genesis RandomX digest")?;
+    let block_id = string(value, &["genesis_header", "block_id"], "genesis block ID")?;
+    if digest != block_id {
+        return Err("v1 genesis block ID must equal RandomX digest".into());
+    }
+    let network = string(value, &["network"], "network")?;
+    let target_policy = string(value, &["consensus", "proof_of_work", "target_policy"], "target policy")?;
+    let expected_policy = if network == "regtest" { "max-uint256-v1" } else { "benchmark-60s-v1" };
+    if target_policy != expected_policy {
+        return Err(format!("{network} target_policy must equal {expected_policy}"));
+    }
+    Ok(())
+}
+
 /// Validate the approval envelope and recorded canonical fingerprint.
 ///
 /// This is an admission gate for the canonical identity only; callers must
@@ -431,6 +536,7 @@ pub fn validate_approved_profile_fingerprint(value: &StrictJsonValue) -> Result<
     }
 
     validate_profile_schema_types(value)?;
+    validate_genesis_vector_consistency(value)?;
     validate_frozen_profile_identifiers(value)?;
 
     match field(value, "status") {
@@ -554,6 +660,23 @@ mod tests {
         assert!(canonical_profile_bytes_from_envelope(&mismatched)
             .expect_err("mismatched derived target must fail")
             .contains("does not match"));
+    }
+
+    #[test]
+    fn genesis_vector_rejects_serialized_header_field_mismatch() {
+        use super::{parse_strict_profile_json, validate_genesis_vector_consistency, StrictJsonValue};
+        let input = include_bytes!("../networks/regtest/profile-v2-draft.json");
+        let mut profile = parse_strict_profile_json(input).expect("strict Regtest draft JSON");
+        if let StrictJsonValue::Object(root) = &mut profile {
+            let header = root.iter_mut().find(|(key, _)| key == "genesis_header").expect("genesis header");
+            if let StrictJsonValue::Object(fields) = &mut header.1 {
+                let nonce = fields.iter_mut().find(|(key, _)| key == "nonce").expect("nonce");
+                nonce.1 = StrictJsonValue::U64(1);
+            }
+        }
+        assert!(validate_genesis_vector_consistency(&profile)
+            .expect_err("nonce mismatch must fail")
+            .contains("serialized genesis header nonce mismatch"));
     }
 
     #[test]
