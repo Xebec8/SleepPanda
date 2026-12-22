@@ -120,3 +120,62 @@ where
         },
     )
 }
+
+/// Run inbound acceptance and outbound dialing in one supervised profile-bound cycle.
+///
+/// The listener must already have been bound by the caller after trusted
+/// profile admission and locked chainstate recovery. Each accepted socket and
+/// outbound dial is constructed from the same admitted profile factory.
+pub fn run_supervised_peer_connections<E, IN, OUT>(
+    runtime: &mut NodeRuntime<E>,
+    supervisor: &NodeSupervisor,
+    listener: &crate::p2p_tcp::PeerTcpListener,
+    address_book_path: impl AsRef<Path>,
+    address_book_capacity: usize,
+    base_retry_delay: Duration,
+    max_retry_delay: Duration,
+    timeout: Duration,
+    config: &NodeConfig,
+    factory: &ProfilePeerConnectionFactory,
+    mut inbound_nonce: IN,
+    mut outbound_nonce: OUT,
+) -> std::io::Result<(
+    PeerAddressBook,
+    NodeSupervisorReport<NodeRuntimeError>,
+    Option<NodeShutdownReport>,
+    Option<std::io::Error>,
+)>
+where
+    E: PowEngine,
+    IN: FnMut() -> u64,
+    OUT: FnMut(SocketAddr) -> u64,
+{
+    runtime.run_supervised_with_loaded_address_book(
+        supervisor,
+        address_book_path,
+        address_book_capacity,
+        base_retry_delay,
+        max_retry_delay,
+        Instant::now(),
+        |runtime, address_book| {
+            let inbound_budget = runtime.peers().available_slots();
+            runtime
+                .accept_inbound_batch_with_profile_factory(
+                    listener,
+                    factory,
+                    std::iter::repeat_with(&mut inbound_nonce).take(inbound_budget),
+                )?;
+
+            connect_due_outbound_addresses(
+                runtime,
+                address_book,
+                Instant::now(),
+                timeout,
+                config,
+                factory,
+                &mut outbound_nonce,
+            )?;
+            Ok(())
+        },
+    )
+}
