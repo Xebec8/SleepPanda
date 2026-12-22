@@ -399,6 +399,19 @@ pub struct LockedApprovedRegtestChainstate {
     pub chainstate: crate::node_chainstate::NodeChainstate,
 }
 
+impl LockedApprovedRegtestChainstate {
+    /// Transfer the lock and recovered state into a longer-lived process supervisor.
+    ///
+    /// The caller must retain the returned lock for as long as it owns or accesses
+    /// the chainstate; dropping it early would permit a second process to open the
+    /// same data directory concurrently.
+    pub fn into_parts(
+        self,
+    ) -> (crate::node_data_dir::NodeDataDirLock, crate::node_chainstate::NodeChainstate) {
+        (self._data_dir_lock, self.chainstate)
+    }
+}
+
 /// Failures while acquiring the process-lifetime lock and recovering Regtest state.
 #[derive(Debug)]
 pub enum LockedRegtestRecoveryError {
