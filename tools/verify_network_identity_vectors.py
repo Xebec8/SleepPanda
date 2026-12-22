@@ -36,7 +36,27 @@ EXPECTED_UNRESOLVED = {
         "genesis_header.block_id",
         "consensus.proof_of_work.network_pow_limit (mainnet/testnet only)",
     ],
-    "regtest": [],
+    "regtest": [
+        "consensus.header.field_encoding",
+        "consensus.header.pow_digest_byte_order",
+        "consensus.proof_of_work.header_input",
+        "consensus.proof_of_work.ordinary_key_schedule.branch_selection",
+        "consensus.proof_of_work.ordinary_key_schedule.preactivation_key",
+        "consensus.proof_of_work.execution_modes",
+        "consensus.proof_of_work.failure_policy",
+        "consensus.proof_of_work.target_comparison",
+        "consensus.proof_of_work.genesis_nonce_search",
+        "consensus.difficulty",
+        "consensus.timestamps",
+        "consensus.transactions",
+        "consensus.coinbase",
+        "consensus.issuance",
+        "consensus.fork_choice",
+        "consensus.resource_limits",
+        "consensus.activation",
+        "canonical_schema_v2_mapping_and_field_order",
+        "profile_fingerprint",
+    ],
 }
 ZERO32 = bytes(32)
 GENESIS_TXID_DOMAIN = b"SleepPanda/TxId/v1\0"
