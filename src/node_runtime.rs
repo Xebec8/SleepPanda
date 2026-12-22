@@ -3071,7 +3071,10 @@ mod miner_rollover_time_tests {
         assert_eq!(next_policy.extra_nonce, policy.extra_nonce + 1);
         assert_eq!(next_policy.adjusted_time, 1_700_000_250);
 
-        runtime.mining_registry.publish(next_work).unwrap();
+        runtime
+            .mining_registry
+            .replace_exhausted(10, 1, next_work)
+            .unwrap();
         assert!(
             runtime.mining_registry.validate_exhausted(10, 1).is_err(),
             "the exhausted job must become stale after rollover publication"
