@@ -43,10 +43,11 @@ class CalibrationToolTests(unittest.TestCase):
         )
         report = {
             "reference_machine": {
-                "cpu_model": "AMD EPYC 7313P",
-                "physical_cores": 16,
-                "logical_threads": 32,
-                "memory_gib": 128,
+                "manufacturer_model": "Commodity mini PC test fixture",
+                "cpu_model": "Intel Core i5 test fixture",
+                "physical_cores": 4,
+                "logical_threads": 8,
+                "memory_gib": 16,
                 "memory_type": "ECC DDR4-3200",
                 "memory_channels": 8,
                 "memory_population": "8 x 16 GiB",
@@ -128,8 +129,9 @@ class CalibrationToolTests(unittest.TestCase):
         )
         report = {
             "reference_machine": {
-                "cpu_model": "AMD EPYC 7313P", "physical_cores": 16,
-                "logical_threads": 32, "memory_gib": 128,
+                "manufacturer_model": "Commodity desktop test fixture",
+                "cpu_model": "AMD Ryzen 5 test fixture", "physical_cores": 6,
+                "logical_threads": 12, "memory_gib": 32,
                 "memory_type": "ECC DDR4-3200", "memory_channels": 8,
                 "memory_population": "8 x 16 GiB", "storage_model": "model",
                 "storage_interface": "NVMe", "storage_class": "enterprise",
