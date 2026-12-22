@@ -2624,6 +2624,25 @@ impl<E: PowEngine> NodeRuntime<E> {
         (report, shutdown_report)
     }
 
+    /// Drive the runtime under the process supervisor after registering OS shutdown signals.
+    ///
+    /// Signal registration happens before the first service cycle. If the OS handler
+    /// cannot be installed, no runtime work begins. Once installed, Ctrl-C and
+    /// supported termination signals use the same exactly-once teardown path as an
+    /// explicit `ShutdownHandle` request. Durable chainstate flushing remains owned
+    /// by the process storage layer.
+    pub fn run_supervised_with_signal_handler<C, E>(
+        &mut self,
+        supervisor: &NodeSupervisor,
+        cycle: C,
+    ) -> Result<(NodeSupervisorReport<E>, Option<NodeShutdownReport>), crate::node_supervisor::ShutdownSignalError>
+    where
+        C: FnMut(&mut Self) -> Result<(), E>,
+    {
+        supervisor.shutdown_handle().install_signal_handler()?;
+        Ok(self.run_supervised(supervisor, cycle))
+    }
+
     /// Load the peer address book from disk (or initialize it on first run),
     /// supervise the runtime, and persist the book after teardown.
     ///
