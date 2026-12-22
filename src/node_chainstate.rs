@@ -261,6 +261,51 @@ impl NodeChainstate {
         Ok(recovered)
     }
 
+    /// Admit an approved profile and use its timestamp policy throughout
+    /// consensus validation of persisted blocks during journal replay.
+    #[allow(clippy::too_many_arguments)]
+    pub fn recover_with_approved_profile_consensus<E, P, G>(
+        block_store: BlockStore,
+        journal_path: impl AsRef<Path>,
+        mut config: NodeChainstateConfig,
+        profile_json: &[u8],
+        trusted_pre_genesis_utxos: &UtxoSet,
+        engine: &P,
+        adjusted_time: u64,
+        validate_genesis: G,
+    ) -> Result<Self, ApprovedProfileChainstateRecoveryError<RecoveryConsensusError<E>>>
+    where
+        P: PowEngine,
+        G: FnMut(
+            &[u8; 32],
+            &Block,
+            &[Transaction],
+            &mut UtxoSet,
+        ) -> Result<(IndexedBlock, BlockUndo), E>,
+    {
+        let profile = crate::network_profile_limits::approved_profile_runtime_config_from_json(
+            profile_json,
+        )
+        .map_err(|error| ApprovedProfileChainstateRecoveryError::ProfileConfig(
+            NodeChainstateProfileConfigError::Profile(error),
+        ))?;
+        config
+            .apply_approved_profile_json(profile_json)
+            .map_err(ApprovedProfileChainstateRecoveryError::ProfileConfig)?;
+
+        Self::recover_with_consensus_and_timestamp_params(
+            block_store,
+            journal_path,
+            config,
+            trusted_pre_genesis_utxos,
+            engine,
+            adjusted_time,
+            profile.timestamps,
+            validate_genesis,
+        )
+        .map_err(ApprovedProfileChainstateRecoveryError::Recovery)
+    }
+
     /// Recover using the production contextual validator for every non-genesis block.
     ///
     /// Genesis is a network trust anchor and must be checked by the caller's
