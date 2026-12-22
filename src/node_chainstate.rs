@@ -51,7 +51,29 @@ pub struct NodeChainstateConfig {
     pub block_store_recovery_limits: BlockStoreRecoveryLimits,
 }
 
+/// Failure while admitting a profile and applying its runtime resource ceilings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NodeChainstateProfileConfigError {
+    Profile(crate::network_profile_limits::ApprovedProfileResourceLimitError),
+    Runtime(ProfileResourceLimitError),
+}
+
 impl NodeChainstateConfig {
+    /// Admit a complete approved profile envelope and atomically apply its
+    /// resource ceilings to block and transaction validation configuration.
+    /// Draft profiles cannot use this production configuration path.
+    pub fn apply_approved_profile_json(
+        &mut self,
+        profile_json: &[u8],
+    ) -> Result<(), NodeChainstateProfileConfigError> {
+        let limits = crate::network_profile_limits::resource_limits_from_approved_profile_json(
+            profile_json,
+        )
+        .map_err(NodeChainstateProfileConfigError::Profile)?;
+        self.apply_profile_resource_limits(limits)
+            .map_err(NodeChainstateProfileConfigError::Runtime)
+    }
+
     /// Apply resource ceilings from a separately validated network profile.
     ///
     /// This updates both block-envelope limits and transaction/coinbase
@@ -864,6 +886,24 @@ mod tests {
         assert_eq!(node_config.validation.transaction_limits.max_outputs, 1_000);
         assert_eq!(node_config.validation.max_coinbase_transaction_bytes, 16_384);
         assert_eq!(node_config.validation.network_pow_limit, original_pow_limit);
+    }
+
+    #[test]
+    fn approved_profile_config_path_rejects_regtest_draft_without_mutation() {
+        use crate::network_profile_limits::ApprovedProfileResourceLimitError;
+        use super::NodeChainstateProfileConfigError;
+
+        let mut node_config = config([7; 32]);
+        let original = node_config;
+        let draft = include_bytes!("../networks/regtest/profile-v2-draft.json");
+
+        assert!(matches!(
+            node_config.apply_approved_profile_json(draft),
+            Err(NodeChainstateProfileConfigError::Profile(
+                ApprovedProfileResourceLimitError::Admission(message)
+            )) if message.contains("status must be approved")
+        ));
+        assert_eq!(node_config, original);
     }
 
     #[test]
