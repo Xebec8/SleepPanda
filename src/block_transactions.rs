@@ -49,6 +49,33 @@ pub struct ValidatedBlockTransactions<'a> {
     pub ordinary: &'a [Transaction],
 }
 
+/// Validate the owner-approved non-genesis v1 coinbase extra-nonce output.
+///
+/// Output 0 is the payout; output 1 is the unique zero-value commitment.
+/// Genesis is validated by its separate exact-vector validator and must not
+/// call this function.
+pub fn validate_coinbase_extra_nonce_commitment(
+    coinbase: &Transaction,
+) -> Result<u64, BlockTransactionError> {
+    if coinbase.outputs.len() != 2 {
+        return Err(BlockTransactionError::InvalidCoinbaseExtraNonceCommitment);
+    }
+    let commitment = &coinbase.outputs[1];
+    if commitment.value != 0
+        || commitment.locking_script.len() != 26
+        || commitment.locking_script[..2] != [0x6a, 0x18]
+        || &commitment.locking_script[2..18] != b"SPND/CBExtra/v1\0"
+    {
+        return Err(BlockTransactionError::InvalidCoinbaseExtraNonceCommitment);
+    }
+    if coinbase.outputs[0].locking_script.get(2..18) == Some(&b"SPND/CBExtra/v1\0"[..]) {
+        return Err(BlockTransactionError::InvalidCoinbaseExtraNonceCommitment);
+    }
+    Ok(u64::from_le_bytes(
+        commitment.locking_script[18..26].try_into().unwrap(),
+    ))
+}
+
 /// Validate coinbase placement and v1 ordinary-transaction structural rules.
 ///
 /// The first transaction is the coinbase and must have exactly one input
