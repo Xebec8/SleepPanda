@@ -34,6 +34,8 @@ pub struct CandidateBlock {
 pub enum WorkerResult {
     Candidate(CandidateBlock),
     Exhausted { job_id: u64, attempts: u64 },
+    /// The worker stopped after a partial elapsed-time-limited batch.
+    TimeBudgetReached { job_id: u64, attempts: u64 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,6 +160,14 @@ pub fn encode_worker_result(result: &WorkerResult) -> Result<Vec<u8>, ProtocolEr
             payload.extend_from_slice(&job_id.to_le_bytes());
             payload.extend_from_slice(&attempts.to_le_bytes());
         }
+        WorkerResult::TimeBudgetReached { job_id, attempts } => {
+            if *attempts == 0 {
+                return Err(ProtocolError::InvalidAttemptBudget);
+            }
+            payload.push(2);
+            payload.extend_from_slice(&job_id.to_le_bytes());
+            payload.extend_from_slice(&attempts.to_le_bytes());
+        }
         WorkerResult::Candidate(candidate) => {
             payload.push(1);
             payload.extend_from_slice(&candidate.job_id.to_le_bytes());
@@ -185,12 +195,22 @@ pub fn decode_worker_result(input: &[u8]) -> Result<WorkerResult, ProtocolError>
                 attempts,
             })
         }
+        Some(2) if payload.len() == 17 => {
+            let attempts = u64::from_le_bytes(payload[9..17].try_into().expect("fixed attempts"));
+            if attempts == 0 {
+                return Err(ProtocolError::InvalidAttemptBudget);
+            }
+            Ok(WorkerResult::TimeBudgetReached {
+                job_id: u64::from_le_bytes(payload[1..9].try_into().expect("fixed job id")),
+                attempts,
+            })
+        }
         Some(1) if payload.len() == 1 + 8 + BLOCK_HEADER_SIZE + 32 => {
             let candidate_payload = &payload[1..];
             let candidate_frame = frame(KIND_CANDIDATE, candidate_payload)?;
             decode_candidate(&candidate_frame).map(WorkerResult::Candidate)
         }
-        Some(0 | 1) => Err(ProtocolError::InvalidPayloadLength),
+        Some(0 | 1 | 2) => Err(ProtocolError::InvalidPayloadLength),
         _ => Err(ProtocolError::UnknownMessageKind),
     }
 }
@@ -242,6 +262,7 @@ mod tests {
                 job_id: 8,
                 attempts: 1234,
             },
+            WorkerResult::TimeBudgetReached { job_id: 9, attempts: 321 },
         ];
         for outcome in outcomes {
             assert_eq!(
