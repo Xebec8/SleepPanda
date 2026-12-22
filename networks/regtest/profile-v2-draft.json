@@ -48,20 +48,20 @@
       "clamp_min_seconds": 30240,
       "clamp_max_seconds": 483840,
       "first_retarget_height": 2016,
-      "sampled_parent_height": null,
-      "sampled_ancestor_height": null,
-      "arithmetic": null,
-      "zero_result": null,
-      "early_history": null,
-      "missing_history": null,
-      "branch_selection": null,
-      "sample_timestamp_order": null
+      "sampled_parent_height": "At each retarget candidate height H divisible by 2016, sample its parent at height H-1; first retarget candidate H=2016 therefore samples parent height 2015",
+      "sampled_ancestor_height": "At each retarget boundary H, sample the ancestor at height H-2016; first retarget candidate H=2016 therefore samples ancestor height 0",
+      "arithmetic": "At candidate heights divisible by 2016, elapsed=sampled parent timestamp minus sampled ancestor timestamp; clamp elapsed to [30240,483840] seconds; new target=floor(previous target * clamped elapsed / 120960), capped at network PoW limit",
+      "zero_result": "A calculated zero target is invalid; reject rather than clamp upward",
+      "early_history": "No retarget before the first boundary at candidate height 2016; retain the prior target",
+      "missing_history": "Missing sampled parent or ancestor history at a required retarget boundary is invalid; reject the candidate",
+      "branch_selection": "Select both sampled endpoints and all intervening ancestry from the candidate's exact parent branch",
+      "sample_timestamp_order": "Every adjacent timestamp across the sampled branch span MUST be nondecreasing; reject a retarget sample containing any decrease"
     },
     "timestamps": {
       "median_time_past_window_blocks": 11,
-      "median_comparison": null,
+      "median_comparison": "Candidate timestamp MUST be strictly greater than the median of up to the 11 most recent ancestor timestamps, starting at the parent; use all available ancestors if fewer than 11",
       "future_time_allowance_seconds": 7200,
-      "ancestry": null
+      "ancestry": "Walk backward from the candidate's exact parent branch; never use a height-only or competing-branch timestamp view"
     },
     "transactions": {
       "txid_domain": "SHA256(ASCII \"SleepPanda/TxId/v1\" || NUL || canonical unsigned transaction encoding); exclude unlocking-data lengths and bytes; store raw 32-byte digest in natural byte order",
@@ -103,10 +103,10 @@
       "reward_limit": "Sum of coinbase output values MUST NOT exceed branch-derived subsidy_for_next_block(cumulative_subsidy_issued_before_candidate) + fees_from_valid_ordinary_transactions; cumulative subsidy is derived from the validated parent branch"
     },
     "fork_choice": {
-      "work_formula": null,
-      "cumulative_work": null,
-      "candidate_validity": null,
-      "equal_work_tiebreak": null
+      "work_formula": "For target T as unsigned big-endian integer, per-block work=floor(2^256/(T+1))",
+      "cumulative_work": "Exact mathematical sum of per-block work from genesis through tip; use overflow-safe/arbitrary-precision arithmetic; never wrap or saturate",
+      "candidate_validity": "Only fully contextually validated blocks/chains contribute work or may be selected as candidates",
+      "equal_work_tiebreak": "Equal-work tips may use deterministic local tie-break such as lexicographic ordering of raw 32-byte block IDs; this is local selection policy, not validity, and peers cannot dictate it"
     },
     "resource_limits": {
       "max_block_bytes": null,
@@ -121,10 +121,10 @@
     },
     "activation": {
       "v1_activation": "genesis-v1",
-      "future_deployments": null,
-      "transition_branch": null,
-      "unknown_versions": null,
-      "peer_rule_selection": null,
+      "future_deployments": "No generic threshold, miner-signaling, or peer-negotiated activation; each future consensus change requires a separately reviewed deployment specification with fixed candidate activation heights per network or an explicitly reviewed complete alternative state machine",
+      "transition_branch": "Evaluate activation by candidate height on its exact parent branch; validate each transition block wholly under the rules assigned to that candidate height",
+      "unknown_versions": "Unknown consensus or protocol versions fail closed unless a future separately approved deployment explicitly defines them",
+      "peer_rule_selection": "Peers and miner clients cannot select or override local consensus rules; validate all data against the locally selected canonical profile",
       "storage_schema_identifier": "spnd-chainstate-v1"
     }
   },
@@ -145,30 +145,12 @@
   },
   "unresolved_fields": [
     "canonical_schema_v2_mapping_and_field_order",
-    "consensus.activation.future_deployments",
-    "consensus.activation.peer_rule_selection",
-    "consensus.activation.transition_branch",
-    "consensus.activation.unknown_versions",
-    "consensus.difficulty.arithmetic",
-    "consensus.difficulty.branch_selection",
-    "consensus.difficulty.early_history",
-    "consensus.difficulty.missing_history",
-    "consensus.difficulty.sample_timestamp_order",
-    "consensus.difficulty.sampled_ancestor_height",
-    "consensus.difficulty.sampled_parent_height",
-    "consensus.difficulty.zero_result",
-    "consensus.fork_choice.candidate_validity",
-    "consensus.fork_choice.cumulative_work",
-    "consensus.fork_choice.equal_work_tiebreak",
-    "consensus.fork_choice.work_formula",
     "consensus.resource_limits.max_block_bytes",
     "consensus.resource_limits.max_coinbase_transaction_bytes",
     "consensus.resource_limits.max_inputs_per_transaction",
     "consensus.resource_limits.max_outputs_per_transaction",
     "consensus.resource_limits.max_transaction_bytes",
     "consensus.resource_limits.max_transactions_per_block",
-    "consensus.timestamps.ancestry",
-    "consensus.timestamps.median_comparison",
     "profile_fingerprint"
   ]
 }
