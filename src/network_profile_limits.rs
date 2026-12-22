@@ -4,7 +4,7 @@
 //! authenticate, or approve a network profile; callers must obtain these
 //! values from a separately validated profile before constructing a node.
 
-use crate::block::{BlockEncodingError, BlockEncodingLimits};
+use crate::block::BlockEncodingLimits;
 use crate::block_validation::BlockValidationParams;
 use crate::header::BLOCK_HEADER_SIZE;
 use crate::transaction_hash::TransactionEncodingLimits;
