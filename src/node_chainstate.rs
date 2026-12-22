@@ -840,6 +840,56 @@ mod tests {
     }
 
     #[test]
+    fn profile_resource_limits_update_chainstate_encoding_and_validation_together() {
+        let mut node_config = config([7; 32]);
+        let original_pow_limit = node_config.validation.network_pow_limit;
+        let limits = ProfileResourceLimits {
+            max_block_bytes: 1_048_576,
+            max_transaction_bytes: 262_144,
+            max_transactions_per_block: 1_000,
+            max_inputs_per_transaction: 1_000,
+            max_outputs_per_transaction: 1_000,
+            max_coinbase_transaction_bytes: 16_384,
+            max_locking_script_bytes: 48,
+            max_unlocking_data_bytes: 64,
+        };
+
+        node_config.apply_profile_resource_limits(limits).unwrap();
+
+        assert_eq!(node_config.block_limits.max_block_bytes, 1_048_576);
+        assert_eq!(node_config.block_limits.max_transaction_bytes, 262_144);
+        assert_eq!(node_config.block_limits.max_transactions, 1_000);
+        assert_eq!(node_config.validation.transaction_limits.max_encoded_bytes, 262_144);
+        assert_eq!(node_config.validation.transaction_limits.max_inputs, 1_000);
+        assert_eq!(node_config.validation.transaction_limits.max_outputs, 1_000);
+        assert_eq!(node_config.validation.max_coinbase_transaction_bytes, 16_384);
+        assert_eq!(node_config.validation.network_pow_limit, original_pow_limit);
+    }
+
+    #[test]
+    fn invalid_profile_limits_leave_chainstate_config_unchanged() {
+        let mut node_config = config([7; 32]);
+        let original = node_config;
+        let mut limits = ProfileResourceLimits {
+            max_block_bytes: 1_048_576,
+            max_transaction_bytes: 262_144,
+            max_transactions_per_block: 1_000,
+            max_inputs_per_transaction: 1_000,
+            max_outputs_per_transaction: 1_000,
+            max_coinbase_transaction_bytes: 16_384,
+            max_locking_script_bytes: 48,
+            max_unlocking_data_bytes: 64,
+        };
+        limits.max_coinbase_transaction_bytes = limits.max_transaction_bytes + 1;
+
+        assert_eq!(
+            node_config.apply_profile_resource_limits(limits),
+            Err(ProfileResourceLimitError::CoinbaseExceedsTransactionLimit)
+        );
+        assert_eq!(node_config, original);
+    }
+
+    #[test]
     fn exposed_block_store_handle_uses_chainstate_persistent_directory() {
         let root = root();
         let blocks_path = root.join("blocks");
