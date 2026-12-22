@@ -30,6 +30,7 @@ pub mod mining_service;
 pub mod mining_template;
 pub mod node_chainstate;
 pub mod network_profile_limits;
+pub mod network_profile_json;
 pub mod node_config;
 pub mod node_data_dir;
 pub mod node_resource_budget;
