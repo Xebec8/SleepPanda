@@ -2624,6 +2624,48 @@ impl<E: PowEngine> NodeRuntime<E> {
         (report, shutdown_report)
     }
 
+    /// Load the peer address book from disk (or initialize it on first run),
+    /// supervise the runtime, and persist the book after teardown.
+    ///
+    /// Only a missing snapshot is treated as an empty first-run state; corrupt
+    /// or oversized snapshots abort before the runtime begins. The parent
+    /// directory must already exist and be writable for teardown persistence.
+    pub fn run_supervised_with_loaded_address_book<C, E>(
+        &mut self,
+        supervisor: &NodeSupervisor,
+        address_book_path: impl AsRef<Path>,
+        capacity: usize,
+        base_retry_delay: Duration,
+        max_retry_delay: Duration,
+        now: Instant,
+        cycle: C,
+    ) -> std::io::Result<(
+        PeerAddressBook,
+        NodeSupervisorReport<E>,
+        Option<NodeShutdownReport>,
+        Option<std::io::Error>,
+    )>
+    where
+        C: FnMut(&mut Self, &mut PeerAddressBook) -> Result<(), E>,
+    {
+        let path = address_book_path.as_ref();
+        let mut address_book = PeerAddressBook::load_or_create_from_path(
+            path,
+            capacity,
+            base_retry_delay,
+            max_retry_delay,
+            now,
+        )?;
+        let (report, shutdown_report, persistence_error) =
+            self.run_supervised_with_address_book(
+                supervisor,
+                &mut address_book,
+                path,
+                cycle,
+            );
+        Ok((address_book, report, shutdown_report, persistence_error))
+    }
+
     /// Drive the runtime while persisting the peer address book at teardown.
     ///
     /// The snapshot is attempted after runtime shutdown regardless of whether
