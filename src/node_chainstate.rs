@@ -155,6 +155,7 @@ pub enum ReorganizationBlockError {
 #[derive(Debug)]
 pub enum RecoveryConsensusError<E> {
     Genesis(E),
+    GenesisPow,
     ProfileGenesisMismatch,
     Block(BlockValidationError),
 }
@@ -296,6 +297,8 @@ impl NodeChainstate {
 
         let genesis_data = profile.genesis;
         let expected_genesis_hash = profile.genesis_block_hash;
+        let profile_network_id = profile.network_id;
+        let profile_pow_limit = profile.difficulty.network_pow_limit;
         let transaction_limits = config.validation.transaction_limits;
 
         Self::recover_with_consensus_and_timestamp_params::<E, P, _>(
@@ -323,6 +326,31 @@ impl NodeChainstate {
                 {
                     return Err(RecoveryConsensusError::ProfileGenesisMismatch);
                 }
+
+                // Bind genesis proof-of-work to the admitted profile rather than
+                // relying solely on a network-specific callback to check it.
+                const GENESIS_KEY_DOMAIN: &[u8] = b"SleepPanda/RandomX/genesis-key/v1\\0";
+                let genesis_key: crate::pow::Hash256 = sha2::Sha256::digest(
+                    [GENESIS_KEY_DOMAIN, profile_network_id.as_slice()].concat(),
+                ).into();
+                if !crate::pow::is_valid_target(
+                    &block.header.target,
+                    &profile_pow_limit,
+                ) {
+                    return Err(RecoveryConsensusError::ProfileGenesisMismatch);
+                }
+                let digest = engine.hash(&genesis_key, &block.header.serialize())
+                    .map_err(|_| RecoveryConsensusError::GenesisPow)?;
+                if digest != expected_genesis_hash
+                    || !crate::pow::hash_meets_target(
+                        &digest,
+                        &block.header.target,
+                        &profile_pow_limit,
+                    )
+                {
+                    return Err(RecoveryConsensusError::ProfileGenesisMismatch);
+                }
+
                 validate_genesis(block_id, block, transactions, staged_utxos)
                     .map_err(RecoveryConsensusError::Genesis)
             },
