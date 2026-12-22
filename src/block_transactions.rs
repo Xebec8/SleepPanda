@@ -172,6 +172,61 @@ mod tests {
         }
     }
 
+
+    fn coinbase_with_commitment(extra_nonce: u64) -> Transaction {
+        let mut tx = coinbase();
+        tx.outputs.push(TxOutput {
+            value: 0,
+            locking_script: [
+                vec![0x6a, 0x18],
+                b"SPND/CBExtra/v1\0".to_vec(),
+                extra_nonce.to_le_bytes().to_vec(),
+            ]
+            .concat(),
+        });
+        tx
+    }
+
+    #[test]
+    fn validates_extra_nonce_commitment_boundaries() {
+        for value in [0, 1, u64::MAX] {
+            assert_eq!(
+                validate_coinbase_extra_nonce_commitment(&coinbase_with_commitment(value)),
+                Ok(value)
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_missing_duplicate_malformed_and_nonzero_commitments() {
+        let missing = coinbase();
+        assert_eq!(
+            validate_coinbase_extra_nonce_commitment(&missing),
+            Err(BlockTransactionError::InvalidCoinbaseExtraNonceCommitment)
+        );
+
+        let mut duplicate = coinbase_with_commitment(1);
+        duplicate.outputs.push(duplicate.outputs[1].clone());
+        assert_eq!(
+            validate_coinbase_extra_nonce_commitment(&duplicate),
+            Err(BlockTransactionError::InvalidCoinbaseExtraNonceCommitment)
+        );
+
+        let mut malformed = coinbase_with_commitment(1);
+        malformed.outputs[1].locking_script[2] ^= 1;
+        assert_eq!(
+            validate_coinbase_extra_nonce_commitment(&malformed),
+            Err(BlockTransactionError::InvalidCoinbaseExtraNonceCommitment)
+        );
+
+        let mut nonzero = coinbase_with_commitment(1);
+        nonzero.outputs[1].value = 1;
+        assert_eq!(
+            validate_coinbase_extra_nonce_commitment(&nonzero),
+            Err(BlockTransactionError::InvalidCoinbaseExtraNonceCommitment)
+        );
+    }
+
     fn ordinary() -> Transaction {
         Transaction {
             version: 1,
