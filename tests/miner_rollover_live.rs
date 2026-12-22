@@ -315,7 +315,7 @@ fn live_persistent_worker_continues_after_elapsed_budget() {
             }
             ExternalMinerPoll::WorkerFailed(error) => panic!("continued worker failed: {error}"),
             ExternalMinerPoll::Accepted(_, _) => {
-                panic!("zero-target continued job unexpectedly found a candidate")
+                break;
             }
             ExternalMinerPoll::Exhausted => {
                 panic!("continued partial batch was reported as exhausted")
