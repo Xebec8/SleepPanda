@@ -3,8 +3,8 @@
 //! Socket writes may consume only part of a frame. This queue preserves frame
 //! order and tracks the exact unsent suffix so adapters can resume safely.
 
-use std::collections::VecDeque;
 use crate::node_resource_budget::{NodeResource, NodeResourceBudget, NodeResourceBudgetError};
+use std::collections::VecDeque;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PeerWriteQueueError {
@@ -39,7 +39,10 @@ impl PeerWriteQueue {
 
     /// Attach the process-wide ledger before the queue is started.
     /// Existing queued bytes cannot be retroactively reserved safely.
-    pub fn attach_resource_budget(&mut self, budget: NodeResourceBudget) -> Result<(), PeerWriteQueueError> {
+    pub fn attach_resource_budget(
+        &mut self,
+        budget: NodeResourceBudget,
+    ) -> Result<(), PeerWriteQueueError> {
         if self.queued_bytes != 0 || self.resource_budget.is_some() {
             return Err(PeerWriteQueueError::CapacityExceeded);
         }
