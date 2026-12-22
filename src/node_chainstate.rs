@@ -366,7 +366,10 @@ impl NodeChainstate {
                 median_time_past_window_blocks: crate::timestamp::MEDIAN_TIME_PAST_WINDOW,
                 future_time_allowance_seconds: crate::timestamp::MAX_FUTURE_BLOCK_TIME_SECONDS,
             },
-            validate_genesis,
+            move |id, block, transactions, staged_utxos| {
+                validate_genesis(id, block, transactions, staged_utxos)
+                    .map_err(RecoveryConsensusError::Genesis)
+            },
         )
     }
 
@@ -388,8 +391,8 @@ impl NodeChainstate {
             &Block,
             &[Transaction],
             &mut UtxoSet,
-        ) -> Result<(IndexedBlock, BlockUndo), E>,
-        {
+        ) -> Result<(IndexedBlock, BlockUndo), RecoveryConsensusError<E>>,
+    {
         let mut recovered = Self::recover(
             block_store,
             journal_path,
@@ -397,8 +400,7 @@ impl NodeChainstate {
             trusted_pre_genesis_utxos,
             |id, block, transactions, index, staged_utxos, parent| {
                 if parent.is_none() {
-                    return validate_genesis(id, block, transactions, staged_utxos)
-                        .map_err(RecoveryConsensusError::Genesis);
+                    return validate_genesis(id, block, transactions, staged_utxos);
                 }
 
                 let connected = validate_and_connect_block_with_timestamp_params(
