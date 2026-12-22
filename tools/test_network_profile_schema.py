@@ -36,6 +36,16 @@ class NetworkProfileSchemaTests(unittest.TestCase):
         self.assertTrue(errors)
         self.assertTrue(any("Additional properties" in error.message for error in errors))
 
+    def test_activation_binds_approved_chainstate_schema_identifier(self):
+        schema = validate_schema(DEFAULT_SCHEMA)
+        activation = schema["properties"]["consensus"]["properties"]["activation"]
+        self.assertIn("storage_schema_identifier", activation["required"])
+        self.assertEqual(
+            activation["properties"]["storage_schema_identifier"],
+            {"const": "spnd-chainstate-v1"},
+        )
+        self.assertNotIn("storage_binding", activation["properties"])
+
 
 if __name__ == "__main__":
     unittest.main()
