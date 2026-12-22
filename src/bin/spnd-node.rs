@@ -14,6 +14,7 @@ USAGE:
     spnd-node --version
     spnd-node [--config PATH] [operational options] --check-config
     spnd-node --check-profile PATH
+    spnd-node --recover-chainstate --profile PATH --data-dir PATH --trusted-network-id HEX --trusted-genesis-hash HEX
 
 OPTIONS:
     --config PATH       Read operational settings from a key=value file
@@ -28,6 +29,11 @@ OPTIONS:
     --max-mining-cpu-millis N Legacy name; mining elapsed-time budget (not yet wired)
     --check-config      Validate settings and exit without opening sockets
     --check-profile PATH Admit an approved profile and report its runtime parameters
+    --recover-chainstate  Recover existing chainstate without opening sockets
+    --profile PATH        Approved network profile for recovery
+    --data-dir PATH       Existing node data directory (must contain blocks/)
+    --trusted-network-id HEX  Independently trusted 16-byte network ID
+    --trusted-genesis-hash HEX Independently trusted 32-byte genesis hash
     -h, --help          Print this help
     --version           Print version
 
@@ -36,7 +42,11 @@ profile and safe chainstate recovery lifecycle are available.";
 
 fn run() -> Result<(), String> {
     let mut check_config = false;
+    let mut recover_chainstate = false;
     let mut profile_path: Option<String> = None;
+    let mut data_dir: Option<String> = None;
+    let mut trusted_network_id: Option<String> = None;
+    let mut trusted_genesis_hash: Option<String> = None;
     let mut config_args = Vec::new();
     let mut args = std::env::args().skip(1);
 
@@ -56,18 +66,56 @@ fn run() -> Result<(), String> {
                 }
                 check_config = true;
             }
-            "--check-profile" => {
-                if profile_path.is_some() {
-                    return Err("duplicate option: --check-profile".into());
-                }
-                let path = args.next().ok_or("--check-profile requires PATH")?;
-                if path.starts_with("--") {
-                    return Err("--check-profile requires a file path".into());
-                }
+            "--check-profile" | "--profile" => {
+                if profile_path.is_some() { return Err("duplicate option: --profile/--check-profile".into()); }
+                let path = args.next().ok_or("--profile requires PATH")?;
+                if path.starts_with("--") { return Err("--profile requires a file path".into()); }
                 profile_path = Some(path);
+            }
+            "--recover-chainstate" => {
+                if recover_chainstate { return Err("duplicate option: --recover-chainstate".into()); }
+                recover_chainstate = true;
+            }
+            "--data-dir" => {
+                if data_dir.is_some() { return Err("duplicate option: --data-dir".into()); }
+                data_dir = Some(args.next().ok_or("--data-dir requires PATH")?);
+            }
+            "--trusted-network-id" => {
+                if trusted_network_id.is_some() { return Err("duplicate option: --trusted-network-id".into()); }
+                trusted_network_id = Some(args.next().ok_or("--trusted-network-id requires HEX")?);
+            }
+            "--trusted-genesis-hash" => {
+                if trusted_genesis_hash.is_some() { return Err("duplicate option: --trusted-genesis-hash".into()); }
+                trusted_genesis_hash = Some(args.next().ok_or("--trusted-genesis-hash requires HEX")?);
             }
             _ => config_args.push(arg),
         }
+    }
+
+    if recover_chainstate {
+        let profile_path = profile_path.ok_or("--recover-chainstate requires --profile PATH")?;
+        let data_dir = data_dir.ok_or("--recover-chainstate requires --data-dir PATH")?;
+        let network_id = decode_hex_array::<16>(&trusted_network_id.ok_or("--recover-chainstate requires --trusted-network-id HEX")?)?;
+        let genesis_hash = decode_hex_array::<32>(&trusted_genesis_hash.ok_or("--recover-chainstate requires --trusted-genesis-hash HEX")?)?;
+        if check_config { return Err("--recover-chainstate cannot be combined with --check-config".into()); }
+        let profile_json = std::fs::read(&profile_path)
+            .map_err(|error| format!("cannot read network profile {profile_path:?}: {error}"))?;
+        let adjusted_time = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|error| format!("system clock is before Unix epoch: {error}"))?
+            .as_secs();
+        let recovered = sleeppanda_consensus::genesis_validation::recover_locked_approved_regtest_chainstate(
+            &data_dir, &profile_json, network_id, genesis_hash, adjusted_time,
+            sleeppanda_consensus::block_store::BlockStoreRecoveryLimits::default(),
+        ).map_err(|error| format!("chainstate recovery failed: {error:?}"))?;
+        let tip = recovered.chainstate.active_tip();
+        println!("Chainstate recovery succeeded.");
+        println!("  height: {}", tip.height);
+        println!("  tip hash: {}", tip.hash.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+        println!("Data-directory lock retained until process exit. No sockets opened.");
+        return Ok(());
+    } else if data_dir.is_some() || trusted_network_id.is_some() || trusted_genesis_hash.is_some() {
+        return Err("--data-dir and trusted anchors require --recover-chainstate".into());
     }
 
     let config = NodeConfig::from_process_args(config_args)
@@ -130,6 +178,18 @@ fn run() -> Result<(), String> {
     }
 
     Err("startup refused: no reviewed network profile and profile-bound chainstate recovery implementation is available. Use --check-config to validate operational settings or --check-profile PATH to validate an approved profile without starting a network process.".into())
+}
+
+fn decode_hex_array<const N: usize>(input: &str) -> Result<[u8; N], String> {
+    if input.len() != N * 2 || !input.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(format!("expected exactly {} hexadecimal characters", N * 2));
+    }
+    let mut output = [0u8; N];
+    for (index, byte) in output.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&input[index * 2..index * 2 + 2], 16)
+            .map_err(|_| "invalid hexadecimal value".to_owned())?;
+    }
+    Ok(output)
 }
 
 fn format_config_error(error: &NodeConfigError) -> String {
