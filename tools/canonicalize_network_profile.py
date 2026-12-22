@@ -200,6 +200,16 @@ def validate_profile(profile, allow_draft_regtest):
     if gh["block_id"] != gh["randomx_digest"]:
         raise ValueError("v1 genesis block_id must equal RandomX digest")
 
+    if profile["status"] == "approved":
+        if unresolved:
+            raise ValueError(f"approved profile cannot contain unresolved fields: {unresolved}")
+        supplied_fingerprint = profile.get("profile_fingerprint")
+        if not isinstance(supplied_fingerprint, str) or not HEX32.fullmatch(supplied_fingerprint):
+            raise ValueError("approved profile requires a 32-byte lowercase profile_fingerprint")
+        expected_fingerprint = hashlib.sha256(DOMAIN + canonical_bytes(profile)).hexdigest()
+        if supplied_fingerprint != expected_fingerprint:
+            raise ValueError("approved profile_fingerprint does not match canonical profile bytes")
+
 def canonical_bytes(profile):
     source = {key: value for key, value in profile.items() if key in ORDERS["root"]}
     source["genesis_header"] = {key: value for key, value in source["genesis_header"].items() if key != "target"}
