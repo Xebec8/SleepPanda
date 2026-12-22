@@ -193,6 +193,12 @@ pub struct ProfileDifficultyParams {
     pub max_timespan_factor: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProfileTimestampParams {
+    pub median_time_past_window_blocks: u64,
+    pub future_time_allowance_seconds: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApprovedProfileRuntimeConfig {
     pub network: String,
@@ -200,6 +206,7 @@ pub struct ApprovedProfileRuntimeConfig {
     pub genesis_block_hash: [u8; 32],
     pub resource_limits: ProfileResourceLimits,
     pub difficulty: ProfileDifficultyParams,
+    pub timestamps: ProfileTimestampParams,
 }
 
 /// Parse and admit the complete envelope before extracting any runtime input.
@@ -274,6 +281,20 @@ pub fn approved_profile_runtime_config_from_json(
 
     let consensus = member(&profile, "consensus")
         .ok_or(ApprovedProfileResourceLimitError::MissingOrInvalidField("consensus"))?;
+    let timestamps_profile = member(consensus, "timestamps")
+        .ok_or(ApprovedProfileResourceLimitError::MissingOrInvalidField("consensus.timestamps"))?;
+    let timestamps = ProfileTimestampParams {
+        median_time_past_window_blocks: read_u64(timestamps_profile, "median_time_past_window_blocks")?,
+        future_time_allowance_seconds: read_u64(timestamps_profile, "future_time_allowance_seconds")?,
+    };
+    if timestamps.median_time_past_window_blocks == 0
+        || timestamps.future_time_allowance_seconds == 0
+    {
+        return Err(ApprovedProfileResourceLimitError::Admission(
+            "invalid profile timestamp parameters".to_owned(),
+        ));
+    }
+
     let proof_of_work = member(consensus, "proof_of_work")
         .ok_or(ApprovedProfileResourceLimitError::MissingOrInvalidField("consensus.proof_of_work"))?;
     let difficulty_profile = member(consensus, "difficulty")
@@ -335,6 +356,7 @@ pub fn approved_profile_runtime_config_from_json(
         genesis_block_hash,
         resource_limits: limits,
         difficulty,
+        timestamps,
     })
 }
 
