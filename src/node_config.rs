@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::time::Duration;
+use crate::node_resource_budget::{NodeResourceBudget, NodeResourceLimits};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NodeConfig {
@@ -10,6 +11,11 @@ pub struct NodeConfig {
     pub max_peers: usize,
     pub poll_interval: Duration,
     pub max_outbound_attempts: usize,
+    pub max_queued_bytes: usize,
+    pub max_outstanding_requests: usize,
+    pub max_validation_units: usize,
+    pub max_block_storage_bytes: usize,
+    pub max_mining_cpu_millis: usize,
 }
 
 impl Default for NodeConfig {
@@ -19,6 +25,12 @@ impl Default for NodeConfig {
             max_peers: 32,
             poll_interval: Duration::from_millis(10),
             max_outbound_attempts: 8,
+            // Compatibility defaults remain unbounded until deployment-specific ceilings are configured.
+            max_queued_bytes: usize::MAX,
+            max_outstanding_requests: usize::MAX,
+            max_validation_units: usize::MAX,
+            max_block_storage_bytes: usize::MAX,
+            max_mining_cpu_millis: usize::MAX,
         }
     }
 }
@@ -197,6 +209,11 @@ impl NodeConfig {
                         .parse()
                         .map_err(|_| NodeConfigError::InvalidNumber("max_outbound"))?;
                 }
+                "max_queued_bytes" => config.max_queued_bytes = value.parse().map_err(|_| NodeConfigError::InvalidNumber("max_queued_bytes"))?,
+                "max_outstanding_requests" => config.max_outstanding_requests = value.parse().map_err(|_| NodeConfigError::InvalidNumber("max_outstanding_requests"))?,
+                "max_validation_units" => config.max_validation_units = value.parse().map_err(|_| NodeConfigError::InvalidNumber("max_validation_units"))?,
+                "max_block_storage_bytes" => config.max_block_storage_bytes = value.parse().map_err(|_| NodeConfigError::InvalidNumber("max_block_storage_bytes"))?,
+                "max_mining_cpu_millis" => config.max_mining_cpu_millis = value.parse().map_err(|_| NodeConfigError::InvalidNumber("max_mining_cpu_millis"))?,
                 _ => return Err(NodeConfigError::UnknownConfigKey(key.to_owned())),
             }
         }
@@ -313,6 +330,19 @@ impl NodeConfig {
         crate::p2p_tcp::PeerTcpListener::bind(self.listen_addr, true)
     }
 
+    /// Build the shared process-wide ledger from configured aggregate ceilings.
+    /// max_peers supplies the peer-connection ceiling.
+    pub fn resource_budget(&self) -> NodeResourceBudget {
+        NodeResourceBudget::new(NodeResourceLimits {
+            peer_connections: self.max_peers,
+            queued_bytes: self.max_queued_bytes,
+            outstanding_requests: self.max_outstanding_requests,
+            validation_units: self.max_validation_units,
+            block_storage_bytes: self.max_block_storage_bytes,
+            mining_cpu_millis: self.max_mining_cpu_millis,
+        })
+    }
+
     pub fn validate(&self) -> Result<(), NodeConfigError> {
         if self.max_peers == 0 {
             return Err(NodeConfigError::ZeroMaxPeers);
@@ -333,6 +363,21 @@ impl NodeConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn config_file_sets_shared_process_resource_ceilings() {
+        let config = NodeConfig::from_config_str(
+            "max_peers=7\nmax_queued_bytes=4096\nmax_outstanding_requests=12\nmax_validation_units=24\nmax_block_storage_bytes=8192\nmax_mining_cpu_millis=500\n",
+        ).unwrap();
+        assert_eq!(config.resource_budget().limits(), NodeResourceLimits {
+            peer_connections: 7,
+            queued_bytes: 4096,
+            outstanding_requests: 12,
+            validation_units: 24,
+            block_storage_bytes: 8192,
+            mining_cpu_millis: 500,
+        });
+    }
 
     #[test]
     fn defaults_are_valid_and_loopback_only() {
