@@ -120,6 +120,81 @@ impl<'de> Deserialize<'de> for StrictJsonValue {
     }
 }
 
+/// Validate the frozen canonical object-key sets and order recursively.
+/// Envelope metadata is allowed only at the profile root and is excluded from
+/// the canonical projection by the caller.
+pub fn validate_profile_field_order(value: &StrictJsonValue) -> Result<(), String> {
+    fn expected(name: &str) -> Option<&'static [&'static str]> {
+        match name {
+            "root" => Some(&["schema_version", "consensus_profile_schema_version", "profile_version", "network", "network_identity", "consensus", "genesis_transaction", "genesis_header"]),
+            "network_identity" => Some(&["signing_network_id", "p2p_magic"]),
+            "consensus" => Some(&["genesis_context", "header", "proof_of_work", "difficulty", "timestamps", "transactions", "coinbase", "issuance", "fork_choice", "resource_limits", "activation"]),
+            "genesis_context" => Some(&["height", "timestamp_unix_seconds", "previous_block_id"]),
+            "header" => Some(&["version", "serialized_length_bytes", "field_encoding", "block_identifier", "pow_digest_byte_order"]),
+            "proof_of_work" => Some(&["algorithm", "upstream_commit", "header_input", "genesis_key_derivation", "ordinary_key_schedule", "execution_modes", "failure_policy", "target_comparison", "initial_target", "network_pow_limit", "target_policy", "genesis_nonce_search"]),
+            "ordinary_key_schedule" => Some(&["epoch_length_blocks", "activation_lag_blocks", "key", "branch_selection", "preactivation_key"]),
+            "difficulty" => Some(&["retarget_interval_blocks", "target_spacing_seconds", "target_timespan_seconds", "clamp_min_seconds", "clamp_max_seconds", "first_retarget_height", "sampled_parent_height", "sampled_ancestor_height", "arithmetic", "zero_result", "early_history", "missing_history", "branch_selection", "sample_timestamp_order"]),
+            "timestamps" => Some(&["median_time_past_window_blocks", "median_comparison", "future_time_allowance_seconds", "ancestry"]),
+            "transactions" => Some(&["txid_domain", "authid_domain", "pubkey_hash_domain", "merkle_rule", "ordinary_version", "lock_time", "sequence", "reserved_null_outpoint", "same_block_dependencies", "duplicate_inputs", "spend_template", "signature_message", "unknown_scripts"]),
+            "coinbase" => Some(&["position", "input_count", "unlocking_data", "maturity_blocks", "extra_nonce_output_index", "extra_nonce_initial_value", "extra_nonce_script", "utxo_accounting", "rollover", "genesis_exception"]),
+            "issuance" => Some(&["atomic_units_per_coin", "initial_subsidy_atomic_units", "initial_tranche_atomic_units", "later_subsidy_atomic_units", "lifetime_cap_atomic_units", "truncation", "genesis_issuance", "first_subsidy_height", "fees", "reward_limit"]),
+            "fork_choice" => Some(&["work_formula", "cumulative_work", "candidate_validity", "equal_work_tiebreak"]),
+            "resource_limits" => Some(&["max_block_bytes", "max_transaction_bytes", "max_transactions_per_block", "max_inputs_per_transaction", "max_outputs_per_transaction", "max_coinbase_transaction_bytes", "max_locking_script_bytes", "max_unlocking_data_bytes", "coinbase_unlocking_data_bytes"]),
+            "activation" => Some(&["v1_activation", "future_deployments", "transition_branch", "unknown_versions", "peer_rule_selection", "storage_schema_identifier"]),
+            "genesis_transaction" => Some(&["count", "version", "serialized_transaction_hex", "txid", "structure"]),
+            "genesis_header" => Some(&["serialized_header", "merkle_root", "nonce", "randomx_digest", "block_id"]),
+            _ => None,
+        }
+    }
+
+    fn walk(value: &StrictJsonValue, name: &str, path: &str) -> Result<(), String> {
+        match value {
+            StrictJsonValue::Object(entries) => {
+                if let Some(keys) = expected(name) {
+                    let actual: Vec<&str> = entries.iter().map(|(key, _)| key.as_str()).collect();
+                    if actual != keys {
+                        return Err(format!("{path}: canonical keys/order mismatch; expected {keys:?}, got {actual:?}"));
+                    }
+                    for (key, child) in entries {
+                        walk(child, key, &format!("{path}.{key}"))?;
+                    }
+                } else {
+                    for (key, child) in entries {
+                        walk(child, key, &format!("{path}.{key}"))?;
+                    }
+                }
+            }
+            StrictJsonValue::Array(values) => {
+                for (index, child) in values.iter().enumerate() {
+                    walk(child, "", &format!("{path}[{index}]"))?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    let entries = match value {
+        StrictJsonValue::Object(entries) => entries,
+        _ => return Err("profile root must be an object".into()),
+    };
+    let canonical_keys = expected("root").expect("root schema exists");
+    let actual: Vec<&str> = entries.iter().map(|(key, _)| key.as_str())
+        .filter(|key| canonical_keys.contains(key))
+        .collect();
+    if actual != canonical_keys {
+        return Err(format!("root: canonical keys/order mismatch; expected {canonical_keys:?}, got {actual:?}"));
+    }
+    for (key, child) in entries {
+        if canonical_keys.contains(&key.as_str()) {
+            walk(child, key, key)?;
+        } else if !matches!(key.as_str(), "status" | "unresolved_fields" | "profile_fingerprint") {
+            return Err(format!("root: unknown envelope field {key}"));
+        }
+    }
+    Ok(())
+}
+
 /// Domain separator for canonical network-profile fingerprints.
 const PROFILE_FINGERPRINT_DOMAIN: &[u8] = b"SleepPanda/NetworkProfile/v1\0";
 
