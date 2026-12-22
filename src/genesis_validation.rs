@@ -279,6 +279,7 @@ mod tests {
                 genesis_block_hash: EXPECTED_BLOCK_ID,
                 validation: BlockValidationParams {
                     network_pow_limit: [0xff; 32],
+                    max_coinbase_transaction_bytes: 100_000,
                     retarget_interval: 2_016,
                     target_timespan_seconds: 120_960,
                     max_timespan_factor: 4,
