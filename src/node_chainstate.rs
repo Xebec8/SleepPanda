@@ -62,7 +62,7 @@ pub enum NodeChainstateProfileConfigError {
 
 impl NodeChainstateConfig {
     /// Admit a complete approved profile envelope and atomically apply its
-    /// resource ceilings to block and transaction validation configuration.
+    /// resource ceilings and difficulty parameters to runtime validation.
     /// Draft profiles cannot use this production configuration path.
     pub fn apply_approved_profile_json(
         &mut self,
@@ -80,8 +80,20 @@ impl NodeChainstateConfig {
             return Err(NodeChainstateProfileConfigError::GenesisBlockHashMismatch);
         }
 
-        self.apply_profile_resource_limits(profile.resource_limits)
-            .map_err(NodeChainstateProfileConfigError::Runtime)
+        let mut validation = self.validation;
+        validation.network_pow_limit = profile.difficulty.network_pow_limit;
+        validation.retarget_interval = profile.difficulty.retarget_interval;
+        validation.target_timespan_seconds = profile.difficulty.target_timespan_seconds;
+        validation.max_timespan_factor = profile.difficulty.max_timespan_factor;
+
+        let (block_limits, _) = profile.resource_limits.runtime_limits()
+            .map_err(NodeChainstateProfileConfigError::Runtime)?;
+        profile.resource_limits.apply_to_validation_params(&mut validation)
+            .map_err(NodeChainstateProfileConfigError::Runtime)?;
+
+        self.validation = validation;
+        self.block_limits = block_limits;
+        Ok(())
     }
 
     /// Apply resource ceilings from a separately validated network profile.
