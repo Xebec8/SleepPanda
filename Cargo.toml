@@ -11,6 +11,7 @@ path = "src/lib.rs"
 [dependencies]
 ed25519-dalek = { version = "2.1", default-features = false, features = ["std"] }
 sha2 = "0.10"
+ctrlc = "3.4"
 
 [build-dependencies]
 cmake = "0.1"
