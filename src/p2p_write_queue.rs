@@ -74,7 +74,8 @@ impl PeerWriteQueue {
         }
         let new_total = self.queued_bytes + additional;
         if let Some(budget) = self.resource_budget.as_mut() {
-            budget.reserve(NodeResource::QueuedBytes, additional)
+            budget
+                .reserve(NodeResource::QueuedBytes, additional)
                 .map_err(PeerWriteQueueError::ResourceBudget)?;
         }
 
@@ -108,7 +109,8 @@ impl PeerWriteQueue {
         }
 
         if let Some(budget) = self.resource_budget.as_mut() {
-            budget.release(NodeResource::QueuedBytes, written)
+            budget
+                .release(NodeResource::QueuedBytes, written)
                 .map_err(PeerWriteQueueError::ResourceBudget)?;
         }
         let mut remaining = written;
@@ -147,7 +149,8 @@ impl PeerWriteQueue {
     pub fn clear(&mut self) {
         if self.queued_bytes > 0 {
             if let Some(budget) = self.resource_budget.as_mut() {
-                budget.release(NodeResource::QueuedBytes, self.queued_bytes)
+                budget
+                    .release(NodeResource::QueuedBytes, self.queued_bytes)
                     .expect("queued-byte reservation must match queue contents");
             }
         }
@@ -203,16 +206,18 @@ mod tests {
         second.clear();
         assert_eq!(budget.usage().queued_bytes, 2);
         drop(first);
-        assert_eq!(budget.usage(), NodeResourceUsage {
-            peer_connections: 0,
-            queued_bytes: 0,
-            outstanding_requests: 0,
-            validation_units: 0,
-            block_storage_bytes: 0,
-            mining_cpu_millis: 0,
-        });
+        assert_eq!(
+            budget.usage(),
+            NodeResourceUsage {
+                peer_connections: 0,
+                queued_bytes: 0,
+                outstanding_requests: 0,
+                validation_units: 0,
+                block_storage_bytes: 0,
+                mining_cpu_millis: 0,
+            }
+        );
     }
-
 
     use super::*;
 
