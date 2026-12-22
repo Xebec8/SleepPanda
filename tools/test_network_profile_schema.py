@@ -24,6 +24,10 @@ class NetworkProfileSchemaTests(unittest.TestCase):
             "https://json-schema.org/draft/2020-12/schema",
         )
 
+    def test_u64_schema_bound_is_exact(self):
+        schema = validate_schema(DEFAULT_SCHEMA)
+        self.assertEqual(schema["$defs"]["u64"]["maximum"], 18446744073709551615)
+
     def test_duplicate_object_keys_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "duplicate JSON object key"):
             json.loads('{"network":"regtest","network":"mainnet"}',
