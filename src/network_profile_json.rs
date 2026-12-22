@@ -152,6 +152,20 @@ mod tests {
     }
 
     #[test]
+    fn canonical_encoder_compacts_json_and_fingerprints_domain_separated_bytes() {
+        use super::{canonical_profile_json_bytes, profile_fingerprint};
+        let parsed = parse_strict_profile_json(br#"{ "z": "line\\nquote\\\"", "a": [2,1] }"#)
+            .expect("valid strict JSON");
+        assert_eq!(
+            canonical_profile_json_bytes(&parsed).expect("canonical encoding"),
+            br#"{"z":"line\\nquote\\\"","a":[2,1]}"#
+        );
+        let fingerprint = profile_fingerprint(b"{}");
+        let hex: String = fingerprint.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(hex, "fac6c552f660df5b73a34d784094e57aa2cd2d2dc6199aac51d30d00b93913f0");
+    }
+
+    #[test]
     fn rejects_duplicate_keys_at_any_depth() {
         let error = parse_strict_profile_json(br#"{"outer":{"x":1,"x":2}}"#)
             .expect_err("duplicate key must fail");
