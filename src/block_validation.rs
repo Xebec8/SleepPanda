@@ -542,7 +542,7 @@ mod tests {
             nonce: 0,
         };
 
-        assert_eq!(
+        assert!(matches!(
             validate_and_connect_block(
                 &AcceptAll,
                 &index,
@@ -556,7 +556,7 @@ mod tests {
             Err(BlockValidationError::BlockEncoding(
                 crate::block::BlockEncodingError::TransactionTooLarge,
             ))
-        );
+        ));
     }
 
     #[test]
