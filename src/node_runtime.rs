@@ -968,7 +968,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         let frame = crate::work_protocol::encode_work(&next_work)
             .map_err(NodeRuntimeError::WorkProtocol)?;
         self.mining_registry
-            .publish(next_work.clone())
+            .replace_exhausted(exhausted_job_id, attempts, next_work.clone())
             .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
         self.mining_coordinator.start_job(
             next_work.key.clone(),
@@ -1052,7 +1052,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             crate::work_protocol::encode_work(&work).map_err(NodeRuntimeError::WorkProtocol)?;
 
         self.mining_registry
-            .publish(work.clone())
+            .replace_exhausted(exhausted_job_id, attempts, work.clone())
             .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
         self.mining_coordinator
             .start_job(work.key.clone(), work.header.clone(), work.pow_limit);
