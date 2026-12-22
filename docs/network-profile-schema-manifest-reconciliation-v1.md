@@ -1,6 +1,6 @@
 # Network profile schema-to-manifest reconciliation v1
 
-**Status: review crosswalk only; schema and fingerprint proposal are not owner-approved or implemented.**
+**Status: structural decisions approved; draft JSON Schema checked in; canonical serializer, strict validator, and production profile loader not implemented.**
 
 This document reconciles the current draft files in `networks/{mainnet,testnet,regtest}/genesis-v1.json` with the proposed expanded ordered schema in `network-profile-canonical-schema-v1.md` and the canonical preimage rules in `network-profile-fingerprint-proposal.md`. It does not authorize manifest edits.
 
@@ -61,7 +61,7 @@ Every value needs to be checked against the normative consensus spec and source 
 2. Exact field placement for genesis timestamp and previous block ID, and treatment of duplicated target fields.
 3. Stable identifiers and exact semantics for every rule constant, cross-checked against spec/source.
 4. Exact fork-choice work formula; do not adopt the current candidate identifier until verified.
-5. Machine-readable schema and canonical serializer contract, including duplicate-key detection and integer bounds.
+5. Machine-readable schema and canonical serializer contract, including duplicate-key detection and integer bounds. A structural draft schema now exists at `schemas/network-profile-v2-draft.schema.json`; canonical serialization and strict parsing remain unimplemented.
 6. Reference hardware and numeric mainnet/testnet target/PoW limits, plus consensus resource limits.
 7. Independent canonicalization and genesis known-answer vectors.
 
@@ -69,20 +69,20 @@ Every value needs to be checked against the normative consensus spec and source 
 
 The three checked-in network manifests remain drafts. This reconciliation does not change them, compute a fingerprint, establish production-loadability, implement a validator, or claim tests/benchmarks. Step 2 remains open until the profile values, schema, genesis vectors, and independent verification gates are resolved and explicitly approved.
 
-## Recommended schema v2 approval candidate
+## Approved schema v2 structural decisions
 
-The following choices are recommended as one coherent decision set for owner review. They are not approved merely by being recorded here.
+The project owner approved the following six structural choices on 2026-12-22. This approves the structure only, not every field identifier or numeric consensus parameter.
 
-1. **Version boundary (revised to preserve the approved manifest envelope):** retain top-level `schema_version: 1` because the owner-approved canonical genesis-manifest format explicitly fixes that field to integer 1. Add a distinct top-level `consensus_profile_schema_version: 2` to identify the expanded ten-group consensus-profile structure. Keep `profile_version: "v1"` for the consensus rule set. This separates manifest serialization compatibility from the consensus-profile schema. Existing draft manifests lacking the new profile-schema discriminator remain non-loadable until explicitly reconciled; no implicit conversion or compatibility fallback is permitted. The new discriminator and its placement in the canonical preimage still require owner approval.
+1. **Version boundary (revised to preserve the approved manifest envelope):** retain top-level `schema_version: 1` because the owner-approved canonical genesis-manifest format explicitly fixes that field to integer 1. Add a distinct top-level `consensus_profile_schema_version: 2` to identify the expanded ten-group consensus-profile structure. Keep `profile_version: "v1"` for the consensus rule set. This separates manifest serialization compatibility from the consensus-profile schema. Existing draft manifests lacking the new profile-schema discriminator remain non-loadable until explicitly reconciled; no implicit conversion or compatibility fallback is permitted. The discriminator's exact canonical preimage placement must be fixed by the canonical serializer specification.
 2. **Genesis context placement:** put `genesis_height`, `genesis_timestamp_unix_seconds`, and `previous_block_id` together in an ordered `consensus.genesis_context` object. The values are explicit trusted profile inputs. The serialized genesis header remains a derived known-answer vector and MUST be parsed/recomputed to prove that its height context, timestamp, and previous ID match those fields. Do not repeat these values as separately authoritative fields elsewhere in the canonical preimage.
 3. **Single target authority:** `consensus.proof_of_work.initial_target` is the sole authoritative genesis/initial target, and `network_pow_limit` is the sole authoritative maximum. Retain `genesis_header.target` in the human/machine manifest only as a derived assertion for header inspection; exclude that duplicate field from canonical preimage bytes and require exact equality with `initial_target`. This prevents two competing target authorities while preserving the approved manifest's useful vector field.
 4. **Derived genesis vectors:** retain the serialized transaction, TxId, Merkle root, serialized header, nonce, RandomX digest, and block ID as explicit expected vectors. Recompute each from its authoritative inputs and reject any mismatch. Their inclusion in the profile fingerprint commits the approved known-answer values; it does not replace independent recomputation.
 5. **Storage identity:** include a fixed `activation.storage_schema_identifier` value (proposed exact value: `spnd-chainstate-v1`) in the canonical profile preimage. Treat it as a distinct namespace from `schema_version`, `profile_version`, and the profile fingerprint. The data-directory marker must store both the profile fingerprint and this storage identifier; startup must compare both before journal replay, snapshot recovery, or mutation. No automatic migration or downgrade is allowed.
 6. **Draft-only unresolved values:** represent unresolved mainnet/testnet target and PoW-limit values, and the six benchmark-selected variable resource limits, as null only in non-loadable review artifacts. Production canonical preimages contain no nulls. Do not substitute CI-runner measurements or guessed limits.
 
-### Required approval questions
+### Remaining review gates
 
 Owner approval has been recorded for the six structural choices above. Remaining review gates are the complete ordered ten-group field list and each stable identifier's exact semantics. Numeric target/PoW-limit and resource-limit decisions remain separate evidence-based gates. The checked-in JSON Schema is deliberately structural: it rejects unknown object members and constrains types/shapes, but it does not enforce canonical key order, duplicate-key rejection, cross-field equality, genesis recomputation, or production loadability. Those require a separately implemented strict parser/validator and canonical serializer. Before a production fingerprint or loader is implemented, publish and independently verify the canonical byte contract and known-answer vectors.
 
-Until the remaining field/identifier review and independent canonicalization vectors exist, do not change the checked-in genesis manifests, generate production fingerprints, implement a permissive profile loader, or enable normal daemon startup. This is an approval candidate only; it does not claim tests, benchmarks, or independent verification were run in this pass.
+Until the remaining field/identifier review and independent canonicalization vectors exist, do not change the checked-in genesis manifests, generate production fingerprints, implement a permissive profile loader, or enable normal daemon startup. This records structural approval and implementation status; it does not claim tests, benchmarks, or independent verification were run in this pass.
 
