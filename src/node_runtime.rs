@@ -940,7 +940,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         full_memory: bool,
         config: &crate::node_config::NodeConfig,
     ) -> std::io::Result<()> {
-        self.external_miner.start_persistent_with_elapsed_budget(
+        self.external_miner.start_persistent_with_cpu_budget(
             executable, work_frame, full_memory, config.mining_cpu_budget(),
         )
     }
