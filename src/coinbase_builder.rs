@@ -140,6 +140,29 @@ mod tests {
         }
     }
 
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    #[test]
+    fn extra_nonce_coinbase_matches_independent_txid_and_single_leaf_merkle_vectors() {
+        use crate::merkle::transaction_merkle_root;
+
+        let expected = [
+            (0, "e5c61dbbbb74c138fa1910f8d55c57b695dbcea6876b4e79250bd70c74321748"),
+            (1, "d4b505664588543f6510cbb1c6f6782a003db3364c21bb3c58e02c2d53f3791d"),
+            (u64::MAX, "bef2d341d8a13dbe968e32d7730c1359de3389ba6cbc61f86ae9bcf51fc22b64"),
+        ];
+
+        for (extra_nonce, expected_txid) in expected {
+            let built = build_coinbase_transaction_with_extra_nonce(
+                0, 0, vec![0x51], extra_nonce, limits(),
+            ).unwrap();
+            assert_eq!(hex(&built.transaction_id), expected_txid);
+            assert_eq!(transaction_merkle_root(&[built.transaction_id]), Ok(built.transaction_id));
+        }
+    }
+
     #[test]
     fn builds_coinbase_from_subsidy_and_validated_fees() {
         let built = build_coinbase_transaction(0, 125_000, vec![0x51], limits()).unwrap();
