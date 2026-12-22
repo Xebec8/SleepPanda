@@ -2624,6 +2624,40 @@ impl<E: PowEngine> NodeRuntime<E> {
         (report, shutdown_report)
     }
 
+    /// Drive the runtime while persisting the peer address book at teardown.
+    ///
+    /// The snapshot is attempted after runtime shutdown regardless of whether
+    /// shutdown was requested or the bounded cycle failed. Persistence errors
+    /// are reported separately from cycle errors because they use a different
+    /// error type and must not be silently discarded by the supervisor.
+    pub fn run_supervised_with_address_book<C, E>(
+        &mut self,
+        supervisor: &NodeSupervisor,
+        address_book: &mut PeerAddressBook,
+        address_book_path: impl AsRef<Path>,
+        mut cycle: C,
+    ) -> (
+        NodeSupervisorReport<E>,
+        Option<NodeShutdownReport>,
+        Option<std::io::Error>,
+    )
+    where
+        C: FnMut(&mut Self, &mut PeerAddressBook) -> Result<(), E>,
+    {
+        let path = address_book_path.as_ref();
+        let mut shutdown_report = None;
+        let mut persistence_error = None;
+        let report = supervisor.run_with_action(|action| match action {
+            NodeSupervisorAction::Cycle => cycle(self, address_book),
+            NodeSupervisorAction::Shutdown => {
+                shutdown_report = Some(self.shutdown());
+                persistence_error = address_book.persist_to_path(path).err();
+                Ok(())
+            }
+        });
+        (report, shutdown_report, persistence_error)
+    }
+
     /// Close every registered peer and release all peer-scoped request/relay state.
     /// Returns the IDs that were connected at shutdown initiation. This is a
     /// transport shutdown primitive; durable chainstate remains owned by its store.
