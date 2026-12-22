@@ -489,7 +489,7 @@ mod tests {
             }],
             outputs: vec![
                 TxOutput { value: 500_000_000, locking_script: vec![0x51] },
-                TxOutput { value: 0, locking_script: [vec![0x6a, 0x18], b"SPND/CBExtra/v1\\0".to_vec(), 0u64.to_le_bytes().to_vec()].concat() },
+                TxOutput { value: 0, locking_script: [vec![0x6a, 0x18], b"SPND/CBExtra/v1\0".to_vec(), 0u64.to_le_bytes().to_vec()].concat() },
             ],
             lock_time: 0,
         }
