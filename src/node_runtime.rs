@@ -2630,7 +2630,7 @@ impl<E: PowEngine> NodeRuntime<E> {
     /// Only a missing snapshot is treated as an empty first-run state; corrupt
     /// or oversized snapshots abort before the runtime begins. The parent
     /// directory must already exist and be writable for teardown persistence.
-    pub fn run_supervised_with_loaded_address_book<C, E>(
+    pub fn run_supervised_with_loaded_address_book<C, CycleError>(
         &mut self,
         supervisor: &NodeSupervisor,
         address_book_path: impl AsRef<Path>,
@@ -2641,12 +2641,12 @@ impl<E: PowEngine> NodeRuntime<E> {
         cycle: C,
     ) -> std::io::Result<(
         PeerAddressBook,
-        NodeSupervisorReport<E>,
+        NodeSupervisorReport<CycleError>,
         Option<NodeShutdownReport>,
         Option<std::io::Error>,
     )>
     where
-        C: FnMut(&mut Self, &mut PeerAddressBook) -> Result<(), E>,
+        C: FnMut(&mut Self, &mut PeerAddressBook) -> Result<(), CycleError>,
     {
         let path = address_book_path.as_ref();
         let mut address_book = PeerAddressBook::load_or_create_from_path(
