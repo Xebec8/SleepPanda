@@ -216,7 +216,7 @@ mod tests {
         use sha2::{Digest, Sha256};
         let network_id = decode_hex("c03507aefea229ae79184803d24ad8fa");
         let mut key_hasher = Sha256::new();
-        key_hasher.update(b"SleepPanda/RandomX/genesis-key/v1\\0");
+        key_hasher.update(b"SleepPanda/RandomX/genesis-key/v1\0");
         key_hasher.update(&network_id);
         let genesis_key = key_hasher.finalize();
         assert_eq!(
