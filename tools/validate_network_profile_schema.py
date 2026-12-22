@@ -50,6 +50,46 @@ def validate_profile(schema: dict, profile_path: Path) -> None:
             location = ".".join(str(part) for part in error.absolute_path) or "<root>"
             details.append(f"{location}: {error.message}")
         raise ValueError(f"{profile_path}: " + "; ".join(details))
+    validate_unresolved_inventory(profile)
+
+
+def validate_unresolved_inventory(profile: dict) -> None:
+    """Require an exact inventory of null draft values and known metadata gates."""
+    metadata_gates = {
+        "canonical_schema_v2_mapping_and_field_order",
+        "profile_fingerprint",
+    }
+    null_paths = set()
+
+    def visit(value, path=""):
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if key == "unresolved_fields":
+                    continue
+                visit(child, f"{path}.{key}" if path else key)
+        elif isinstance(value, list):
+            for index, child in enumerate(value):
+                visit(child, f"{path}.{index}")
+        elif value is None:
+            null_paths.add(path)
+
+    visit(profile)
+    unresolved = profile.get("unresolved_fields")
+    if not isinstance(unresolved, list) or any(not isinstance(item, str) for item in unresolved):
+        raise ValueError("unresolved_fields must be an array of dotted-path strings")
+    if unresolved != sorted(set(unresolved)):
+        raise ValueError("unresolved_fields must be unique and lexicographically sorted")
+
+    listed = set(unresolved)
+    missing = sorted(null_paths - listed)
+    stale = sorted(listed - null_paths - metadata_gates)
+    if missing or stale:
+        details = []
+        if missing:
+            details.append("null fields missing from unresolved_fields: " + ", ".join(missing))
+        if stale:
+            details.append("unresolved entries without null fields or recognized metadata gates: " + ", ".join(stale))
+        raise ValueError("; ".join(details))
 
 
 def main(argv: list[str] | None = None) -> int:
