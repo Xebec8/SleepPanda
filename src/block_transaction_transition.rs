@@ -162,7 +162,7 @@ fn apply_validated_block_transactions_inner(
         ),
         None => utxos.apply_block(
             coinbase_txid,
-            &validated.coinbase.outputs,
+            &validated.coinbase.outputs[..1],
             &ordinary,
             subsidy_issued_before_block,
         ),
@@ -193,10 +193,10 @@ mod tests {
                 unlocking_data: vec![],
                 sequence: u32::MAX,
             }],
-            outputs: vec![TxOutput {
-                value: 500_000_000,
-                locking_script: vec![0x51],
-            }],
+            outputs: vec![
+                TxOutput { value: 500_000_000, locking_script: vec![0x51] },
+                TxOutput { value: 0, locking_script: [vec![0x6a, 0x18], b"SPND/CBExtra/v1\0".to_vec(), 0u64.to_le_bytes().to_vec()].concat() },
+            ],
             lock_time: 0,
         }
     }
