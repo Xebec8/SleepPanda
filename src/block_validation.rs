@@ -243,15 +243,25 @@ pub fn validate_and_connect_block_with_timestamp_params<E: PowEngine>(
 /// body is absent from durable block storage.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn validate_connect_and_commit_block<E: PowEngine>(
-    engine: &E,
-    index: &mut BranchBlockIndex,
-    active_utxos: &mut UtxoSet,
-    journal_path: impl AsRef<Path>,
-    header: &BlockHeader,
-    transactions: &[Transaction],
-    params: &BlockValidationParams,
-    adjusted_time: u64,
+    engine: &E, index: &mut BranchBlockIndex, active_utxos: &mut UtxoSet,
+    journal_path: impl AsRef<Path>, header: &BlockHeader, transactions: &[Transaction],
+    params: &BlockValidationParams, adjusted_time: u64,
     network_id: &[u8; NETWORK_ID_LENGTH],
+) -> Result<(ConnectedBlock, u64), BlockValidationError> {
+    validate_connect_and_commit_block_with_timestamp_params(
+        engine, index, active_utxos, journal_path, header, transactions, params,
+        adjusted_time, network_id, crate::timestamp::MEDIAN_TIME_PAST_WINDOW,
+        crate::timestamp::MAX_FUTURE_BLOCK_TIME_SECONDS,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn validate_connect_and_commit_block_with_timestamp_params<E: PowEngine>(
+    engine: &E, index: &mut BranchBlockIndex, active_utxos: &mut UtxoSet,
+    journal_path: impl AsRef<Path>, header: &BlockHeader, transactions: &[Transaction],
+    params: &BlockValidationParams, adjusted_time: u64,
+    network_id: &[u8; NETWORK_ID_LENGTH], median_time_past_window_blocks: u64,
+    future_time_allowance_seconds: u64,
 ) -> Result<(ConnectedBlock, u64), BlockValidationError> {
     let parent = index
         .get(&header.previous_block_hash)
@@ -274,15 +284,10 @@ pub(crate) fn validate_connect_and_commit_block<E: PowEngine>(
     }
 
     let mut staged_utxos = active_utxos.clone();
-    let connected = validate_and_connect_block(
-        engine,
-        index,
-        &mut staged_utxos,
-        header,
-        transactions,
-        params,
-        adjusted_time,
-        network_id,
+    let connected = validate_and_connect_block_with_timestamp_params(
+        engine, index, &mut staged_utxos, header, transactions, params,
+        adjusted_time, network_id, median_time_past_window_blocks,
+        future_time_allowance_seconds,
     )?;
 
     let parent = index
@@ -351,7 +356,8 @@ pub fn validate_store_and_commit_block<E: PowEngine>(
     block_limits: crate::block::BlockEncodingLimits,
 ) -> Result<(ConnectedBlock, u64), BlockValidationError> {
     validate_store_and_commit_block_inner(engine, index, active_utxos, block_store,
-        journal_path, header, transactions, params, adjusted_time, network_id, block_limits, None)
+        journal_path, header, transactions, params, adjusted_time, network_id, block_limits, None,
+        crate::timestamp::MEDIAN_TIME_PAST_WINDOW, crate::timestamp::MAX_FUTURE_BLOCK_TIME_SECONDS)
 }
 
 /// Validate, store, and commit only if the aggregate framed block-store size stays bounded.
@@ -364,22 +370,35 @@ pub fn validate_store_and_commit_block_with_storage_limit<E: PowEngine>(
     block_limits: crate::block::BlockEncodingLimits, max_store_bytes: u64,
 ) -> Result<(ConnectedBlock, u64), BlockValidationError> {
     validate_store_and_commit_block_inner(engine, index, active_utxos, block_store,
-        journal_path, header, transactions, params, adjusted_time, network_id, block_limits, Some(max_store_bytes))
+        journal_path, header, transactions, params, adjusted_time, network_id, block_limits,
+        Some(max_store_bytes), crate::timestamp::MEDIAN_TIME_PAST_WINDOW,
+        crate::timestamp::MAX_FUTURE_BLOCK_TIME_SECONDS)
+}
+
+/// Validate, store, and commit with explicit network-profile timestamp parameters.
+#[allow(clippy::too_many_arguments)]
+pub fn validate_store_and_commit_block_with_timestamp_params<E: PowEngine>(
+    engine: &E, index: &mut BranchBlockIndex, active_utxos: &mut UtxoSet,
+    block_store: &crate::block_store::BlockStore, journal_path: impl AsRef<Path>,
+    header: &BlockHeader, transactions: &[Transaction], params: &BlockValidationParams,
+    adjusted_time: u64, network_id: &[u8; NETWORK_ID_LENGTH],
+    block_limits: crate::block::BlockEncodingLimits, max_store_bytes: u64,
+    median_time_past_window_blocks: u64, future_time_allowance_seconds: u64,
+) -> Result<(ConnectedBlock, u64), BlockValidationError> {
+    validate_store_and_commit_block_inner(
+        engine, index, active_utxos, block_store, journal_path, header, transactions,
+        params, adjusted_time, network_id, block_limits, Some(max_store_bytes),
+        median_time_past_window_blocks, future_time_allowance_seconds,
+    )
 }
 
 fn validate_store_and_commit_block_inner<E: PowEngine>(
-    engine: &E,
-    index: &mut BranchBlockIndex,
-    active_utxos: &mut UtxoSet,
-    block_store: &crate::block_store::BlockStore,
-    journal_path: impl AsRef<Path>,
-    header: &BlockHeader,
-    transactions: &[Transaction],
-    params: &BlockValidationParams,
-    adjusted_time: u64,
-    network_id: &[u8; NETWORK_ID_LENGTH],
-    block_limits: crate::block::BlockEncodingLimits,
-    max_store_bytes: Option<u64>,
+    engine: &E, index: &mut BranchBlockIndex, active_utxos: &mut UtxoSet,
+    block_store: &crate::block_store::BlockStore, journal_path: impl AsRef<Path>,
+    header: &BlockHeader, transactions: &[Transaction], params: &BlockValidationParams,
+    adjusted_time: u64, network_id: &[u8; NETWORK_ID_LENGTH],
+    block_limits: crate::block::BlockEncodingLimits, max_store_bytes: Option<u64>,
+    median_time_past_window_blocks: u64, future_time_allowance_seconds: u64,
 ) -> Result<(ConnectedBlock, u64), BlockValidationError> {
     // Validate framing limits and bound each allocation before collecting
     // transaction payloads. Account for the fixed header/count and every
@@ -441,15 +460,10 @@ fn validate_store_and_commit_block_inner<E: PowEngine>(
         .map_err(BlockValidationError::BlockEncoding)?;
 
     let mut preflight_utxos = active_utxos.clone();
-    let preflight = validate_and_connect_block(
-        engine,
-        index,
-        &mut preflight_utxos,
-        header,
-        transactions,
-        params,
-        adjusted_time,
-        network_id,
+    let preflight = validate_and_connect_block_with_timestamp_params(
+        engine, index, &mut preflight_utxos, header, transactions, params,
+        adjusted_time, network_id, median_time_past_window_blocks,
+        future_time_allowance_seconds,
     )?;
     // Keep the block-store lock through the journal append. Startup recovery
     // acquires locks in this same store-then-journal order, so it cannot observe
@@ -465,16 +479,10 @@ fn validate_store_and_commit_block_inner<E: PowEngine>(
             .map_err(|_| BlockValidationError::ChainstateStore)?;
     }
 
-    validate_connect_and_commit_block(
-        engine,
-        index,
-        active_utxos,
-        journal_path,
-        header,
-        transactions,
-        params,
-        adjusted_time,
-        network_id,
+    validate_connect_and_commit_block_with_timestamp_params(
+        engine, index, active_utxos, journal_path, header, transactions, params,
+        adjusted_time, network_id, median_time_past_window_blocks,
+        future_time_allowance_seconds,
     )
 }
 
