@@ -30,6 +30,8 @@ pub struct BlockValidationParams {
     pub retarget_interval: u64,
     pub target_timespan_seconds: u64,
     pub max_timespan_factor: u64,
+    /// Maximum full serialized coinbase transaction size, including framing fields.
+    pub max_coinbase_transaction_bytes: usize,
     pub transaction_limits: TransactionEncodingLimits,
 }
 
@@ -105,6 +107,16 @@ pub fn validate_and_connect_block<E: PowEngine>(
     validate_coinbase_extra_nonce_commitment(&transactions[0]).map_err(|error| {
         BlockValidationError::BlockTransaction(BlockTransactionTransitionError::Structure(error))
     })?;
+    // Apply the dedicated coinbase ceiling before transaction hashing or PoW.
+    // The general transaction ceiling may be larger, but coinbase must obey
+    // its own network-policy limit.
+    transactions[0]
+        .serialize_with_max_bytes(params.max_coinbase_transaction_bytes)
+        .map_err(|_| {
+            BlockValidationError::BlockEncoding(
+                crate::block::BlockEncodingError::TransactionTooLarge,
+            )
+        })?;
     let parent = index
         .get(&header.previous_block_hash)
         .ok_or(BlockValidationError::UnknownParent)?;
@@ -501,6 +513,7 @@ mod tests {
             retarget_interval: 2_016,
             target_timespan_seconds: 120_960,
             max_timespan_factor: 4,
+            max_coinbase_transaction_bytes: 16_384,
             transaction_limits: TransactionEncodingLimits {
                 max_encoded_bytes: 1_000_000,
                 max_inputs: 10_000,
@@ -509,6 +522,41 @@ mod tests {
                 max_unlocking_data_bytes: 10_000,
             },
         }
+    }
+
+    #[test]
+    fn rejects_coinbase_over_its_dedicated_size_limit_before_pow() {
+        let index = index();
+        let mut oversized = coinbase();
+        oversized.outputs[0].locking_script = vec![0x51; 16_000];
+        let transactions = vec![oversized];
+        let mut limits = params();
+        limits.max_coinbase_transaction_bytes = 512;
+        let mut utxos = UtxoSet::new();
+        let header = BlockHeader {
+            version: 1,
+            previous_block_hash: [1; 32],
+            transaction_merkle_root: [0; 32],
+            timestamp: 1_001,
+            target: [0xff; 32],
+            nonce: 0,
+        };
+
+        assert_eq!(
+            validate_and_connect_block(
+                &AcceptAll,
+                &index,
+                &mut utxos,
+                &header,
+                &transactions,
+                &limits,
+                1_001,
+                &[0x51; NETWORK_ID_LENGTH],
+            ),
+            Err(BlockValidationError::BlockEncoding(
+                crate::block::BlockEncodingError::TransactionTooLarge,
+            ))
+        );
     }
 
     #[test]
