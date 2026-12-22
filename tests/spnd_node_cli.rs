@@ -31,11 +31,9 @@ fn help_and_version_are_available_without_starting_a_node() {
 #[test]
 fn check_config_loads_file_and_applies_cli_overrides_without_binding() {
     let path = unique_config_path();
-    fs::write(
-        &path,
-        "listen=127.0.0.1:0\nmax_peers=12\npoll_ms=25\nmax_outbound=4\n",
-    )
-    .unwrap();
+    let config_text =
+        "listen=127.0.0.1:0\nmax_peers=12\npoll_ms=25\nmax_outbound=4\n";
+    fs::write(&path, config_text).unwrap();
 
     let output = node()
         .arg("--config")
@@ -47,7 +45,10 @@ fn check_config_loads_file_and_applies_cli_overrides_without_binding() {
 
     assert!(
         output.status.success(),
-        "stderr: {}",
+        "config path: {}\nconfig contents: {:?}\nstdout: {}\nstderr: {}",
+        path.display(),
+        config_text,
+        String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8(output.stdout).unwrap();
