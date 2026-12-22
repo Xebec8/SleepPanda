@@ -27,7 +27,7 @@ OPTIONS:
     --max-block-storage-bytes N Aggregate block storage byte ceiling
     --max-mining-cpu-millis N Legacy name; mining elapsed-time budget (not yet wired)
     --check-config      Validate settings and exit without opening sockets
-    --check-profile PATH Admit an approved profile and report its resource ceilings
+    --check-profile PATH Admit an approved profile and report its runtime parameters
     -h, --help          Print this help
     --version           Print version
 
@@ -76,31 +76,32 @@ fn run() -> Result<(), String> {
     if let Some(path) = profile_path {
         let profile_json = std::fs::read(&path)
             .map_err(|error| format!("cannot read network profile {path:?}: {error}"))?;
-        let limits =
-            sleeppanda_consensus::network_profile_limits::resource_limits_from_approved_profile_json(
+        let profile =
+            sleeppanda_consensus::network_profile_limits::approved_profile_runtime_config_from_json(
                 &profile_json,
             )
             .map_err(|error| format!("network profile rejected: {error:?}"))?;
+        let hex = |bytes: &[u8]| -> String {
+            bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+        };
+        let limits = profile.resource_limits;
 
         println!("Approved network profile admitted.");
+        println!("  network: {}", profile.network);
+        println!("  network id: {}", hex(&profile.network_id));
+        println!("  genesis block hash: {}", hex(&profile.genesis_block_hash));
+        println!("  proof-of-work limit: {}", hex(&profile.difficulty.network_pow_limit));
+        println!("  retarget interval: {}", profile.difficulty.retarget_interval);
+        println!("  target timespan seconds: {}", profile.difficulty.target_timespan_seconds);
+        println!("  maximum timespan factor: {}", profile.difficulty.max_timespan_factor);
+        println!("  median-time-past window blocks: {}", profile.timestamps.median_time_past_window_blocks);
+        println!("  future-time allowance seconds: {}", profile.timestamps.future_time_allowance_seconds);
         println!("  max block bytes: {}", limits.max_block_bytes);
         println!("  max transaction bytes: {}", limits.max_transaction_bytes);
-        println!(
-            "  max transactions per block: {}",
-            limits.max_transactions_per_block
-        );
-        println!(
-            "  max inputs per transaction: {}",
-            limits.max_inputs_per_transaction
-        );
-        println!(
-            "  max outputs per transaction: {}",
-            limits.max_outputs_per_transaction
-        );
-        println!(
-            "  max coinbase transaction bytes: {}",
-            limits.max_coinbase_transaction_bytes
-        );
+        println!("  max transactions per block: {}", limits.max_transactions_per_block);
+        println!("  max inputs per transaction: {}", limits.max_inputs_per_transaction);
+        println!("  max outputs per transaction: {}", limits.max_outputs_per_transaction);
+        println!("  max coinbase transaction bytes: {}", limits.max_coinbase_transaction_bytes);
         println!("  max locking script bytes: {}", limits.max_locking_script_bytes);
         println!("  max unlocking data bytes: {}", limits.max_unlocking_data_bytes);
         println!("No sockets opened; profile admission check only.");
