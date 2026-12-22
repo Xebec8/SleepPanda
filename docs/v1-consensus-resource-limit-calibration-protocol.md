@@ -1,6 +1,6 @@
 # V1 consensus resource-limit calibration protocol
 
-**Status: procedure proposal; no numeric consensus limits selected and no benchmark claimed.**
+**Status: production calibration procedure; provisional Regtest ceilings are set for development only. No production benchmark or public-network limits are approved.**
 
 This protocol turns the six variable v1 consensus limits and three fixed format lengths into one reproducible benchmark and review package. Consensus validity limits are distinct from transport framing caps, storage recovery safeguards, and operator-configured process budgets.
 
@@ -42,6 +42,21 @@ bash tools/run_reference_pow_calibration.sh
 This produces a machine-specific RandomX worker sweep and cross-checks the regtest header digest through the native C API. It does not, by itself, qualify the six consensus resource limits; those still require the separate at-limit and over-limit workload matrix below.
 
 The GitHub-hosted benchmark workflow remains exploratory because runner allocation is variable. It may catch regressions, but it must not be represented as a stable hardware baseline or used to select production consensus parameters.
+
+## 2.2 Provisional Regtest-only ceilings
+
+To unblock local node implementation and multi-node Regtest qualification, the draft Regtest profile now carries these explicit provisional ceilings:
+
+| Field | Regtest draft ceiling |
+|---|---:|
+| Maximum serialized block | 1,048,576 bytes (1 MiB) |
+| Maximum serialized transaction | 262,144 bytes (256 KiB) |
+| Maximum transactions per block | 1,000 |
+| Maximum inputs per transaction | 1,000 |
+| Maximum outputs per transaction | 1,000 |
+| Maximum serialized coinbase transaction | 16,384 bytes (16 KiB) |
+
+These are conservative development guardrails, **not benchmark-derived limits**. They apply only to the private Regtest draft and may be changed while Regtest remains private. They must not be copied to public testnet or mainnet, and they do not close the production calibration gate. Before any public-network profile is approved, measure the six workloads below on an accessible commodity reference host, review the evidence, and explicitly approve that network's values. The profile remains a draft for separate canonicalization/fingerprint work.
 
 ## 3. Benchmark matrix
 
@@ -124,6 +139,6 @@ Commit a report containing the named machine/environment, exact repository revis
 
 The former EPYC 7313P reference-machine requirement has been removed. Any named, reproducible commodity machine may be used, including a mini PC; GitHub-hosted runner results remain exploratory because runner allocation varies.
 
-No sustained RandomX throughput benchmark or worst-case consensus resource-limit benchmark has yet been accepted as calibration evidence. Consequently, no numeric consensus resource limit is approved. The six variable limits (block bytes, transaction bytes, transactions per block, inputs per transaction, outputs per transaction, and serialized coinbase transaction bytes) remain unresolved. The ordinary locking-script maximum is fixed at 48 bytes and the unlocking-signature maximum at 64 bytes by the v1 spend template; coinbase unlocking data is empty (0 bytes). Existing fixture values and implementation caps remain non-normative.
+No sustained RandomX throughput benchmark or worst-case consensus resource-limit benchmark has yet been accepted as calibration evidence. Consequently, no numeric consensus resource limit is approved. The six production limits remain uncalibrated. The Regtest draft alone has provisional ceilings recorded in section 2.2; these values are not production evidence and do not authorize public testnet/mainnet profiles. The ordinary locking-script maximum is fixed at 48 bytes and the unlocking-signature maximum at 64 bytes by the v1 spend template; coinbase unlocking data is empty (0 bytes). Existing fixture values and implementation caps remain non-normative.
 
 The benchmark source and workflow are measurement tooling only. Their presence does not constitute benchmark evidence, and no target or resource-limit value may be inferred from CI runner measurements.
