@@ -230,6 +230,36 @@ mod tests {
     }
 
     #[test]
+    fn shutdown_requested_before_run_skips_cycles_but_tears_down_once() {
+        let shutdown = ShutdownHandle::default();
+        shutdown.request_shutdown();
+        shutdown.request_shutdown();
+
+        let supervisor =
+            NodeSupervisor::new(Duration::from_secs(60), shutdown).unwrap();
+        let cycles = AtomicUsize::new(0);
+        let teardowns = AtomicUsize::new(0);
+
+        let report = supervisor.run(
+            || {
+                cycles.fetch_add(1, Ordering::SeqCst);
+                Ok::<(), ()>(())
+            },
+            || {
+                teardowns.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            },
+        );
+
+        assert_eq!(report.exit, NodeSupervisorExit::ShutdownRequested);
+        assert_eq!(report.completed_cycles, 0);
+        assert_eq!(report.cycle_error, None);
+        assert_eq!(report.shutdown_error, None);
+        assert_eq!(cycles.load(Ordering::SeqCst), 0);
+        assert_eq!(teardowns.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
     fn cycle_failure_still_runs_shutdown() {
         let supervisor =
             NodeSupervisor::new(Duration::from_millis(1), ShutdownHandle::default()).unwrap();
