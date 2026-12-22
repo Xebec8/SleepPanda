@@ -45,9 +45,7 @@ fn run() -> Result<(), String> {
     }
     .map_err(|error| format!("RandomX initialization failed: {error:?}"))?;
 
-    match scan_work(&engine, &work, elapsed_budget)?
-    .map_err(|error| format!("RandomX hashing failed: {error:?}"))?
-    {
+    match scan_work(&engine, &work, elapsed_budget)? {
         MiningBatchOutcome::Found(MinedHeader { header, digest, .. }) => {
             let result = WorkerResult::Candidate(CandidateBlock {
                 job_id: work.job_id,
@@ -124,9 +122,7 @@ fn run_persistent(fast: bool, elapsed_budget: Option<Duration>) -> Result<(), St
         }
 
         let (_, engine) = cached_engine.as_ref().expect("engine initialized above");
-        let result = match scan_work(engine, &work, elapsed_budget)?
-        .map_err(|error| format!("RandomX hashing failed: {error:?}"))?
-        {
+        let result = match scan_work(engine, &work, elapsed_budget)? {
             MiningBatchOutcome::Found(MinedHeader { header, digest, .. }) => {
                 WorkerResult::Candidate(CandidateBlock {
                     job_id: work.job_id,
