@@ -141,6 +141,56 @@ impl NodeWorkRegistry {
         Ok(())
     }
 
+    /// Atomically advance a partially scanned job without treating it as exhausted.
+    ///
+    /// The reported range must be non-empty, strictly shorter than the complete
+    /// assigned range, and the replacement must preserve the work snapshot while
+    /// starting at the first nonce not yet attempted.
+    pub fn replace_partial(
+        &self,
+        job_id: u64,
+        attempts: u64,
+        replacement: MiningWork,
+    ) -> Result<(), WorkRegistryError> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| WorkRegistryError::LockPoisoned)?;
+        let active = state
+            .active
+            .as_ref()
+            .ok_or(WorkRegistryError::NoActiveJob)?;
+        if active.job_id != job_id {
+            return Err(WorkRegistryError::Candidate(
+                CandidateValidationError::StaleJob,
+            ));
+        }
+        let available_nonces = u128::from(u64::MAX) - u128::from(active.header.nonce) + 1;
+        let assigned_nonces = u128::from(active.max_attempts).min(available_nonces);
+        if attempts == 0 || u128::from(attempts) >= assigned_nonces {
+            return Err(WorkRegistryError::InvalidExhaustionReport);
+        }
+        let Some(expected_nonce) = active.header.nonce.checked_add(attempts) else {
+            return Err(WorkRegistryError::InvalidExhaustionReport);
+        };
+        if replacement.job_id <= state.last_job_id.unwrap_or(job_id)
+            || replacement.header.nonce != expected_nonce
+            || replacement.max_attempts != active.max_attempts - attempts
+            || replacement.key != active.key
+            || replacement.pow_limit != active.pow_limit
+            || replacement.header.version != active.header.version
+            || replacement.header.previous_block_hash != active.header.previous_block_hash
+            || replacement.header.transaction_merkle_root != active.header.transaction_merkle_root
+            || replacement.header.timestamp != active.header.timestamp
+            || replacement.header.target != active.header.target
+        {
+            return Err(WorkRegistryError::InvalidExhaustionReport);
+        }
+        state.last_job_id = Some(replacement.job_id);
+        state.active = Some(replacement);
+        Ok(())
+    }
+
     /// Validate a miner response only against the node's current snapshot.
     ///
     /// The PoW digest is recomputed locally. This does not validate the block
@@ -316,6 +366,42 @@ mod tests {
                 CandidateValidationError::StaleJob
             ))
         );
+    }
+
+    #[test]
+    fn partial_replacement_advances_exactly_and_preserves_work_template() {
+        let registry = NodeWorkRegistry::default();
+        let original = work(7);
+        registry.publish(original.clone()).unwrap();
+        let mut next = original.clone();
+        next.job_id = 8;
+        next.header.nonce = 52;
+        next.max_attempts = 2;
+
+        registry.replace_partial(7, 2, next).unwrap();
+        let active = registry.active_work().unwrap();
+        assert_eq!(active.job_id, 8);
+        assert_eq!(active.header.nonce, 52);
+        assert_eq!(active.max_attempts, 2);
+        assert_eq!(active.header.transaction_merkle_root, original.header.transaction_merkle_root);
+        assert_eq!(registry.validate_exhausted(8, 2), Ok(()));
+    }
+
+    #[test]
+    fn partial_replacement_rejects_empty_full_stale_or_misaligned_progress() {
+        let registry = NodeWorkRegistry::default();
+        registry.publish(work(7)).unwrap();
+        let mut next = work(8);
+        next.header.nonce = 51;
+        next.max_attempts = 3;
+        assert_eq!(registry.replace_partial(7, 0, next.clone()), Err(WorkRegistryError::InvalidExhaustionReport));
+        assert_eq!(registry.replace_partial(7, 4, next.clone()), Err(WorkRegistryError::InvalidExhaustionReport));
+        assert_eq!(registry.replace_partial(6, 1, next.clone()), Err(WorkRegistryError::Candidate(CandidateValidationError::StaleJob)));
+        next.header.nonce = 52;
+        next.max_attempts = 2;
+        next.pow_limit = [0; 32];
+        assert_eq!(registry.replace_partial(7, 2, next), Err(WorkRegistryError::InvalidExhaustionReport));
+        assert_eq!(registry.active_work().unwrap().job_id, 7);
     }
 
     #[test]
