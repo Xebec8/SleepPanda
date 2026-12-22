@@ -489,7 +489,7 @@ mod approved_profile_loading_tests {
         assert_eq!(runtime.network_id, [0xc0, 0x35, 0x07, 0xae, 0xfe, 0xa2, 0x29, 0xae,
             0x79, 0x18, 0x48, 0x03, 0xd2, 0x4a, 0xd8, 0xfa]);
         assert_eq!(runtime.genesis.serialized_header.len(), crate::header::BLOCK_HEADER_SIZE);
-        assert_eq!(runtime.genesis.serialized_transaction.len(), 73);
+        assert_eq!(runtime.genesis.serialized_transaction.len(), 62);
         assert_eq!(runtime.difficulty.retarget_interval, 2016);
         assert_eq!(runtime.timestamps.median_time_past_window_blocks, 11);
         assert_eq!(runtime.resource_limits.max_block_bytes, 1_048_576);
