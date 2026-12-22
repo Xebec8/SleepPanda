@@ -36,6 +36,7 @@ pub mod node_config;
 pub mod node_data_dir;
 pub mod node_resource_budget;
 pub mod node_runtime;
+pub mod profile_peer_dial;
 pub mod node_supervisor;
 pub mod p2p_address_book;
 pub mod p2p_block_requests;
