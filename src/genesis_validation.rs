@@ -391,3 +391,74 @@ mod tests {
         assert_eq!(result, Err(RegtestGenesisError::NonEmptyGenesisUtxoSet));
     }
 }
+
+/// A recovered Regtest chainstate that retains exclusive ownership of its
+/// data directory for as long as the state is in use.
+pub struct LockedApprovedRegtestChainstate {
+    _data_dir_lock: crate::node_data_dir::NodeDataDirLock,
+    pub chainstate: crate::node_chainstate::NodeChainstate,
+}
+
+/// Failures while acquiring the process-lifetime lock and recovering Regtest state.
+#[derive(Debug)]
+pub enum LockedRegtestRecoveryError {
+    DataDirectory(std::io::Error),
+    NotRegtestProfile,
+    ProfileConfig(crate::node_chainstate::NodeChainstateProfileConfigError),
+    BlockStore(crate::block_store::BlockStoreIoError),
+    Recovery(ApprovedRegtestChainstateRecoveryError),
+}
+
+/// Acquire the data-directory lock and recover existing Regtest chainstate.
+///
+/// The directory and its `blocks` subdirectory must already exist. The
+/// profile must be approved and match both independently supplied trust
+/// anchors. The returned value retains the lock; dropping it releases the
+/// directory for another process. No network sockets are opened here.
+pub fn recover_locked_approved_regtest_chainstate(
+    data_directory: impl AsRef<std::path::Path>,
+    profile_json: &[u8],
+    trusted_network_id: [u8; crate::signing::NETWORK_ID_LENGTH],
+    trusted_genesis_block_hash: [u8; 32],
+    adjusted_time: u64,
+    recovery_limits: crate::block_store::BlockStoreRecoveryLimits,
+) -> Result<LockedApprovedRegtestChainstate, LockedRegtestRecoveryError> {
+    let data_directory = data_directory.as_ref();
+    let lock = crate::node_data_dir::NodeDataDirLock::acquire(data_directory)
+        .map_err(LockedRegtestRecoveryError::DataDirectory)?;
+
+    let profile =
+        crate::network_profile_limits::approved_profile_runtime_config_from_json(profile_json)
+            .map_err(|error| LockedRegtestRecoveryError::ProfileConfig(
+                crate::node_chainstate::NodeChainstateProfileConfigError::Profile(error),
+            ))?;
+    if profile.network_id != REGTEST_SIGNING_ID {
+        return Err(LockedRegtestRecoveryError::NotRegtestProfile);
+    }
+
+    let config = crate::node_chainstate::NodeChainstateConfig::from_approved_profile_json(
+        profile_json,
+        trusted_network_id,
+        trusted_genesis_block_hash,
+        recovery_limits,
+    )
+    .map_err(LockedRegtestRecoveryError::ProfileConfig)?;
+    let block_store = crate::block_store::BlockStore::open_existing(
+        data_directory.join("blocks"),
+    )
+    .map_err(LockedRegtestRecoveryError::BlockStore)?;
+    let journal_path = data_directory.join("chainstate.wal");
+    let chainstate = recover_approved_regtest_chainstate(
+        block_store,
+        &journal_path,
+        config,
+        profile_json,
+        adjusted_time,
+    )
+    .map_err(LockedRegtestRecoveryError::Recovery)?;
+
+    Ok(LockedApprovedRegtestChainstate {
+        _data_dir_lock: lock,
+        chainstate,
+    })
+}
