@@ -420,6 +420,12 @@ pub enum LockedRegtestRecoveryError {
     ProfileConfig(crate::node_chainstate::NodeChainstateProfileConfigError),
     BlockStore(crate::block_store::BlockStoreIoError),
     Recovery(ApprovedRegtestChainstateRecoveryError),
+    RandomX(crate::randomx::RandomXError),
+    ProfileRecovery(
+        crate::approved_profile_recovery::LockedApprovedProfileRecoveryError<
+            RegtestGenesisError<crate::randomx::RandomXError>,
+        >,
+    ),
 }
 
 /// Acquire the data-directory lock and recover existing Regtest chainstate.
@@ -436,7 +442,6 @@ pub fn recover_locked_approved_regtest_chainstate(
     adjusted_time: u64,
     recovery_limits: crate::block_store::BlockStoreRecoveryLimits,
 ) -> Result<LockedApprovedRegtestChainstate, LockedRegtestRecoveryError> {
-    let data_directory = data_directory.as_ref();
     let profile =
         crate::network_profile_limits::approved_profile_runtime_config_from_json(profile_json)
             .map_err(|error| LockedRegtestRecoveryError::ProfileConfig(
@@ -446,31 +451,29 @@ pub fn recover_locked_approved_regtest_chainstate(
         return Err(LockedRegtestRecoveryError::NotRegtestProfile);
     }
 
-    let config = crate::node_chainstate::NodeChainstateConfig::from_approved_profile_json(
+    // Keep this convenience wrapper Regtest-only, but route its storage and
+    // replay lifecycle through the shared approved-profile recovery boundary.
+    let genesis_key: Hash256 = Sha256::digest(
+        [GENESIS_KEY_DOMAIN, profile.network_id.as_slice()].concat(),
+    )
+    .into();
+    let engine = crate::randomx::RandomXEngine::new(&genesis_key)
+        .map_err(LockedRegtestRecoveryError::RandomX)?;
+    let recovered = crate::approved_profile_recovery::recover_locked_approved_profile_chainstate(
+        data_directory,
         profile_json,
         trusted_network_id,
         trusted_genesis_block_hash,
-        recovery_limits,
-    )
-    .map_err(LockedRegtestRecoveryError::ProfileConfig)?;
-
-    // Profile admission and independent trust-anchor comparison happen before
-    // locking or touching chainstate, as required by the data-dir lock contract.
-    let lock = crate::node_data_dir::NodeDataDirLock::acquire(data_directory)
-        .map_err(LockedRegtestRecoveryError::DataDirectory)?;
-    let block_store = crate::block_store::BlockStore::open_existing(
-        data_directory.join("blocks"),
-    )
-    .map_err(LockedRegtestRecoveryError::BlockStore)?;
-    let journal_path = data_directory.join("chainstate.wal");
-    let chainstate = recover_approved_regtest_chainstate(
-        block_store,
-        &journal_path,
-        config,
-        profile_json,
         adjusted_time,
+        recovery_limits,
+        &UtxoSet::new(),
+        &engine,
+        |id, block, transactions, staged_utxos| {
+            validate_regtest_genesis(id, block, transactions, staged_utxos, &engine)
+        },
     )
-    .map_err(LockedRegtestRecoveryError::Recovery)?;
+    .map_err(LockedRegtestRecoveryError::ProfileRecovery)?;
+    let (lock, chainstate) = recovered.into_parts();
 
     Ok(LockedApprovedRegtestChainstate {
         _data_dir_lock: lock,
