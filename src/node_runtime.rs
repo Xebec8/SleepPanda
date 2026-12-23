@@ -1170,7 +1170,7 @@ impl<E: PowEngine> NodeRuntime<E> {
                 self.mining_coordinator.cancel_active();
                 self.active_mining_transactions.clear();
                 self.last_miner_exhaustion = None;
-            self.last_miner_time_budget = None;
+                self.last_miner_time_budget = None;
                 self.external_miner
                     .cancel()
                     .map_err(NodeRuntimeError::MinerProcess)?;
