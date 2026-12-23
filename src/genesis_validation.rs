@@ -201,17 +201,6 @@ mod tests {
     use crate::utxo_store::ChainstateJournal;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    struct ExpectedVectorEngine;
-    impl PowEngine for ExpectedVectorEngine {
-        type Error = ();
-        fn hash(&self, key: &[u8], input: &[u8]) -> Result<Hash256, Self::Error> {
-            assert_eq!(key, EXPECTED_GENESIS_KEY);
-            assert_eq!(input.len(), 116);
-            assert_eq!(u32::from_le_bytes(input[0..4].try_into().unwrap()), 1);
-            Ok(EXPECTED_BLOCK_ID)
-        }
-    }
-
     fn fixture() -> (Block, Vec<Transaction>) {
         let tx = Transaction {
             version: 1,
@@ -246,12 +235,14 @@ mod tests {
     #[test]
     fn validates_exact_regtest_genesis_vector() {
         let (block, txs) = fixture();
+        let engine = crate::randomx::RandomXEngine::new(&EXPECTED_GENESIS_KEY)
+            .expect("initialize pinned RandomX light-mode engine");
         let (indexed, undo) = validate_regtest_genesis(
             &EXPECTED_BLOCK_ID,
             &block,
             &txs,
             &mut UtxoSet::new(),
-            &ExpectedVectorEngine,
+            &engine,
         )
         .unwrap();
         assert_eq!(indexed.hash, EXPECTED_BLOCK_ID);
