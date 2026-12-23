@@ -693,6 +693,7 @@ pub struct NodeRuntime<E: PowEngine> {
     last_miner_exhaustion: Option<(u64, u64)>,
     last_miner_time_budget: Option<(u64, u64)>,
     external_miner_rollover: Option<ExternalMinerRolloverPolicy>,
+    in_process_mining_rollover: Option<ExternalMinerRolloverPolicy>,
     external_miner: crate::miner_process::MinerProcessSupervisor,
 }
 
@@ -737,6 +738,7 @@ impl<E: PowEngine> NodeRuntime<E> {
             last_miner_exhaustion: None,
             last_miner_time_budget: None,
             external_miner_rollover: None,
+            in_process_mining_rollover: None,
             external_miner: crate::miner_process::MinerProcessSupervisor::default(),
         }
     }
@@ -759,6 +761,55 @@ impl<E: PowEngine> NodeRuntime<E> {
         let mut runtime = Self::new(engine, chainstate, mempool, peers);
         runtime._data_dir_lock = Some(data_dir_lock);
         runtime
+    }
+
+    /// Scan one batch and rebuild the coinbase/template only after the
+    /// complete u64 nonce space is consumed. Ordinary batch boundaries and
+    /// CPU-budget stops leave the existing job available for explicit resume.
+    ///
+    /// The nested result keeps proof-of-work engine failures distinct from
+    /// runtime/template-publication failures.
+    pub fn scan_mining_job_batch_with_rollover(
+        &mut self,
+        job: &MiningJob,
+        max_attempts: u64,
+        next_job_id: u64,
+        config: &crate::node_config::NodeConfig,
+    ) -> Result<Result<(crate::miner::MiningBatchOutcome, Option<MiningJob>), E::Error>, NodeRuntimeError> {
+        let active = self.mining_registry.active_work()
+            .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
+        if !job.matches_work(&active) || job.is_cancelled() {
+            return Err(NodeRuntimeError::Mining(MiningServiceError::Registry(
+                crate::work_registry::WorkRegistryError::Candidate(
+                    crate::candidate_validation::CandidateValidationError::StaleJob,
+                ),
+            )));
+        }
+        let outcome = match job.scan_batch_with_node_config(&self.engine, max_attempts, config) {
+            Ok(outcome) => outcome,
+            Err(error) => return Ok(Err(error)),
+        };
+        if !matches!(outcome, crate::miner::MiningBatchOutcome::Exhausted { .. })
+            || !job.nonce_space_exhausted()
+        {
+            return Ok(Ok((outcome, None)));
+        }
+        let Some(policy) = self.in_process_mining_rollover.clone() else {
+            return Ok(Ok((outcome, None)));
+        };
+        let Some((work, transactions, next_policy)) = build_external_miner_rollover_work(
+            &self.chainstate, &self.mempool, &policy, next_job_id, policy.adjusted_time,
+        ).map_err(|error| NodeRuntimeError::Mining(error))? else {
+            self.mining_registry.invalidate()
+                .map_err(|error| NodeRuntimeError::Mining(MiningServiceError::Registry(error)))?;
+            self.mining_coordinator.cancel_active();
+            self.active_mining_transactions.clear();
+            self.in_process_mining_rollover = None;
+            return Ok(Ok((outcome, None)));
+        };
+        let replacement = self.publish_mining_work_snapshot(&work, transactions)?;
+        self.in_process_mining_rollover = Some(next_policy);
+        Ok(Ok((outcome, Some(replacement))))
     }
 
     /// Scan one in-process mining batch using the node's configured thread CPU-time ceiling. The miner's CPU use is measured
@@ -785,6 +836,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         job_id: u64,
         max_attempts: u64,
     ) -> Result<(MiningWork, MiningJob), NodeRuntimeError> {
+        let rollover_payout_script = payout_script.clone();
         let (work, transactions) = build_active_mempool_work(
             &self.chainstate,
             &self.mempool,
@@ -797,6 +849,14 @@ impl<E: PowEngine> NodeRuntime<E> {
         )
         .map_err(NodeRuntimeError::Mining)?;
         let job = self.publish_mining_work_snapshot(&work, transactions)?;
+        self.in_process_mining_rollover = Some(ExternalMinerRolloverPolicy {
+            payout_script: rollover_payout_script,
+            max_transaction_bytes,
+            timestamp,
+            adjusted_time,
+            max_attempts,
+            extra_nonce: 0,
+        });
         Ok((work, job))
     }
 
