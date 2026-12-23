@@ -34,6 +34,7 @@ OPTIONS:
     --data-dir PATH       Existing node data directory (must contain blocks/)
     --trusted-network-id HEX  Independently trusted 16-byte network ID
     --trusted-genesis-hash HEX Independently trusted 32-byte genesis hash
+    --max-block-storage-bytes N Aggregate block-store ceiling during recovery
     -h, --help          Print this help
     --version           Print version
 
@@ -49,6 +50,7 @@ fn run() -> Result<(), String> {
     let mut data_dir: Option<String> = None;
     let mut trusted_network_id: Option<String> = None;
     let mut trusted_genesis_hash: Option<String> = None;
+    let mut recovery_max_block_storage_bytes: Option<u64> = None;
     let mut config_args = Vec::new();
     let mut args = std::env::args().skip(1);
 
@@ -117,6 +119,18 @@ fn run() -> Result<(), String> {
                 }
                 trusted_genesis_hash = Some(value);
             }
+            "--max-block-storage-bytes" if recover_chainstate => {
+                if recovery_max_block_storage_bytes.is_some() {
+                    return Err("duplicate option: --max-block-storage-bytes".into());
+                }
+                let value = args.next().ok_or("--max-block-storage-bytes requires N")?;
+                let parsed = value.parse::<u64>()
+                    .map_err(|_| "--max-block-storage-bytes requires a positive integer".to_owned())?;
+                if parsed == 0 {
+                    return Err("--max-block-storage-bytes must be greater than zero".into());
+                }
+                recovery_max_block_storage_bytes = Some(parsed);
+            }
             _ => config_args.push(arg),
         }
     }
@@ -143,9 +157,14 @@ fn run() -> Result<(), String> {
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|error| format!("system clock is before Unix epoch: {error}"))?
             .as_secs();
+        let mut recovery_limits =
+            sleeppanda_consensus::block_store::BlockStoreRecoveryLimits::default();
+        if let Some(max_bytes) = recovery_max_block_storage_bytes {
+            recovery_limits.max_total_bytes = max_bytes;
+        }
         let recovered = sleeppanda_consensus::genesis_validation::recover_locked_approved_regtest_chainstate(
             &data_dir, &profile_json, network_id, genesis_hash, adjusted_time,
-            sleeppanda_consensus::block_store::BlockStoreRecoveryLimits::default(),
+            recovery_limits,
         ).map_err(|error| format!("chainstate recovery failed: {error:?}"))?;
         let tip = recovered.chainstate.active_tip();
         println!("Chainstate recovery succeeded.");
