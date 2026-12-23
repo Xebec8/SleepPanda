@@ -223,6 +223,7 @@ where
         .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "approved profile coinbase limit does not fit this platform"))?;
     let chainstate_validation = runtime.chainstate().validation_params();
     let profile_difficulty = factory.difficulty_params();
+    let profile_timestamps = factory.timestamp_params();
     if runtime.chainstate().network_id() != &factory.network_id()
         || chainstate_validation.transaction_limits != profile_transaction_limits
         || chainstate_validation.max_coinbase_transaction_bytes != profile_coinbase_limit
@@ -230,10 +231,11 @@ where
         || chainstate_validation.retarget_interval != profile_difficulty.retarget_interval
         || chainstate_validation.target_timespan_seconds != profile_difficulty.target_timespan_seconds
         || chainstate_validation.max_timespan_factor != profile_difficulty.max_timespan_factor
+        || runtime.chainstate().timestamp_params() != profile_timestamps
     {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "peer profile does not match the recovered chainstate network and transaction limits",
+            "peer profile does not match the recovered chainstate network or consensus parameters",
         ));
     }
 
