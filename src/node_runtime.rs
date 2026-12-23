@@ -747,7 +747,7 @@ mod node_network_poll_profile_limit_tests {
         config.max_block_bytes = 2048;
         config.block_limits.max_transactions = 4;
         config.transaction_limits.max_inputs = 2;
-        config.apply_approved_profile_resource_limits(&profile()).unwrap();
+        config.apply_approved_profile_resource_limits(profile().resource_limits).unwrap();
 
         assert_eq!(config.max_block_bytes, 2048);
         assert_eq!(config.block_limits.max_transactions, 4);
