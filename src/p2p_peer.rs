@@ -334,6 +334,7 @@ pub struct ProfilePeerConnectionFactory {
     network_id: [u8; crate::signing::NETWORK_ID_LENGTH],
     session_config: PeerSessionConfig,
     max_queued_bytes: usize,
+    resource_limits: crate::network_profile_limits::ProfileResourceLimits,
 }
 
 #[derive(Debug)]
@@ -355,6 +356,7 @@ impl ProfilePeerConnectionFactory {
                 .map_err(ProfilePeerConnectionFactoryError::Profile)?;
         Ok(Self {
             network_id: profile.network_id,
+            resource_limits: profile.resource_limits,
             session_config,
             max_queued_bytes,
         })
@@ -380,5 +382,10 @@ impl ProfilePeerConnectionFactory {
 
     pub fn network_id(&self) -> [u8; crate::signing::NETWORK_ID_LENGTH] {
         self.network_id
+    }
+
+    /// Resource ceilings admitted from the same approved profile as the peer identity.
+    pub fn resource_limits(&self) -> crate::network_profile_limits::ProfileResourceLimits {
+        self.resource_limits
     }
 }
