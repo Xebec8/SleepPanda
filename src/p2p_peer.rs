@@ -336,6 +336,7 @@ pub struct ProfilePeerConnectionFactory {
     max_queued_bytes: usize,
     resource_limits: crate::network_profile_limits::ProfileResourceLimits,
     difficulty: crate::network_profile_limits::ProfileDifficultyParams,
+    timestamps: crate::network_profile_limits::ProfileTimestampParams,
 }
 
 #[derive(Debug)]
@@ -359,6 +360,7 @@ impl ProfilePeerConnectionFactory {
             network_id: profile.network_id,
             resource_limits: profile.resource_limits,
             difficulty: profile.difficulty,
+            timestamps: profile.timestamps,
             session_config,
             max_queued_bytes,
         })
@@ -394,5 +396,10 @@ impl ProfilePeerConnectionFactory {
     /// Difficulty schedule admitted from the same approved profile as the peer identity.
     pub fn difficulty_params(&self) -> &crate::network_profile_limits::ProfileDifficultyParams {
         &self.difficulty
+    }
+
+    /// Timestamp policy admitted from the same approved profile as the peer identity.
+    pub fn timestamp_params(&self) -> crate::network_profile_limits::ProfileTimestampParams {
+        self.timestamps
     }
 }
