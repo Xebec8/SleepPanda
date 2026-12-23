@@ -158,6 +158,14 @@ impl MiningJob {
         self.template.previous_block_hash
     }
 
+    /// Check that this immutable job was issued for the supplied active
+    /// node-owned work snapshot.
+    pub fn matches_work(&self, work: &crate::work_protocol::MiningWork) -> bool {
+        self.key.as_ref() == work.key
+            && self.template == work.header
+            && self.pow_limit == work.pow_limit
+    }
+
     /// Scan one bounded batch for this job.
     pub fn scan_batch<E: PowEngine>(
         &self,
