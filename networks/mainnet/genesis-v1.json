@@ -13,13 +13,13 @@
     "genesis_timestamp_unix_seconds": 1798761600,
     "previous_block_id": "0000000000000000000000000000000000000000000000000000000000000000",
     "header_length_bytes": 116,
-    "block_identifier": "RandomX digest of exact serialized header bytes; stored in natural byte order",
+    "block_identifier": "RandomX digest of exact serialized 116-byte header; stored in natural byte order",
     "proof_of_work": {
       "algorithm": "RandomX v2.0.1",
       "upstream_commit": "aaafe71322df6602c21a5c72937ac284724ae561",
       "genesis_key_derivation": "SHA256(ASCII bytes 'SleepPanda/RandomX/genesis-key/v1' || 0x00 || 16-byte signing_network_id)",
       "target": null,
-      "target_policy": "benchmark-calibrated for 60-second blocks; numeric target and network PoW limit unresolved",
+      "target_policy": "benchmark-calibrated mainnet target for 60-second block interval; requires documented reference-hardware hashrate benchmark and independent review",
       "network_pow_limit": null
     },
     "ordinary_randomx_key_schedule": {
@@ -33,7 +33,7 @@
     "version": 1,
     "serialized_transaction_hex": "01000000010000000000000000000000000000000000000000000000000000000000000000000000ffffffff00000000ffffffff010000000000000000000000010000006a00000000",
     "txid": "8250667ee4386f8fdab1c4aeb2042bcae03a76834c5fc51d858b6a812a5aed3e",
-    "structure": "one null-outpoint input; empty unlocking data; final sequence; one zero-value OP_RETURN output; lock_time 0"
+    "structure": "one null-outpoint input; empty unlocking data; final sequence; one zero-value OP_RETURN output; lock_time 0; no spendable genesis allocation or subsidy issuance"
   },
   "genesis_header": {
     "serialized_header": null,
@@ -44,11 +44,15 @@
     "block_id": null
   },
   "unresolved_fields": [
-    "genesis_header.target (mainnet/testnet only)",
-    "genesis_header.nonce",
+    "consensus.proof_of_work.target",
+    "consensus.proof_of_work.network_pow_limit",
     "genesis_header.serialized_header",
+    "genesis_header.target",
+    "genesis_header.nonce",
     "genesis_header.randomx_digest",
     "genesis_header.block_id",
-    "consensus.proof_of_work.network_pow_limit (mainnet/testnet only)"
+    "independent_randomx_known_answer_verification",
+    "independent_genesis_manifest_review",
+    "profile_fingerprint"
   ]
 }
