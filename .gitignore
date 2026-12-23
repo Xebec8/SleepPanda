@@ -2,3 +2,6 @@
 .DS_Store
 *.log
 .env
+/build-randomx-bench/
+/memory
+/test-errors.txt
