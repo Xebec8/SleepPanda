@@ -473,6 +473,33 @@ mod tests {
     }
 
     #[test]
+    fn session_fails_closed_when_peer_exceeds_configured_message_burst() {
+        let mut limited_config = config();
+        limited_config.inbound_rate_limit = Some(PeerInboundRateLimit {
+            messages_per_second: 1,
+            message_burst: 3,
+            bytes_per_second: 4096,
+            byte_burst: 4096,
+        });
+        let mut receiver = PeerSession::new(limited_config, handshake(2)).unwrap();
+        let mut sender = PeerSession::new(config(), handshake(1)).unwrap();
+        let receiver_version = receiver.start().unwrap();
+        let sender_version = sender.start().unwrap();
+        let receiver_reply = receiver.feed(&sender_version).unwrap();
+        let sender_reply = sender.feed(&receiver_version).unwrap();
+        receiver.feed(&sender_reply.outbound_frames[0]).unwrap();
+        sender.feed(&receiver_reply.outbound_frames[0]).unwrap();
+
+        let ping = sender.send(&message(PeerMessageKind::Ping, b"")).unwrap();
+        assert_eq!(receiver.feed(&ping).unwrap().application_messages.len(), 1);
+        assert_eq!(
+            receiver.feed(&ping),
+            Err(PeerSessionError::InboundRateLimitExceeded)
+        );
+        assert_eq!(receiver.state(), HandshakeState::Failed);
+    }
+
+    #[test]
     fn zero_inbound_rate_limits_are_rejected() {
         assert_eq!(
             PeerInboundRateLimit {
