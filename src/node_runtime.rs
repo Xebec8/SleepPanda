@@ -3817,7 +3817,7 @@ mod miner_rollover_time_tests {
                 previous_block_hash: [0; 32],
                 transaction_merkle_root: [1; 32],
                 timestamp: 1_700_000_000,
-                target: [0xff; 32],
+                target: [0x7f; 32],
                 nonce: 0,
             },
             transactions: vec![Transaction {
@@ -3940,7 +3940,7 @@ mod miner_rollover_time_tests {
                 previous_block_hash: [0; 32],
                 transaction_merkle_root: [1; 32],
                 timestamp: 1_700_000_000,
-                target: [0xff; 32],
+                target: [0x7f; 32],
                 nonce: 0,
             },
             transactions: vec![Transaction {
