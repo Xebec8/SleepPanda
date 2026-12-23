@@ -43,6 +43,7 @@ Regtest only; the checked-in Regtest profile is still a draft and is rejected.";
 
 fn run() -> Result<(), String> {
     let mut check_config = false;
+    let mut check_profile = false;
     let mut recover_chainstate = false;
     let mut profile_path: Option<String> = None;
     let mut data_dir: Option<String> = None;
@@ -67,10 +68,25 @@ fn run() -> Result<(), String> {
                 }
                 check_config = true;
             }
-            "--check-profile" | "--profile" => {
-                if profile_path.is_some() { return Err("duplicate option: --profile/--check-profile".into()); }
+            "--check-profile" => {
+                if check_profile {
+                    return Err("duplicate option: --check-profile".into());
+                }
+                let path = args.next().ok_or("--check-profile requires PATH")?;
+                if path.starts_with("--") {
+                    return Err("--check-profile requires a file path".into());
+                }
+                check_profile = true;
+                profile_path = Some(path);
+            }
+            "--profile" => {
+                if profile_path.is_some() {
+                    return Err("duplicate option: --profile/--check-profile".into());
+                }
                 let path = args.next().ok_or("--profile requires PATH")?;
-                if path.starts_with("--") { return Err("--profile requires a file path".into()); }
+                if path.starts_with("--") {
+                    return Err("--profile requires a file path".into());
+                }
                 profile_path = Some(path);
             }
             "--recover-chainstate" => {
@@ -91,6 +107,13 @@ fn run() -> Result<(), String> {
             }
             _ => config_args.push(arg),
         }
+    }
+
+    if check_profile && recover_chainstate {
+        return Err("--check-profile cannot be combined with --recover-chainstate".into());
+    }
+    if profile_path.is_some() && !recover_chainstate && !check_profile {
+        return Err("--profile is only valid with --recover-chainstate; use --check-profile PATH for admission checks".into());
     }
 
     if recover_chainstate {
