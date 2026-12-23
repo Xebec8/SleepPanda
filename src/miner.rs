@@ -725,11 +725,33 @@ mod tests {
 
 #[cfg(test)]
 mod nonce_space_exhaustion_tests {
-    use super::{MiningBatchOutcome, MiningJobCoordinator};
+    use super::{MinedHeader, MiningBatchOutcome, MiningJobCoordinator};
     use crate::header::BlockHeader;
     use crate::pow::Hash256;
     use crate::pow_engine::PowEngine;
     use std::convert::Infallible;
+    use std::time::Duration;
+
+    struct ConstantDigest(Hash256);
+
+    impl PowEngine for ConstantDigest {
+        type Error = Infallible;
+
+        fn hash(&self, _key: &[u8], _input: &[u8]) -> Result<Hash256, Self::Error> {
+            Ok(self.0)
+        }
+    }
+
+    struct SucceedsAtNonce(u64);
+
+    impl PowEngine for SucceedsAtNonce {
+        type Error = Infallible;
+
+        fn hash(&self, _key: &[u8], input: &[u8]) -> Result<Hash256, Self::Error> {
+            let nonce = u64::from_le_bytes(input[108..116].try_into().unwrap());
+            Ok(if nonce == self.0 { [0; 32] } else { [0xff; 32] })
+        }
+    }
 
     struct AlwaysMiss;
 
@@ -777,7 +799,7 @@ mod nonce_space_exhaustion_tests {
     fn zero_cpu_budget_stops_before_hash_and_preserves_nonce_for_resume() {
         let coordinator = MiningJobCoordinator::default();
         let job = coordinator
-            .start_job(b"key".to_vec(), template(4, [0; 32]), [0; 32])
+            .start_job(b"key".to_vec(), template(4), [0; 32])
             .unwrap();
 
         let stopped = job
