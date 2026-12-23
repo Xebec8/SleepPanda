@@ -473,6 +473,24 @@ impl NodeConfig {
         session.inbound_rate_limit = self.peer_inbound_rate_limit;
     }
 
+    /// Build the approved-profile peer factory with operator transport policy applied.
+    /// Profile admission still occurs inside the factory before any connection is created.
+    pub fn build_profile_peer_connection_factory(
+        &self,
+        profile_json: &[u8],
+        mut session: crate::p2p_session::PeerSessionConfig,
+    ) -> Result<
+        crate::p2p_peer::ProfilePeerConnectionFactory,
+        crate::p2p_peer::ProfilePeerConnectionFactoryError,
+    > {
+        self.apply_peer_inbound_rate_limit(&mut session);
+        crate::p2p_peer::ProfilePeerConnectionFactory::from_approved_profile_json(
+            profile_json,
+            session,
+            self.max_queued_bytes,
+        )
+    }
+
     /// Return the configured per-batch mining CPU-time budget.
     ///
     /// The existing field and CLI name are retained for configuration
