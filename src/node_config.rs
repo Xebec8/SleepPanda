@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::time::Duration;
 use crate::node_resource_budget::{NodeResourceBudget, NodeResourceLimits};
+use crate::p2p_session::PeerInboundRateLimit;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NodeConfig {
@@ -16,6 +17,7 @@ pub struct NodeConfig {
     pub max_validation_units: usize,
     pub max_block_storage_bytes: usize,
     pub max_mining_cpu_millis: usize,
+    pub peer_inbound_rate_limit: Option<PeerInboundRateLimit>,
 }
 
 impl Default for NodeConfig {
@@ -31,6 +33,7 @@ impl Default for NodeConfig {
             max_validation_units: usize::MAX,
             max_block_storage_bytes: usize::MAX,
             max_mining_cpu_millis: usize::MAX,
+            peer_inbound_rate_limit: None,
         }
     }
 }
@@ -52,6 +55,21 @@ pub enum NodeConfigError {
     DuplicateConfigKey(String),
     ConfigFileReadError(String),
     DuplicateConfigPath,
+}
+
+
+fn parse_peer_inbound_rate(value: &str) -> Result<PeerInboundRateLimit, NodeConfigError> {
+    let parts = value.split(',').collect::<Vec<_>>();
+    if parts.len() != 4 {
+        return Err(NodeConfigError::InvalidNumber("--peer-inbound-rate"));
+    }
+    let policy = PeerInboundRateLimit {
+        messages_per_second: parts[0].parse().map_err(|_| NodeConfigError::InvalidNumber("--peer-inbound-rate"))?,
+        message_burst: parts[1].parse().map_err(|_| NodeConfigError::InvalidNumber("--peer-inbound-rate"))?,
+        bytes_per_second: parts[2].parse().map_err(|_| NodeConfigError::InvalidNumber("--peer-inbound-rate"))?,
+        byte_burst: parts[3].parse().map_err(|_| NodeConfigError::InvalidNumber("--peer-inbound-rate"))?,
+    };
+    policy.validate().map_err(|_| NodeConfigError::InvalidNumber("--peer-inbound-rate"))
 }
 
 impl NodeConfig {
@@ -79,6 +97,8 @@ impl NodeConfig {
                 "--max-validation-units" => Some("--max-validation-units"),
                 "--max-block-storage-bytes" => Some("--max-block-storage-bytes"),
                 "--max-mining-cpu-millis" => Some("--max-mining-cpu-millis"),
+                "--peer-inbound-rate" => Some("--peer-inbound-rate"),
+                "--peer-inbound-rate" => Some("--peer-inbound-rate"),
                 _ => None,
             };
             if let Some(name) = option_name {
@@ -97,6 +117,8 @@ impl NodeConfig {
                 "--max-validation-units" => NodeConfigError::MissingArgumentValue("--max-validation-units"),
                 "--max-block-storage-bytes" => NodeConfigError::MissingArgumentValue("--max-block-storage-bytes"),
                 "--max-mining-cpu-millis" => NodeConfigError::MissingArgumentValue("--max-mining-cpu-millis"),
+                "--peer-inbound-rate" => NodeConfigError::MissingArgumentValue("--peer-inbound-rate"),
+                "--peer-inbound-rate" => NodeConfigError::MissingArgumentValue("--peer-inbound-rate"),
                 _ => NodeConfigError::UnknownArgument(option.clone()),
             })?;
             if value.starts_with("--") {
@@ -110,6 +132,8 @@ impl NodeConfig {
                     "--max-validation-units" => "--max-validation-units",
                     "--max-block-storage-bytes" => "--max-block-storage-bytes",
                     "--max-mining-cpu-millis" => "--max-mining-cpu-millis",
+                    "--peer-inbound-rate" => "--peer-inbound-rate",
+                    "--peer-inbound-rate" => "--peer-inbound-rate",
                     _ => return Err(NodeConfigError::UnknownArgument(option)),
                 }));
             }
@@ -137,6 +161,8 @@ impl NodeConfig {
                 "--max-validation-units" => config.max_validation_units = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-validation-units"))?,
                 "--max-block-storage-bytes" => config.max_block_storage_bytes = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-block-storage-bytes"))?,
                 "--max-mining-cpu-millis" => config.max_mining_cpu_millis = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-mining-cpu-millis"))?,
+                "--peer-inbound-rate" => config.peer_inbound_rate_limit = Some(parse_peer_inbound_rate(&value)?),
+                "--peer-inbound-rate" => config.peer_inbound_rate_limit = Some(parse_peer_inbound_rate(&value)?),
                 "--max-outbound" => {
                     config.max_outbound_attempts = value
                         .parse()
@@ -181,7 +207,7 @@ impl NodeConfig {
                 "--listen" | "--max-peers" | "--poll-ms" | "--max-outbound"
                     | "--max-queued-bytes" | "--max-outstanding-requests"
                     | "--max-validation-units" | "--max-block-storage-bytes"
-                    | "--max-mining-cpu-millis"
+                    | "--max-mining-cpu-millis" | "--peer-inbound-rate"
             ) {
                 let value = args.next().ok_or_else(|| {
                     NodeConfigError::MissingArgumentValue(match option.as_str() {
@@ -193,6 +219,7 @@ impl NodeConfig {
                         "--max-validation-units" => "--max-validation-units",
                         "--max-block-storage-bytes" => "--max-block-storage-bytes",
                         "--max-mining-cpu-millis" => "--max-mining-cpu-millis",
+                        "--peer-inbound-rate" => "--peer-inbound-rate",
                         _ => "--max-outbound",
                     })
                 })?;
@@ -268,6 +295,7 @@ impl NodeConfig {
                 "max_validation_units" => config.max_validation_units = value.parse().map_err(|_| NodeConfigError::InvalidNumber("max_validation_units"))?,
                 "max_block_storage_bytes" => config.max_block_storage_bytes = value.parse().map_err(|_| NodeConfigError::InvalidNumber("max_block_storage_bytes"))?,
                 "max_mining_cpu_millis" => config.max_mining_cpu_millis = value.parse().map_err(|_| NodeConfigError::InvalidNumber("max_mining_cpu_millis"))?,
+                "peer_inbound_rate_limit" => config.peer_inbound_rate_limit = Some(parse_peer_inbound_rate(value)?),
                 _ => return Err(NodeConfigError::UnknownConfigKey(key.to_owned())),
             }
         }
@@ -433,6 +461,15 @@ impl NodeConfig {
             write_chunk_bytes,
             self.resource_budget(),
         )
+    }
+
+
+    /// Apply explicit operator-configured inbound limits to a peer session.
+    pub fn apply_peer_inbound_rate_limit(
+        &self,
+        session: &mut crate::p2p_session::PeerSessionConfig,
+    ) {
+        session.inbound_rate_limit = self.peer_inbound_rate_limit;
     }
 
     /// Return the configured per-batch mining CPU-time budget.
