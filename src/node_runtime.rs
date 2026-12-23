@@ -746,13 +746,16 @@ impl<E: PowEngine> NodeRuntime<E> {
     /// The data-directory lock moves into the runtime and remains held until
     /// the runtime is dropped. This prevents a second process from opening the
     /// same chainstate while network or mining services still use it.
-    pub fn new_with_locked_chainstate(
+    pub fn new_with_locked_chainstate<R>(
         engine: E,
-        recovered: crate::genesis_validation::LockedApprovedRegtestChainstate,
+        recovered: R,
         mempool: Mempool,
         peers: PeerTcpRuntime,
-    ) -> Self {
-        let (data_dir_lock, chainstate) = recovered.into_parts();
+    ) -> Self
+    where
+        R: Into<crate::approved_profile_recovery::LockedApprovedProfileChainstate>,
+    {
+        let (data_dir_lock, chainstate) = recovered.into().into_parts();
         let mut runtime = Self::new(engine, chainstate, mempool, peers);
         runtime._data_dir_lock = Some(data_dir_lock);
         runtime
