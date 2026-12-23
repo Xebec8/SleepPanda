@@ -86,7 +86,7 @@ fn check_config_reports_all_resource_ceilings_and_cli_overrides() {
     assert!(stdout.contains("max outstanding requests: 20"));
     assert!(stdout.contains("max validation units: 30"));
     assert!(stdout.contains("max block storage bytes: 4000"));
-    assert!(stdout.contains("max mining elapsed-time budget: Some(500ms) (not yet wired)"));
+    assert!(stdout.contains("max mining CPU-time budget: Some(500ms)"));
 }
 
 #[test]
@@ -114,7 +114,7 @@ fn normal_startup_fails_closed_until_profile_and_storage_are_ready() {
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("startup refused"));
-    assert!(stderr.contains("profile-bound chainstate recovery"));
+    assert!(stderr.contains("no launchable approved network profile"));
 }
 
 #[test]
