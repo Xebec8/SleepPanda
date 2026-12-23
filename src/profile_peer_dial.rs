@@ -223,6 +223,22 @@ where
             max_retry_delay,
             Instant::now(),
             |runtime, address_book| {
+                // Run lifecycle timers before admitting or dialing more peers:
+                // expired handshakes/idle connections must release peer slots,
+                // and timed-out transaction requests must be retried against
+                // the currently established peer set.
+                let now = Instant::now();
+                runtime.expire_peers_with_address_book(
+                    address_book,
+                    now,
+                    poll_config.handshake_timeout,
+                    poll_config.idle_timeout,
+                );
+                runtime.retry_expired_transaction_requests(
+                    now,
+                    poll_config.transaction_request_timeout,
+                );
+
                 let inbound_budget = runtime.peers().available_slots();
                 runtime.accept_inbound_batch_with_profile_factory(
                     listener,
@@ -233,7 +249,7 @@ where
                 connect_due_outbound_addresses(
                     runtime,
                     address_book,
-                    Instant::now(),
+                    now,
                     timeout,
                     config,
                     factory,
