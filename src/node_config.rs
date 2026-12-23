@@ -519,6 +519,61 @@ mod tests {
     use super::*;
 
     #[test]
+    fn inbound_rate_policy_parses_from_cli_and_config_file() {
+        let cli = NodeConfig::from_process_args(["--peer-inbound-rate", "25,40,65536,131072"]).unwrap();
+        assert_eq!(cli.peer_inbound_rate_limit, Some(PeerInboundRateLimit {
+            messages_per_second: 25,
+            message_burst: 40,
+            bytes_per_second: 65536,
+            byte_burst: 131072,
+        }));
+
+        let file = NodeConfig::from_config_str("peer_inbound_rate_limit=10,20,4096,8192\n").unwrap();
+        assert_eq!(file.peer_inbound_rate_limit, Some(PeerInboundRateLimit {
+            messages_per_second: 10,
+            message_burst: 20,
+            bytes_per_second: 4096,
+            byte_burst: 8192,
+        }));
+
+        let overridden = NodeConfig::from_config_and_args(
+            "peer_inbound_rate_limit=10,20,4096,8192\n",
+            ["--peer-inbound-rate", "5,6,700,800"],
+        ).unwrap();
+        assert_eq!(overridden.peer_inbound_rate_limit, Some(PeerInboundRateLimit {
+            messages_per_second: 5,
+            message_burst: 6,
+            bytes_per_second: 700,
+            byte_burst: 800,
+        }));
+    }
+
+    #[test]
+    fn inbound_rate_policy_is_opt_in_and_rejects_invalid_or_duplicate_values() {
+        assert_eq!(NodeConfig::default().peer_inbound_rate_limit, None);
+        assert_eq!(
+            NodeConfig::from_args(["--peer-inbound-rate", "0,1,1,1"]),
+            Err(NodeConfigError::InvalidNumber("--peer-inbound-rate"))
+        );
+        assert_eq!(
+            NodeConfig::from_args(["--peer-inbound-rate", "1,2,3"]),
+            Err(NodeConfigError::InvalidNumber("--peer-inbound-rate"))
+        );
+        assert_eq!(
+            NodeConfig::from_args(["--peer-inbound-rate", "1,2,3,4", "--peer-inbound-rate", "5,6,7,8"]),
+            Err(NodeConfigError::DuplicateArgument("--peer-inbound-rate"))
+        );
+    }
+
+    #[test]
+    fn node_config_applies_operator_rate_policy_to_peer_session_config() {
+        let config = NodeConfig::from_args(["--peer-inbound-rate", "3,4,500,600"]).unwrap();
+        let mut session = crate::p2p_session::PeerSessionConfig::default();
+        config.apply_peer_inbound_rate_limit(&mut session);
+        assert_eq!(session.inbound_rate_limit, config.peer_inbound_rate_limit);
+    }
+
+    #[test]
     fn resource_ceilings_parse_from_cli_and_override_config_file() {
         let config = NodeConfig::from_process_args([
             "--max-queued-bytes", "1000",
