@@ -17,6 +17,19 @@ pub struct PeerSessionConfig {
 }
 
 impl PeerSessionConfig {
+    /// Tighten the opaque message envelope to the admitted profile's
+    /// maximum block size. The existing frame ceiling is left unchanged, so
+    /// stricter operator transport limits remain in force.
+    pub fn apply_approved_profile_resource_limits(
+        &mut self,
+        profile: crate::network_profile_limits::ProfileResourceLimits,
+    ) {
+        self.message_limits.max_payload_bytes = self
+            .message_limits
+            .max_payload_bytes
+            .min(profile.max_block_bytes);
+    }
+
     pub fn new(
         frame_limits: FrameLimits,
         message_limits: PeerMessageLimits,
@@ -317,6 +330,27 @@ mod tests {
         );
         assert_eq!(peer.state(), HandshakeState::Failed);
         assert_eq!(peer.feed(&[]), Err(PeerSessionError::SessionFailed));
+    }
+
+    #[test]
+    fn approved_profile_tightens_message_payload_without_raising_frame_cap() {
+        let mut session = PeerSessionConfig::new(
+            FrameLimits::new(2048).unwrap(),
+            PeerMessageLimits::new(1, 1800).unwrap(),
+        ).unwrap();
+        let profile = crate::network_profile_limits::ProfileResourceLimits {
+            max_block_bytes: 1024,
+            max_transaction_bytes: 512,
+            max_transactions_per_block: 8,
+            max_inputs_per_transaction: 4,
+            max_outputs_per_transaction: 4,
+            max_coinbase_transaction_bytes: 256,
+            max_locking_script_bytes: 128,
+            max_unlocking_data_bytes: 128,
+        };
+        session.apply_approved_profile_resource_limits(profile);
+        assert_eq!(session.message_limits.max_payload_bytes, 1024);
+        assert_eq!(session.frame_limits.max_frame_bytes, 2048);
     }
 
     #[test]
