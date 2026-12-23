@@ -984,6 +984,11 @@ impl NodeChainstate {
         &self.config.network_id
     }
 
+    /// Timestamp policy used by live and recovery consensus validation.
+    pub fn timestamp_params(&self) -> ProfileTimestampParams {
+        self.timestamp_params
+    }
+
     /// Trusted consensus parameters used by this chainstate instance.
     pub fn validation_params(&self) -> &BlockValidationParams {
         &self.config.validation
