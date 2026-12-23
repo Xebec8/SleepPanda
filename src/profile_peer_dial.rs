@@ -214,30 +214,7 @@ where
     F: Fn(&crate::block::Block) -> crate::pow::Hash256,
 {
     let mut effective_poll_config = *poll_config;
-    let admitted_profile = crate::network_profile_limits::ApprovedProfileRuntimeConfig {
-        // The factory retains the resource ceilings only; reconstructing the
-        // full profile here would invent unrelated consensus/genesis values.
-        network: String::new(),
-        network_id: factory.network_id(),
-        genesis_block_hash: [0; 32],
-        genesis: crate::network_profile_limits::ProfileGenesisData {
-            serialized_header: [0; crate::header::BLOCK_HEADER_SIZE],
-            serialized_transaction: Vec::new(),
-            transaction_id: [0; 32],
-        },
-        resource_limits: factory.resource_limits(),
-        difficulty: crate::network_profile_limits::ProfileDifficultyParams {
-            network_pow_limit: [0; 32],
-            retarget_interval: 1,
-            target_timespan_seconds: 1,
-            max_timespan_factor: 1,
-        },
-        timestamps: crate::network_profile_limits::ProfileTimestampParams {
-            median_time_past_window_blocks: 1,
-            future_time_allowance_seconds: 0,
-        },
-    };
-    effective_poll_config.apply_approved_profile_resource_limits(&admitted_profile)
+    effective_poll_config.apply_approved_profile_resource_limits(factory.resource_limits())
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("invalid approved profile resource limits: {error:?}")))?;
     let poll_config = &effective_poll_config;
     let mut poll_reports = Vec::new();
