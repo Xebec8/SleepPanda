@@ -31,8 +31,7 @@ fn help_and_version_are_available_without_starting_a_node() {
 #[test]
 fn check_config_loads_file_and_applies_cli_overrides_without_binding() {
     let path = unique_config_path();
-    let config_text =
-        "listen=127.0.0.1:0\nmax_peers=12\npoll_ms=25\nmax_outbound=4\n";
+    let config_text = "listen=127.0.0.1:0\nmax_peers=12\npoll_ms=25\nmax_outbound=4\n";
     fs::write(&path, config_text).unwrap();
 
     let output = node()
