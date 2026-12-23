@@ -52,7 +52,9 @@ fn run() -> Result<(), String> {
     let mut trusted_genesis_hash: Option<String> = None;
     let mut recovery_max_block_storage_bytes: Option<u64> = None;
     let mut config_args = Vec::new();
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).collect::<Vec<_>>();
+    let recovery_mode_requested = args.iter().any(|arg| arg == "--recover-chainstate");
+    let mut args = args.drain(..);
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -119,7 +121,7 @@ fn run() -> Result<(), String> {
                 }
                 trusted_genesis_hash = Some(value);
             }
-            "--max-block-storage-bytes" if recover_chainstate => {
+            "--max-block-storage-bytes" if recovery_mode_requested => {
                 if recovery_max_block_storage_bytes.is_some() {
                     return Err("duplicate option: --max-block-storage-bytes".into());
                 }
