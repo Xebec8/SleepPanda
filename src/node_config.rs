@@ -155,10 +155,13 @@ impl NodeConfig {
                 if config_path.is_some() {
                     return Err(NodeConfigError::DuplicateConfigPath);
                 }
-                config_path = Some(
-                    args.next()
-                        .ok_or(NodeConfigError::MissingArgumentValue("--config"))?,
-                );
+                let path = args
+                    .next()
+                    .ok_or(NodeConfigError::MissingArgumentValue("--config"))?;
+                if path.starts_with("--") {
+                    return Err(NodeConfigError::MissingArgumentValue("--config"));
+                }
+                config_path = Some(path);
             } else if matches!(
                 option.as_str(),
                 "--listen" | "--max-peers" | "--poll-ms" | "--max-outbound"
@@ -166,13 +169,11 @@ impl NodeConfig {
                     | "--max-validation-units" | "--max-block-storage-bytes"
                     | "--max-mining-cpu-millis"
             ) {
-                operational.push(option.clone());
-                operational.push(args.next().ok_or_else(|| {
+                let value = args.next().ok_or_else(|| {
                     NodeConfigError::MissingArgumentValue(match option.as_str() {
                         "--listen" => "--listen",
                         "--max-peers" => "--max-peers",
                         "--poll-ms" => "--poll-ms",
-                        
                         "--max-queued-bytes" => "--max-queued-bytes",
                         "--max-outstanding-requests" => "--max-outstanding-requests",
                         "--max-validation-units" => "--max-validation-units",
@@ -180,7 +181,22 @@ impl NodeConfig {
                         "--max-mining-cpu-millis" => "--max-mining-cpu-millis",
                         _ => "--max-outbound",
                     })
-                })?);
+                })?;
+                if value.starts_with("--") {
+                    return Err(NodeConfigError::MissingArgumentValue(match option.as_str() {
+                        "--listen" => "--listen",
+                        "--max-peers" => "--max-peers",
+                        "--poll-ms" => "--poll-ms",
+                        "--max-queued-bytes" => "--max-queued-bytes",
+                        "--max-outstanding-requests" => "--max-outstanding-requests",
+                        "--max-validation-units" => "--max-validation-units",
+                        "--max-block-storage-bytes" => "--max-block-storage-bytes",
+                        "--max-mining-cpu-millis" => "--max-mining-cpu-millis",
+                        _ => "--max-outbound",
+                    }));
+                }
+                operational.push(option.clone());
+                operational.push(value);
             } else {
                 operational.push(option);
             }
