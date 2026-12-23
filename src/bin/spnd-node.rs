@@ -27,6 +27,7 @@ OPTIONS:
     --max-validation-units N Aggregate validation-work ceiling
     --max-block-storage-bytes N Aggregate block storage byte ceiling
     --max-mining-cpu-millis N Mining thread/process CPU-time budget in milliseconds
+    --peer-inbound-rate M,B,BPS,BB  Per-peer inbound message/byte rates and bursts
     --check-config      Validate settings and exit without opening sockets
     --check-profile PATH Admit an approved profile and report its runtime parameters
     --recover-chainstate  Recover existing chainstate without opening sockets
@@ -249,6 +250,16 @@ fn run() -> Result<(), String> {
             "  max mining CPU-time budget: {:?}",
             config.mining_cpu_budget()
         );
+        match config.peer_inbound_rate_limit {
+            Some(policy) => println!(
+                "  peer inbound rate limit: {} messages/s (burst {}), {} bytes/s (burst {})",
+                policy.messages_per_second,
+                policy.message_burst,
+                policy.bytes_per_second,
+                policy.byte_burst,
+            ),
+            None => println!("  peer inbound rate limit: not configured"),
+        }
         println!("No sockets opened; configuration check only.");
         return Ok(());
     }
