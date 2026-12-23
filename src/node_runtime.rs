@@ -601,6 +601,160 @@ pub struct NodeNetworkPollConfig {
     pub transaction_request_timeout: Duration,
 }
 
+impl NodeNetworkPollConfig {
+    /// Tighten caller-selected network polling limits to an admitted profile.
+    ///
+    /// Operational limits may be stricter than the profile, but can never
+    /// permit block or transaction decoding beyond the profile's ceilings.
+    /// Request-rate, timeout, and aggregate response budgets remain explicit
+    /// node policy inputs rather than being inferred from consensus limits.
+    pub fn apply_approved_profile_resource_limits(
+        &mut self,
+        profile: &crate::network_profile_limits::ApprovedProfileRuntimeConfig,
+    ) -> Result<(), crate::network_profile_limits::ProfileResourceLimitError> {
+        let (profile_block, profile_transaction) =
+            profile.resource_limits.runtime_limits()?;
+
+        self.max_block_bytes = self.max_block_bytes.min(profile_block.max_block_bytes);
+        self.max_block_response_bytes =
+            self.max_block_response_bytes.min(profile_block.max_block_bytes);
+        self.block_limits.max_block_bytes =
+            self.block_limits.max_block_bytes.min(profile_block.max_block_bytes);
+        self.block_limits.max_transactions =
+            self.block_limits.max_transactions.min(profile_block.max_transactions);
+        self.block_limits.max_transaction_bytes =
+            self.block_limits.max_transaction_bytes.min(profile_block.max_transaction_bytes);
+        self.transaction_limits.max_encoded_bytes = self
+            .transaction_limits
+            .max_encoded_bytes
+            .min(profile_transaction.max_encoded_bytes);
+        self.transaction_limits.max_inputs = self
+            .transaction_limits
+            .max_inputs
+            .min(profile_transaction.max_inputs);
+        self.transaction_limits.max_outputs = self
+            .transaction_limits
+            .max_outputs
+            .min(profile_transaction.max_outputs);
+        self.transaction_limits.max_locking_script_bytes = self
+            .transaction_limits
+            .max_locking_script_bytes
+            .min(profile_transaction.max_locking_script_bytes);
+        self.transaction_limits.max_unlocking_data_bytes = self
+            .transaction_limits
+            .max_unlocking_data_bytes
+            .min(profile_transaction.max_unlocking_data_bytes);
+        self.max_transaction_bytes = self
+            .max_transaction_bytes
+            .min(profile_transaction.max_encoded_bytes);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod node_network_poll_profile_limit_tests {
+    use super::NodeNetworkPollConfig;
+    use crate::block::BlockEncodingLimits;
+    use crate::block_sync::BlockDownloadLimits;
+    use crate::network_profile_limits::{
+        ApprovedProfileRuntimeConfig, ProfileDifficultyParams, ProfileGenesisData,
+        ProfileResourceLimits, ProfileTimestampParams,
+    };
+    use crate::transaction_hash::TransactionEncodingLimits;
+    use std::time::Duration;
+
+    fn profile() -> ApprovedProfileRuntimeConfig {
+        ApprovedProfileRuntimeConfig {
+            network: "test".into(),
+            network_id: [1; 16],
+            genesis_block_hash: [2; 32],
+            genesis: ProfileGenesisData {
+                serialized_header: [0; crate::header::BLOCK_HEADER_SIZE],
+                serialized_transaction: vec![1],
+                transaction_id: [3; 32],
+            },
+            resource_limits: ProfileResourceLimits {
+                max_block_bytes: 4096,
+                max_transaction_bytes: 1024,
+                max_transactions_per_block: 16,
+                max_inputs_per_transaction: 8,
+                max_outputs_per_transaction: 9,
+                max_coinbase_transaction_bytes: 512,
+                max_locking_script_bytes: 128,
+                max_unlocking_data_bytes: 256,
+            },
+            difficulty: ProfileDifficultyParams {
+                network_pow_limit: [0xff; 32],
+                retarget_interval: 10,
+                target_timespan_seconds: 100,
+                max_timespan_factor: 4,
+            },
+            timestamps: ProfileTimestampParams {
+                median_time_past_window_blocks: 11,
+                future_time_allowance_seconds: 7200,
+            },
+        }
+    }
+
+    fn poll_config() -> NodeNetworkPollConfig {
+        NodeNetworkPollConfig {
+            max_block_bytes: 8192,
+            max_block_response_bytes: 16384,
+            block_limits: BlockEncodingLimits {
+                max_block_bytes: 8192,
+                max_transactions: 32,
+                max_transaction_bytes: 2048,
+            },
+            download_limits: BlockDownloadLimits::default(),
+            transaction_limits: TransactionEncodingLimits {
+                max_encoded_bytes: 2048,
+                max_inputs: 32,
+                max_outputs: 32,
+                max_locking_script_bytes: 512,
+                max_unlocking_data_bytes: 512,
+            },
+            max_transaction_bytes: 2048,
+            max_request_entries: 64,
+            max_transaction_response_bytes: 8192,
+            adjusted_time: 1,
+            handshake_timeout: Duration::from_secs(10),
+            idle_timeout: Duration::from_secs(60),
+            transaction_request_timeout: Duration::from_secs(30),
+        }
+    }
+
+    #[test]
+    fn profile_application_tightens_all_block_and_transaction_decode_limits() {
+        let mut config = poll_config();
+        config.apply_approved_profile_resource_limits(&profile()).unwrap();
+
+        assert_eq!(config.max_block_bytes, 4096);
+        assert_eq!(config.max_block_response_bytes, 4096);
+        assert_eq!(config.block_limits.max_block_bytes, 4096);
+        assert_eq!(config.block_limits.max_transactions, 16);
+        assert_eq!(config.block_limits.max_transaction_bytes, 1024);
+        assert_eq!(config.max_transaction_bytes, 1024);
+        assert_eq!(config.transaction_limits.max_encoded_bytes, 1024);
+        assert_eq!(config.transaction_limits.max_inputs, 8);
+        assert_eq!(config.transaction_limits.max_outputs, 9);
+        assert_eq!(config.transaction_limits.max_locking_script_bytes, 128);
+        assert_eq!(config.transaction_limits.max_unlocking_data_bytes, 256);
+    }
+
+    #[test]
+    fn profile_application_preserves_stricter_operator_limits() {
+        let mut config = poll_config();
+        config.max_block_bytes = 2048;
+        config.block_limits.max_transactions = 4;
+        config.transaction_limits.max_inputs = 2;
+        config.apply_approved_profile_resource_limits(&profile()).unwrap();
+
+        assert_eq!(config.max_block_bytes, 2048);
+        assert_eq!(config.block_limits.max_transactions, 4);
+        assert_eq!(config.transaction_limits.max_inputs, 2);
+    }
+}
+
 /// Aggregate outcome of one bounded node network polling cycle.
 #[derive(Debug, Default)]
 pub struct NodeNetworkPollReport {
