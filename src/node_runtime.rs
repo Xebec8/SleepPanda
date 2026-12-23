@@ -586,6 +586,7 @@ pub struct PeerPollReport {
 /// Peer identity/handshake construction, outbound candidate discovery, and
 /// scheduling remain the caller's responsibility; this groups the stable
 /// per-cycle service limits so a process loop does not need a long argument list.
+#[derive(Clone, Copy, Debug)]
 pub struct NodeNetworkPollConfig {
     pub max_block_bytes: usize,
     pub max_block_response_bytes: usize,
