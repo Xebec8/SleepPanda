@@ -451,6 +451,41 @@ mod tests {
     }
 
     #[test]
+    fn inbound_rate_limiter_enforces_message_and_encoded_byte_bursts() {
+        use std::time::Duration;
+
+        let start = Instant::now();
+        let policy = PeerInboundRateLimit {
+            messages_per_second: 2,
+            message_burst: 2,
+            bytes_per_second: 20,
+            byte_burst: 12,
+        };
+        let mut limiter = PeerInboundRateLimiter::new(policy);
+        assert!(limiter.admit(start, 6));
+        assert!(limiter.admit(start, 6));
+        assert!(!limiter.admit(start, 1));
+
+        // Refill is monotonic and independently constrained by both buckets.
+        let later = start + Duration::from_secs(1);
+        assert!(limiter.admit(later, 10));
+        assert!(!limiter.admit(later, 3));
+    }
+
+    #[test]
+    fn zero_inbound_rate_limits_are_rejected() {
+        assert_eq!(
+            PeerInboundRateLimit {
+                messages_per_second: 0,
+                message_burst: 1,
+                bytes_per_second: 1,
+                byte_burst: 1,
+            }.validate(),
+            Err(PeerSessionError::InvalidInboundRateLimit)
+        );
+    }
+
+    #[test]
     fn incompatible_frame_and_message_limits_are_rejected() {
         assert_eq!(
             PeerSessionConfig::new(
