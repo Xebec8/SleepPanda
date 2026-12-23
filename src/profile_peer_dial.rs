@@ -213,6 +213,25 @@ where
     OUT: FnMut(SocketAddr) -> u64,
     F: Fn(&crate::block::Block) -> crate::pow::Hash256,
 {
+    // Refuse to attach a peer identity/profile to a chainstate recovered under
+    // different trusted network or transaction-consensus parameters. Resource
+    // clamping alone is insufficient: it cannot repair a mismatched chainstate.
+    let profile_limits = factory.resource_limits();
+    let (_, profile_transaction_limits) = profile_limits.runtime_limits()
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("invalid approved profile resource limits: {error:?}")))?;
+    let profile_coinbase_limit = usize::try_from(profile_limits.max_coinbase_transaction_bytes)
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "approved profile coinbase limit does not fit this platform"))?;
+    let chainstate_validation = runtime.chainstate().validation_params();
+    if runtime.chainstate().network_id() != &factory.network_id()
+        || chainstate_validation.transaction_limits != profile_transaction_limits
+        || chainstate_validation.max_coinbase_transaction_bytes != profile_coinbase_limit
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "peer profile does not match the recovered chainstate network and transaction limits",
+        ));
+    }
+
     let mut effective_poll_config = *poll_config;
     effective_poll_config.apply_approved_profile_resource_limits(factory.resource_limits())
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("invalid approved profile resource limits: {error:?}")))?;
