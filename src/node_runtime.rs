@@ -3632,4 +3632,135 @@ mod miner_rollover_time_tests {
         drop(runtime);
         fs::remove_dir_all(root).unwrap();
     }
+
+    struct RejectAll;
+    impl PowEngine for RejectAll {
+        type Error = std::convert::Infallible;
+        fn hash(&self, _key: &[u8], _input: &[u8]) -> Result<[u8; 32], Self::Error> {
+            Ok([0xff; 32])
+        }
+    }
+
+    #[test]
+    fn in_process_rollover_occurs_only_after_actual_nonce_space_exhaustion() {
+        let root = std::env::temp_dir().join(format!(
+            "spnd-in-process-rollover-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let block_limits = BlockEncodingLimits {
+            max_block_bytes: 1_000_000,
+            max_transactions: 10,
+            max_transaction_bytes: 100_000,
+        };
+        let genesis = [0x72; 32];
+        let genesis_block = Block {
+            header: crate::header::BlockHeader {
+                version: 1,
+                previous_block_hash: [0; 32],
+                transaction_merkle_root: [1; 32],
+                timestamp: 1_700_000_000,
+                target: [0xff; 32],
+                nonce: 0,
+            },
+            transactions: vec![Transaction {
+                version: 1,
+                inputs: vec![],
+                outputs: vec![TxOutput { value: 1, locking_script: vec![0x51] }],
+                lock_time: 0,
+            }.serialize().unwrap()],
+        };
+        let validation = crate::block_validation::BlockValidationParams {
+            network_pow_limit: [0x7f; 32],
+            retarget_interval: 2_016,
+            target_timespan_seconds: 120_960,
+            max_timespan_factor: 4,
+            max_coinbase_transaction_bytes: 16_384,
+            transaction_limits: TransactionEncodingLimits {
+                max_encoded_bytes: 100_000,
+                max_inputs: 100,
+                max_outputs: 100,
+                max_locking_script_bytes: 10_000,
+                max_unlocking_data_bytes: 10_000,
+            },
+        };
+        let store = BlockStore::open(root.join("blocks")).unwrap();
+        store.put_block(&genesis, &genesis_block, block_limits).unwrap();
+        let journal = root.join("chainstate.wal");
+        ChainstateJournal::initialize_v2_checkpoint(
+            &journal,
+            ChainTip { height: 0, hash: genesis, cumulative_subsidy_issued: 0 },
+            &UtxoSet::new(),
+        ).unwrap();
+        let chainstate = NodeChainstate::recover_with_consensus(
+            store,
+            &journal,
+            NodeChainstateConfig {
+                genesis_block_hash: genesis,
+                validation,
+                network_id: [0x52; NETWORK_ID_LENGTH],
+                block_limits,
+                block_store_recovery_limits: BlockStoreRecoveryLimits::default(),
+            },
+            &UtxoSet::new(),
+            &RejectAll,
+            1_700_000_100,
+            |id, block, _transactions, _utxos| {
+                Ok::<_, std::convert::Infallible>((
+                    IndexedBlock {
+                        hash: *id,
+                        parent_hash: block.header.previous_block_hash,
+                        height: 0,
+                        timestamp: block.header.timestamp,
+                        target: block.header.target,
+                        cumulative_subsidy_issued: 0,
+                    },
+                    crate::utxo::BlockUndo::default(),
+                ))
+            },
+        ).unwrap();
+        let mempool = Mempool::new(MempoolLimits::new(10, 100_000)).unwrap();
+        let peers = PeerTcpRuntime::new(7, 3, 256, 256).unwrap();
+        let mut runtime = NodeRuntime::new(RejectAll, chainstate, mempool, peers);
+        let (mut work, transactions) = build_active_mempool_work(
+            &runtime.chainstate,
+            &runtime.mempool,
+            vec![0x51],
+            100_000,
+            1_700_000_001,
+            1_700_000_100,
+            20,
+            1,
+        ).unwrap();
+        work.header.nonce = u64::MAX;
+        let old_job = runtime.publish_mining_work_snapshot(&work, transactions).unwrap();
+        runtime.in_process_mining_rollover = Some(ExternalMinerRolloverPolicy {
+            payout_script: vec![0x51],
+            max_transaction_bytes: 100_000,
+            timestamp: 1_700_000_001,
+            adjusted_time: 1_700_000_100,
+            max_attempts: 1,
+            extra_nonce: 0,
+        });
+
+        let config = crate::node_config::NodeConfig::default();
+        let (outcome, replacement) = runtime.scan_mining_job_batch_with_rollover(
+            &old_job, 1, 21, &config,
+        ).unwrap().unwrap();
+
+        assert!(matches!(outcome, crate::miner::MiningBatchOutcome::Exhausted { hashes_attempted: 1 }));
+        let replacement = replacement.expect("final nonce must publish replacement work");
+        assert!(old_job.is_cancelled());
+        assert_eq!(replacement.generation(), old_job.generation() + 1);
+        let active = runtime.mining_registry.active_work().unwrap();
+        assert_eq!(active.job_id, 21);
+        assert_eq!(active.header.nonce, 0);
+        assert_eq!(runtime.in_process_mining_rollover.as_ref().unwrap().extra_nonce, 1);
+        drop(runtime);
+        fs::remove_dir_all(root).unwrap();
+    }
+
 }
