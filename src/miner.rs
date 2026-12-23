@@ -773,4 +773,29 @@ mod nonce_space_exhaustion_tests {
         );
         assert!(final_nonce.nonce_space_exhausted());
     }
+    #[test]
+    fn zero_cpu_budget_stops_before_hash_and_preserves_nonce_for_resume() {
+        let coordinator = MiningJobCoordinator::default();
+        let job = coordinator
+            .start_job(b"key".to_vec(), template(4, [0; 32]), [0; 32])
+            .unwrap();
+
+        let stopped = job
+            .scan_batch_with_cpu_budget(&ConstantDigest([0xff; 32]), 10, Duration::ZERO)
+            .unwrap();
+        assert_eq!(
+            stopped,
+            MiningBatchOutcome::TimeBudgetReached { hashes_attempted: 0 }
+        );
+
+        let resumed = job
+            .scan_batch(&SucceedsAtNonce(4), 1)
+            .unwrap();
+        assert!(matches!(
+            resumed,
+            MiningBatchOutcome::Found(MinedHeader { header, hashes_attempted: 1, .. })
+                if header.nonce == 4
+        ));
+    }
+
 }
