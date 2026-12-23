@@ -50,11 +50,11 @@ impl PeerSessionConfig {
         self.message_limits.max_payload_bytes = self
             .message_limits
             .max_payload_bytes
-            .min(profile.max_block_bytes);
+            .min(usize::try_from(profile.max_block_bytes).unwrap_or(usize::MAX));
         self.max_transaction_payload_bytes = Some(
             self.max_transaction_payload_bytes
                 .unwrap_or(usize::MAX)
-                .min(profile.max_transaction_bytes),
+                .min(usize::try_from(profile.max_transaction_bytes).unwrap_or(usize::MAX)),
         );
     }
 
