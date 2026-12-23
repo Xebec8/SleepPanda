@@ -11,6 +11,7 @@ use sleeppanda_consensus::node_config::NodeConfig;
 use sleeppanda_consensus::node_runtime::{
     ExternalMinerContinuation, ExternalMinerPoll, NodeRuntime,
 };
+use sleeppanda_consensus::node_supervisor::{NodeSupervisor, NodeSupervisorExit, ShutdownHandle};
 use sleeppanda_consensus::p2p_runtime::PeerTcpRuntime;
 use sleeppanda_consensus::pow_engine::PowEngine;
 use sleeppanda_consensus::randomx::RandomXEngine;
@@ -332,6 +333,64 @@ fn live_persistent_worker_continues_after_elapsed_budget() {
     }
 
     runtime.cancel_external_miner().unwrap();
+    drop(runtime);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+
+#[test]
+fn supervised_runtime_shuts_down_and_persists_address_book() {
+    let root = std::env::temp_dir().join(format!(
+        "spnd-supervised-lifecycle-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    let mut runtime = runtime_fixture(&root);
+    let address_book_path = root.join("peers.json");
+    let shutdown = ShutdownHandle::default();
+    let supervisor =
+        NodeSupervisor::new(Duration::from_secs(60), shutdown.clone()).unwrap();
+
+    let (_address_book, report, shutdown_report, persistence_error) = runtime
+        .run_supervised_with_loaded_address_book(
+            &supervisor,
+            &address_book_path,
+            32,
+            Duration::from_secs(1),
+            Duration::from_secs(60),
+            Instant::now(),
+            |_runtime, _address_book| {
+                shutdown.request_shutdown();
+                Ok::<(), &'static str>(())
+            },
+        )
+        .unwrap();
+
+    assert_eq!(report.exit, NodeSupervisorExit::ShutdownRequested);
+    assert_eq!(report.completed_cycles, 1);
+    assert_eq!(report.cycle_error, None);
+    assert_eq!(report.shutdown_error, None);
+    assert!(
+        shutdown_report.expect("runtime teardown must run").is_clean(),
+        "runtime shutdown should complete cleanly"
+    );
+    assert!(
+        persistence_error.is_none(),
+        "address-book persistence should succeed: {persistence_error:?}"
+    );
+    assert!(
+        address_book_path.is_file(),
+        "address book must be persisted after teardown"
+    );
+    assert!(
+        std::fs::metadata(&address_book_path).unwrap().len() > 0,
+        "persisted address-book snapshot must not be empty"
+    );
+
     drop(runtime);
     std::fs::remove_dir_all(root).unwrap();
 }
