@@ -69,8 +69,8 @@ fn run() -> Result<(), String> {
                 check_config = true;
             }
             "--check-profile" => {
-                if check_profile {
-                    return Err("duplicate option: --check-profile".into());
+                if check_profile || profile_path.is_some() {
+                    return Err("duplicate option: --profile/--check-profile".into());
                 }
                 let path = args.next().ok_or("--check-profile requires PATH")?;
                 if path.starts_with("--") {
