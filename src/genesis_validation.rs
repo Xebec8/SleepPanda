@@ -201,6 +201,19 @@ mod tests {
     use crate::utxo_store::ChainstateJournal;
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    // Lightweight test double for rejection-path tests only. The exact-vector
+    // test below deliberately uses the real pinned RandomX implementation.
+    struct ExpectedVectorEngine;
+    impl PowEngine for ExpectedVectorEngine {
+        type Error = ();
+        fn hash(&self, key: &[u8], input: &[u8]) -> Result<Hash256, Self::Error> {
+            assert_eq!(key, EXPECTED_GENESIS_KEY);
+            assert_eq!(input.len(), 116);
+            assert_eq!(u32::from_le_bytes(input[0..4].try_into().unwrap()), 1);
+            Ok(EXPECTED_BLOCK_ID)
+        }
+    }
+
     fn fixture() -> (Block, Vec<Transaction>) {
         let tx = Transaction {
             version: 1,
