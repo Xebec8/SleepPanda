@@ -29,6 +29,20 @@ impl LockedApprovedProfileChainstate {
     }
 }
 
+/// Preserve compatibility with the Regtest recovery wrapper while allowing
+/// NodeRuntime to own the network-generic locked recovery result.
+impl From<crate::genesis_validation::LockedApprovedRegtestChainstate>
+    for LockedApprovedProfileChainstate
+{
+    fn from(recovered: crate::genesis_validation::LockedApprovedRegtestChainstate) -> Self {
+        let (data_dir_lock, chainstate) = recovered.into_parts();
+        Self {
+            data_dir_lock,
+            chainstate,
+        }
+    }
+}
+
 /// Errors from approved-profile recovery before a network service is started.
 #[derive(Debug)]
 pub enum LockedApprovedProfileRecoveryError<E> {
