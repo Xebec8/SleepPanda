@@ -234,7 +234,6 @@ fn live_persistent_worker_rolls_over_to_fresh_coinbase_work() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-
 #[test]
 fn live_persistent_worker_continues_after_elapsed_budget() {
     let root = std::env::temp_dir().join(format!(
@@ -272,7 +271,10 @@ fn live_persistent_worker_continues_after_elapsed_budget() {
     let (job_id, attempts) = loop {
         match runtime.poll_external_miner(1_700_000_250).unwrap() {
             ExternalMinerPoll::Running => {
-                assert!(Instant::now() < deadline, "worker did not reach elapsed budget");
+                assert!(
+                    Instant::now() < deadline,
+                    "worker did not reach elapsed budget"
+                );
                 std::thread::sleep(Duration::from_millis(5));
             }
             ExternalMinerPoll::TimeBudgetReached { job_id, attempts } => {
@@ -305,10 +307,16 @@ fn live_persistent_worker_continues_after_elapsed_budget() {
     loop {
         match runtime.poll_external_miner(1_700_000_250).unwrap() {
             ExternalMinerPoll::Running => {
-                assert!(Instant::now() < next_deadline, "worker did not resume partial work");
+                assert!(
+                    Instant::now() < next_deadline,
+                    "worker did not resume partial work"
+                );
                 std::thread::sleep(Duration::from_millis(5));
             }
-            ExternalMinerPoll::TimeBudgetReached { job_id, attempts: next_attempts } => {
+            ExternalMinerPoll::TimeBudgetReached {
+                job_id,
+                attempts: next_attempts,
+            } => {
                 assert_eq!(job_id, 11);
                 assert!(next_attempts > 0);
                 break;
