@@ -319,6 +319,20 @@ impl NodeConfig {
                 "--max-mining-cpu-millis" => NodeConfigError::MissingArgumentValue("--max-mining-cpu-millis"),
                 _ => NodeConfigError::UnknownArgument(option.clone()),
             })?;
+            if value.starts_with("--") {
+                return Err(NodeConfigError::MissingArgumentValue(match option.as_str() {
+                    "--listen" => "--listen",
+                    "--max-peers" => "--max-peers",
+                    "--poll-ms" => "--poll-ms",
+                    "--max-outbound" => "--max-outbound",
+                    "--max-queued-bytes" => "--max-queued-bytes",
+                    "--max-outstanding-requests" => "--max-outstanding-requests",
+                    "--max-validation-units" => "--max-validation-units",
+                    "--max-block-storage-bytes" => "--max-block-storage-bytes",
+                    "--max-mining-cpu-millis" => "--max-mining-cpu-millis",
+                    _ => return Err(NodeConfigError::UnknownArgument(option)),
+                }));
+            }
             match option.as_str() {
                 "--listen" => {
                     config.listen_addr = value
@@ -591,6 +605,13 @@ mod tests {
                 ["--poll-ms", "--max-peers", "4"],
             ),
             Err(NodeConfigError::MissingArgumentValue("--poll-ms"))
+        );
+        assert_eq!(
+            NodeConfig::from_config_and_args(
+                "max_peers=8\\n",
+                ["--max-queued-bytes", "--max-validation-units", "4"],
+            ),
+            Err(NodeConfigError::MissingArgumentValue("--max-queued-bytes"))
         );
     }
 
