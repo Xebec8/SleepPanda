@@ -95,15 +95,27 @@ fn run() -> Result<(), String> {
             }
             "--data-dir" => {
                 if data_dir.is_some() { return Err("duplicate option: --data-dir".into()); }
-                data_dir = Some(args.next().ok_or("--data-dir requires PATH")?);
+                let path = args.next().ok_or("--data-dir requires PATH")?;
+                if path.starts_with("--") {
+                    return Err("--data-dir requires a directory path".into());
+                }
+                data_dir = Some(path);
             }
             "--trusted-network-id" => {
                 if trusted_network_id.is_some() { return Err("duplicate option: --trusted-network-id".into()); }
-                trusted_network_id = Some(args.next().ok_or("--trusted-network-id requires HEX")?);
+                let value = args.next().ok_or("--trusted-network-id requires HEX")?;
+                if value.starts_with("--") {
+                    return Err("--trusted-network-id requires a hexadecimal value".into());
+                }
+                trusted_network_id = Some(value);
             }
             "--trusted-genesis-hash" => {
                 if trusted_genesis_hash.is_some() { return Err("duplicate option: --trusted-genesis-hash".into()); }
-                trusted_genesis_hash = Some(args.next().ok_or("--trusted-genesis-hash requires HEX")?);
+                let value = args.next().ok_or("--trusted-genesis-hash requires HEX")?;
+                if value.starts_with("--") {
+                    return Err("--trusted-genesis-hash requires a hexadecimal value".into());
+                }
+                trusted_genesis_hash = Some(value);
             }
             _ => config_args.push(arg),
         }
