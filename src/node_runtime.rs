@@ -610,10 +610,9 @@ impl NodeNetworkPollConfig {
     /// node policy inputs rather than being inferred from consensus limits.
     pub fn apply_approved_profile_resource_limits(
         &mut self,
-        profile: &crate::network_profile_limits::ApprovedProfileRuntimeConfig,
+        profile: crate::network_profile_limits::ProfileResourceLimits,
     ) -> Result<(), crate::network_profile_limits::ProfileResourceLimitError> {
-        let (profile_block, profile_transaction) =
-            profile.resource_limits.runtime_limits()?;
+        let (profile_block, profile_transaction) = profile.runtime_limits()?;
 
         self.max_block_bytes = self.max_block_bytes.min(profile_block.max_block_bytes);
         self.max_block_response_bytes =
@@ -726,7 +725,7 @@ mod node_network_poll_profile_limit_tests {
     #[test]
     fn profile_application_tightens_all_block_and_transaction_decode_limits() {
         let mut config = poll_config();
-        config.apply_approved_profile_resource_limits(&profile()).unwrap();
+        config.apply_approved_profile_resource_limits(profile().resource_limits).unwrap();
 
         assert_eq!(config.max_block_bytes, 4096);
         assert_eq!(config.max_block_response_bytes, 4096);
