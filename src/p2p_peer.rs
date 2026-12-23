@@ -266,7 +266,7 @@ mod tests {
 
     #[test]
     fn outbound_backpressure_is_retryable_without_closing_peer() {
-        let mut peer = PeerConnection::new(config(), handshake(31), 19).unwrap();
+        let mut peer = PeerConnection::new(config(), handshake(31), 31).unwrap();
         peer.start().unwrap();
         let version = peer.pending_write(128).unwrap().to_vec();
         peer.record_written(version.len()).unwrap();
