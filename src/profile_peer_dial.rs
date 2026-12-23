@@ -281,3 +281,61 @@ where
         persistence_error,
     ))
 }
+
+/// Run the supervised peer service with Ctrl-C/termination handling installed.
+///
+/// The handler only requests shutdown; the existing supervisor remains
+/// responsible for peer teardown and address-book persistence. Use this
+/// entry point when the process has not installed a Ctrl-C handler elsewhere.
+pub fn run_supervised_peer_service_with_signal_handler<E, IN, OUT, F>(
+    runtime: &mut NodeRuntime<E>,
+    supervisor: &NodeSupervisor,
+    listener: &crate::p2p_tcp::PeerTcpListener,
+    address_book_path: impl AsRef<Path>,
+    address_book_capacity: usize,
+    base_retry_delay: Duration,
+    max_retry_delay: Duration,
+    timeout: Duration,
+    config: &NodeConfig,
+    factory: &ProfilePeerConnectionFactory,
+    poll_config: &crate::node_runtime::NodeNetworkPollConfig,
+    max_io_peers: usize,
+    inbound_nonce: IN,
+    outbound_nonce: OUT,
+    block_id: F,
+) -> std::io::Result<(
+    PeerAddressBook,
+    Vec<crate::node_runtime::PeerPollReport>,
+    NodeSupervisorReport<NodeRuntimeError>,
+    Option<NodeShutdownReport>,
+    Option<std::io::Error>,
+)>
+where
+    E: PowEngine,
+    IN: FnMut() -> u64,
+    OUT: FnMut(SocketAddr) -> u64,
+    F: Fn(&crate::block::Block) -> crate::pow::Hash256,
+{
+    supervisor
+        .shutdown_handle()
+        .install_signal_handler()
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error))?;
+
+    run_supervised_peer_service(
+        runtime,
+        supervisor,
+        listener,
+        address_book_path,
+        address_book_capacity,
+        base_retry_delay,
+        max_retry_delay,
+        timeout,
+        config,
+        factory,
+        poll_config,
+        max_io_peers,
+        inbound_nonce,
+        outbound_nonce,
+        block_id,
+    )
+}
