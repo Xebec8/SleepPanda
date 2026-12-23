@@ -229,6 +229,7 @@ impl NodeConfig {
                         "--max-validation-units" => "--max-validation-units",
                         "--max-block-storage-bytes" => "--max-block-storage-bytes",
                         "--max-mining-cpu-millis" => "--max-mining-cpu-millis",
+                        "--peer-inbound-rate" => "--peer-inbound-rate",
                         _ => "--max-outbound",
                     }));
                 }
