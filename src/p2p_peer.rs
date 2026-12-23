@@ -356,6 +356,8 @@ impl ProfilePeerConnectionFactory {
         let profile =
             crate::network_profile_limits::approved_profile_runtime_config_from_json(profile_json)
                 .map_err(ProfilePeerConnectionFactoryError::Profile)?;
+        let mut session_config = session_config;
+        session_config.apply_approved_profile_resource_limits(profile.resource_limits);
         Ok(Self {
             network_id: profile.network_id,
             resource_limits: profile.resource_limits,
