@@ -92,26 +92,6 @@ pub struct PeerTcpRuntime {
 }
 
 impl PeerTcpRuntime {
-    /// Construct the peer runtime directly from validated process settings.
-    ///
-    /// This is the canonical bridge from CLI/config-file resource ceilings to
-    /// the shared process-wide ledger used by peer admission, write queues,
-    /// pending requests, and validation reservations.
-    pub fn new_with_node_config(
-        local_nonce: u64,
-        read_buffer_bytes: usize,
-        write_chunk_bytes: usize,
-        config: &crate::node_config::NodeConfig,
-    ) -> Result<Self, PeerRuntimeError> {
-        Self::new_with_resource_budget(
-            local_nonce,
-            config.max_peers,
-            read_buffer_bytes,
-            write_chunk_bytes,
-            config.resource_budget(),
-        )
-    }
-
     pub fn new(
         local_nonce: u64,
         max_peers: usize,
@@ -616,34 +596,6 @@ mod tests {
             1024,
         )
         .unwrap()
-    }
-
-    #[test]
-    fn node_config_constructor_applies_all_process_resource_ceilings() {
-        let config = crate::node_config::NodeConfig {
-            max_peers: 3,
-            max_queued_bytes: 4096,
-            max_outstanding_requests: 12,
-            max_validation_units: 24,
-            max_block_storage_bytes: 8192,
-            max_mining_cpu_millis: 500,
-            ..crate::node_config::NodeConfig::default()
-        };
-        let runtime = PeerTcpRuntime::new_with_node_config(
-            77,
-            1024,
-            512,
-            &config,
-        ).unwrap();
-        assert_eq!(runtime.peer_manager().resource_budget().limits(),
-            crate::node_resource_budget::NodeResourceLimits {
-                peer_connections: 3,
-                queued_bytes: 4096,
-                outstanding_requests: 12,
-                validation_units: 24,
-                block_storage_bytes: 8192,
-                mining_cpu_millis: 500,
-            });
     }
 
     #[test]
