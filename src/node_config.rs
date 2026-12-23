@@ -98,7 +98,6 @@ impl NodeConfig {
                 "--max-block-storage-bytes" => Some("--max-block-storage-bytes"),
                 "--max-mining-cpu-millis" => Some("--max-mining-cpu-millis"),
                 "--peer-inbound-rate" => Some("--peer-inbound-rate"),
-                "--peer-inbound-rate" => Some("--peer-inbound-rate"),
                 _ => None,
             };
             if let Some(name) = option_name {
@@ -118,7 +117,6 @@ impl NodeConfig {
                 "--max-block-storage-bytes" => NodeConfigError::MissingArgumentValue("--max-block-storage-bytes"),
                 "--max-mining-cpu-millis" => NodeConfigError::MissingArgumentValue("--max-mining-cpu-millis"),
                 "--peer-inbound-rate" => NodeConfigError::MissingArgumentValue("--peer-inbound-rate"),
-                "--peer-inbound-rate" => NodeConfigError::MissingArgumentValue("--peer-inbound-rate"),
                 _ => NodeConfigError::UnknownArgument(option.clone()),
             })?;
             if value.starts_with("--") {
@@ -132,7 +130,6 @@ impl NodeConfig {
                     "--max-validation-units" => "--max-validation-units",
                     "--max-block-storage-bytes" => "--max-block-storage-bytes",
                     "--max-mining-cpu-millis" => "--max-mining-cpu-millis",
-                    "--peer-inbound-rate" => "--peer-inbound-rate",
                     "--peer-inbound-rate" => "--peer-inbound-rate",
                     _ => return Err(NodeConfigError::UnknownArgument(option)),
                 }));
@@ -161,7 +158,6 @@ impl NodeConfig {
                 "--max-validation-units" => config.max_validation_units = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-validation-units"))?,
                 "--max-block-storage-bytes" => config.max_block_storage_bytes = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-block-storage-bytes"))?,
                 "--max-mining-cpu-millis" => config.max_mining_cpu_millis = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-mining-cpu-millis"))?,
-                "--peer-inbound-rate" => config.peer_inbound_rate_limit = Some(parse_peer_inbound_rate(&value)?),
                 "--peer-inbound-rate" => config.peer_inbound_rate_limit = Some(parse_peer_inbound_rate(&value)?),
                 "--max-outbound" => {
                     config.max_outbound_attempts = value
@@ -327,6 +323,7 @@ impl NodeConfig {
                 "--max-validation-units" => Some("--max-validation-units"),
                 "--max-block-storage-bytes" => Some("--max-block-storage-bytes"),
                 "--max-mining-cpu-millis" => Some("--max-mining-cpu-millis"),
+                "--peer-inbound-rate" => Some("--peer-inbound-rate"),
                 _ => None,
             };
             if let Some(name) = option_name {
@@ -345,6 +342,7 @@ impl NodeConfig {
                 "--max-validation-units" => NodeConfigError::MissingArgumentValue("--max-validation-units"),
                 "--max-block-storage-bytes" => NodeConfigError::MissingArgumentValue("--max-block-storage-bytes"),
                 "--max-mining-cpu-millis" => NodeConfigError::MissingArgumentValue("--max-mining-cpu-millis"),
+                "--peer-inbound-rate" => NodeConfigError::MissingArgumentValue("--peer-inbound-rate"),
                 _ => NodeConfigError::UnknownArgument(option.clone()),
             })?;
             if value.starts_with("--") {
@@ -358,6 +356,7 @@ impl NodeConfig {
                     "--max-validation-units" => "--max-validation-units",
                     "--max-block-storage-bytes" => "--max-block-storage-bytes",
                     "--max-mining-cpu-millis" => "--max-mining-cpu-millis",
+                    "--peer-inbound-rate" => "--peer-inbound-rate",
                     _ => return Err(NodeConfigError::UnknownArgument(option)),
                 }));
             }
@@ -384,6 +383,7 @@ impl NodeConfig {
                 "--max-validation-units" => config.max_validation_units = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-validation-units"))?,
                 "--max-block-storage-bytes" => config.max_block_storage_bytes = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-block-storage-bytes"))?,
                 "--max-mining-cpu-millis" => config.max_mining_cpu_millis = value.parse().map_err(|_| NodeConfigError::InvalidNumber("--max-mining-cpu-millis"))?,
+                "--peer-inbound-rate" => config.peer_inbound_rate_limit = Some(parse_peer_inbound_rate(&value)?),
                 "--max-outbound" => {
                     config.max_outbound_attempts = value
                         .parse()
