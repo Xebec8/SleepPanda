@@ -601,14 +601,14 @@ mod tests {
         );
         assert_eq!(
             NodeConfig::from_config_and_args(
-                "max_peers=8\\n",
+                "max_peers=8\n",
                 ["--poll-ms", "--max-peers", "4"],
             ),
             Err(NodeConfigError::MissingArgumentValue("--poll-ms"))
         );
         assert_eq!(
             NodeConfig::from_config_and_args(
-                "max_peers=8\\n",
+                "max_peers=8\n",
                 ["--max-queued-bytes", "--max-validation-units", "4"],
             ),
             Err(NodeConfigError::MissingArgumentValue("--max-queued-bytes"))
