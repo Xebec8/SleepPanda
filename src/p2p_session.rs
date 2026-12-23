@@ -369,6 +369,7 @@ mod tests {
         };
         session.apply_approved_profile_resource_limits(profile);
         assert_eq!(session.message_limits.max_payload_bytes, 1024);
+        assert_eq!(session.max_transaction_payload_bytes, Some(512));
         assert_eq!(session.frame_limits.max_frame_bytes, 2048);
     }
 
