@@ -14,6 +14,8 @@ use crate::p2p_transport::{FrameError, FrameLimits, FrameStreamDecoder};
 pub struct PeerSessionConfig {
     pub frame_limits: FrameLimits,
     pub message_limits: PeerMessageLimits,
+    /// Optional profile-bound ceiling for canonical Transaction message payloads.
+    pub max_transaction_payload_bytes: Option<usize>,
 }
 
 impl PeerSessionConfig {
@@ -28,6 +30,11 @@ impl PeerSessionConfig {
             .message_limits
             .max_payload_bytes
             .min(profile.max_block_bytes);
+        self.max_transaction_payload_bytes = Some(
+            self.max_transaction_payload_bytes
+                .unwrap_or(usize::MAX)
+                .min(profile.max_transaction_bytes),
+        );
     }
 
     pub fn new(
@@ -47,6 +54,7 @@ impl PeerSessionConfig {
         Ok(Self {
             frame_limits,
             message_limits,
+            max_transaction_payload_bytes: None,
         })
     }
 }
@@ -56,6 +64,7 @@ impl Default for PeerSessionConfig {
         Self {
             frame_limits: FrameLimits::default(),
             message_limits: PeerMessageLimits::default(),
+            max_transaction_payload_bytes: None,
         }
     }
 }
@@ -142,6 +151,11 @@ impl PeerSession {
                 Ok(message) => message,
                 Err(error) => return self.fail(PeerSessionError::Message(error)),
             };
+            if message.kind == PeerMessageKind::Transaction
+                && self.config.max_transaction_payload_bytes.is_some_and(|limit| message.payload.len() > limit)
+            {
+                return self.fail(PeerSessionError::Message(PeerMessageError::TransactionPayloadTooLarge));
+            }
 
             match message.kind {
                 PeerMessageKind::Version | PeerMessageKind::Verack => {
@@ -189,6 +203,11 @@ impl PeerSession {
     }
 
     fn encode_frame(&self, message: &PeerMessage) -> Result<Vec<u8>, PeerSessionError> {
+        if message.kind == PeerMessageKind::Transaction
+            && self.config.max_transaction_payload_bytes.is_some_and(|limit| message.payload.len() > limit)
+        {
+            return Err(PeerSessionError::Message(PeerMessageError::TransactionPayloadTooLarge));
+        }
         let envelope = self
             .config
             .message_limits
