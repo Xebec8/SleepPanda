@@ -803,8 +803,11 @@ mod nonce_space_exhaustion_tests {
     #[test]
     fn zero_cpu_budget_stops_before_hash_and_preserves_nonce_for_resume() {
         let coordinator = MiningJobCoordinator::default();
+        let mut resumable_template = template(4);
+        // A zero digest must be strictly below the target to count as valid.
+        resumable_template.target = [1; 32];
         let job = coordinator
-            .start_job(b"key".to_vec(), template(4), [0; 32])
+            .start_job(b"key".to_vec(), resumable_template, [0xff; 32])
             .unwrap();
 
         let stopped = job
