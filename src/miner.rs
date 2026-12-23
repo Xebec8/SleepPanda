@@ -329,6 +329,18 @@ impl MiningJob {
         }
     }
 
+    /// Whether the job has consumed the final available u64 nonce.
+    ///
+    /// A batch can report `Exhausted` simply because its caller-supplied
+    /// attempt count was reached. This separate check distinguishes that
+    /// ordinary batch boundary from actual nonce-space exhaustion.
+    pub fn nonce_space_exhausted(&self) -> bool {
+        self.next_nonce
+            .lock()
+            .map(|next_nonce| next_nonce.is_none())
+            .unwrap_or(false)
+    }
+
     /// Whether this job has been superseded or cancelled.
     pub fn is_cancelled(&self) -> bool {
         self.cancel.load(Ordering::Acquire)
@@ -699,5 +711,58 @@ mod tests {
         .unwrap();
 
         assert_eq!(mined, None);
+    }
+}
+
+
+#[cfg(test)]
+mod nonce_space_exhaustion_tests {
+    use super::{MiningBatchOutcome, MiningJobCoordinator};
+    use crate::header::BlockHeader;
+    use crate::pow::Hash256;
+    use crate::pow_engine::PowEngine;
+    use std::convert::Infallible;
+
+    struct AlwaysMiss;
+
+    impl PowEngine for AlwaysMiss {
+        type Error = Infallible;
+
+        fn hash(&self, _key: &[u8], _input: &[u8]) -> Result<Hash256, Self::Error> {
+            Ok([0xff; 32])
+        }
+    }
+
+    fn template(nonce: u64) -> BlockHeader {
+        BlockHeader {
+            version: 1,
+            previous_block_hash: [1; 32],
+            transaction_merkle_root: [2; 32],
+            timestamp: 1_700_000_000,
+            target: [0; 32],
+            nonce,
+        }
+    }
+
+    #[test]
+    fn distinguishes_batch_limit_from_actual_nonce_space_exhaustion() {
+        let coordinator = MiningJobCoordinator::default();
+        let ordinary_batch = coordinator
+            .start_job(b"key".to_vec(), template(10), [0xff; 32])
+            .unwrap();
+        assert_eq!(
+            ordinary_batch.scan_batch(&AlwaysMiss, 1).unwrap(),
+            MiningBatchOutcome::Exhausted { hashes_attempted: 1 }
+        );
+        assert!(!ordinary_batch.nonce_space_exhausted());
+
+        let final_nonce = coordinator
+            .start_job(b"key".to_vec(), template(u64::MAX), [0xff; 32])
+            .unwrap();
+        assert_eq!(
+            final_nonce.scan_batch(&AlwaysMiss, 1).unwrap(),
+            MiningBatchOutcome::Exhausted { hashes_attempted: 1 }
+        );
+        assert!(final_nonce.nonce_space_exhausted());
     }
 }
