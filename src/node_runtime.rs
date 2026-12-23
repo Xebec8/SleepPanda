@@ -890,6 +890,7 @@ impl<E: PowEngine> NodeRuntime<E> {
         self.last_miner_exhaustion = None;
         self.last_miner_time_budget = None;
         self.external_miner_rollover = None;
+        self.in_process_mining_rollover = None;
         Ok(job)
     }
 
