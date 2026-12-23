@@ -8,7 +8,26 @@ use crate::p2p_handshake::{HandshakeError, HandshakeState, PeerHandshake, PeerHa
 use crate::p2p_message::{
     PeerMessage, PeerMessageError, PeerMessageKind, PeerMessageLimits, MESSAGE_HEADER_BYTES,
 };
-use crate::p2p_transport::{FrameError, FrameLimits, FrameStreamDecoder};
+use crate::p2p_transport::{FrameError, FrameLimits, FrameStreamDecoder, FRAME_PREFIX_BYTES};
+use std::time::Instant;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PeerInboundRateLimit {
+    pub messages_per_second: u64,
+    pub message_burst: u64,
+    pub bytes_per_second: u64,
+    pub byte_burst: u64,
+}
+
+impl PeerInboundRateLimit {
+    pub fn validate(self) -> Result<Self, PeerSessionError> {
+        if self.messages_per_second == 0 || self.message_burst == 0
+            || self.bytes_per_second == 0 || self.byte_burst == 0 {
+            return Err(PeerSessionError::InvalidInboundRateLimit);
+        }
+        Ok(self)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PeerSessionConfig {
@@ -16,6 +35,8 @@ pub struct PeerSessionConfig {
     pub message_limits: PeerMessageLimits,
     /// Optional profile-bound ceiling for canonical Transaction message payloads.
     pub max_transaction_payload_bytes: Option<usize>,
+    /// Explicit operator policy; absent means rate limiting is disabled.
+    pub inbound_rate_limit: Option<PeerInboundRateLimit>,
 }
 
 impl PeerSessionConfig {
@@ -55,6 +76,7 @@ impl PeerSessionConfig {
             frame_limits,
             message_limits,
             max_transaction_payload_bytes: None,
+            inbound_rate_limit: None,
         })
     }
 }
@@ -65,6 +87,7 @@ impl Default for PeerSessionConfig {
             frame_limits: FrameLimits::default(),
             message_limits: PeerMessageLimits::default(),
             max_transaction_payload_bytes: None,
+            inbound_rate_limit: None,
         }
     }
 }
@@ -72,6 +95,8 @@ impl Default for PeerSessionConfig {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PeerSessionError {
     IncompatibleLimits,
+    InvalidInboundRateLimit,
+    InboundRateLimitExceeded,
     Frame(FrameError),
     Message(PeerMessageError),
     Handshake(HandshakeError),
@@ -93,6 +118,49 @@ pub struct PeerSession {
     decoder: FrameStreamDecoder,
     handshake: PeerHandshake,
     failed: bool,
+    inbound_rate_limiter: Option<PeerInboundRateLimiter>,
+}
+
+struct PeerInboundRateLimiter {
+    policy: PeerInboundRateLimit,
+    message_tokens: u128,
+    byte_tokens: u128,
+    last_refill: Instant,
+}
+
+impl PeerInboundRateLimiter {
+    const SCALE: u128 = 1_000_000_000;
+
+    fn new(policy: PeerInboundRateLimit) -> Self {
+        Self {
+            message_tokens: u128::from(policy.message_burst) * Self::SCALE,
+            byte_tokens: u128::from(policy.byte_burst) * Self::SCALE,
+            policy,
+            last_refill: Instant::now(),
+        }
+    }
+
+    fn admit(&mut self, now: Instant, frame_bytes: usize) -> bool {
+        let elapsed = now.saturating_duration_since(self.last_refill).as_nanos();
+        self.last_refill = now;
+        let message_cap = u128::from(self.policy.message_burst) * Self::SCALE;
+        let byte_cap = u128::from(self.policy.byte_burst) * Self::SCALE;
+        self.message_tokens = self.message_tokens.saturating_add(
+            u128::from(self.policy.messages_per_second).saturating_mul(elapsed)
+        ).min(message_cap);
+        self.byte_tokens = self.byte_tokens.saturating_add(
+            u128::from(self.policy.bytes_per_second).saturating_mul(elapsed)
+        ).min(byte_cap);
+
+        let message_cost = Self::SCALE;
+        let byte_cost = (frame_bytes as u128).saturating_mul(Self::SCALE);
+        if self.message_tokens < message_cost || self.byte_tokens < byte_cost {
+            return false;
+        }
+        self.message_tokens -= message_cost;
+        self.byte_tokens -= byte_cost;
+        true
+    }
 }
 
 impl PeerSession {
@@ -102,11 +170,15 @@ impl PeerSession {
     ) -> Result<Self, PeerSessionError> {
         let decoder =
             FrameStreamDecoder::new(config.frame_limits).map_err(PeerSessionError::Frame)?;
+        let inbound_rate_limiter = config.inbound_rate_limit
+            .map(|limit| limit.validate().map(PeerInboundRateLimiter::new))
+            .transpose()?;
         Ok(Self {
             config,
             decoder,
             handshake: PeerHandshake::new(handshake_config),
             failed: false,
+            inbound_rate_limiter,
         })
     }
 
@@ -147,6 +219,11 @@ impl PeerSession {
 
         let mut output = PeerSessionOutput::default();
         for frame in frames {
+            if self.inbound_rate_limiter.as_mut().is_some_and(|limiter| {
+                !limiter.admit(Instant::now(), frame.len().saturating_add(FRAME_PREFIX_BYTES))
+            }) {
+                return self.fail(PeerSessionError::InboundRateLimitExceeded);
+            }
             let message = match self.config.message_limits.decode(&frame) {
                 Ok(message) => message,
                 Err(error) => return self.fail(PeerSessionError::Message(error)),
