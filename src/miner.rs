@@ -281,6 +281,11 @@ impl MiningJob {
         max_attempts: u64,
         cpu_budget: Duration,
     ) -> Result<MiningBatchOutcome, E::Error> {
+        // A zero budget must stop deterministically, even when the thread CPU
+        // clock has coarse resolution and reports no elapsed time yet.
+        if cpu_budget.is_zero() {
+            return Ok(MiningBatchOutcome::TimeBudgetReached { hashes_attempted: 0 });
+        }
         let started = match ThreadTime::try_now() {
             Ok(time) => time,
             Err(_) => return Ok(MiningBatchOutcome::CpuTimeUnavailable { hashes_attempted: 0 }),
